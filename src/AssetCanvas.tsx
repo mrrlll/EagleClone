@@ -1,0 +1,272 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { invoke } from "./ipc";
+import type { Asset } from "./generated/Asset";
+import { recordRender } from "./measurement";
+import { layoutMasonry, masonryNeighbor, type ViewMode } from "./masonry";
+
+export interface AssetCanvasHandle {
+  columns(): number;
+  verticalNeighbor(index: number, delta: -1 | 1): number;
+  focusItem(index: number, id: string): void;
+}
+
+interface Props {
+  items: readonly Asset[];
+  view: ViewMode;
+  size: number;
+  onSizeChange: (size: number) => void;
+  onKeyDown: KeyboardEventHandler<HTMLDivElement>;
+  onError: (message: string) => void;
+  renderItem: (
+    asset: Asset,
+    index: number,
+    column: number,
+    imageHeight?: number,
+  ) => ReactNode;
+  empty: ReactNode;
+  sort?: import("./generated/Sort").Sort;
+  descending?: boolean;
+  onSort?: (sort: import("./generated/Sort").Sort) => void;
+}
+
+// Scroll state belongs to the canvas. A virtual row change must not rerender
+// the search controls, folder tree, editor, dialogs, or their subscriptions.
+export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
+  function AssetCanvas(
+    {
+      items,
+      view,
+      size,
+      onSizeChange,
+      onKeyDown,
+      onError,
+      renderItem,
+      empty,
+      sort,
+      descending,
+      onSort,
+    },
+    ref,
+  ) {
+    recordRender("canvas");
+    const parent = useRef<HTMLDivElement>(null);
+    const [width, setWidth] = useState(800);
+    const zoom = useRef({ size, onSizeChange });
+    zoom.current = { size, onSizeChange };
+    useEffect(() => {
+      const element = parent.current;
+      if (!element) return;
+      const wheel = (event: WheelEvent) => {
+        if (!event.ctrlKey || event.deltaY === 0) return;
+        event.preventDefault();
+        const current = zoom.current;
+        const delta =
+          event.deltaY *
+          (event.deltaMode === 1
+            ? 16
+            : event.deltaMode === 2
+              ? element.clientHeight
+              : 1);
+        const next = Math.max(
+          100,
+          Math.min(
+            280,
+            current.size - Math.max(-20, Math.min(20, delta * 0.2)),
+          ),
+        );
+        zoom.current = { ...current, size: next };
+        current.onSizeChange(next);
+      };
+      element.addEventListener("wheel", wheel, { passive: false });
+      return () => element.removeEventListener("wheel", wheel);
+    }, []);
+    const listThumbnail = Math.round((size * 32) / 170);
+    useEffect(() => {
+      if (!parent.current) return;
+      const observer = new ResizeObserver(([entry]) =>
+        setWidth(entry.contentRect.width),
+      );
+      observer.observe(parent.current);
+      return () => observer.disconnect();
+    }, []);
+    const columns =
+      view === "list" ? 1 : Math.max(1, Math.floor(width / (size + 16)));
+    const masonry = useMemo(
+      () => (view === "masonry" ? layoutMasonry(items, width, size) : null),
+      [items, width, size, view],
+    );
+    const bandSize = size + 60;
+    const rows = useVirtualizer({
+      count: masonry
+        ? Math.ceil(masonry.height / bandSize)
+        : Math.ceil(items.length / columns),
+      getScrollElement: () => parent.current,
+      estimateSize: (index) =>
+        masonry
+          ? Math.max(1, Math.min(bandSize, masonry.height - index * bandSize))
+          : view === "list"
+            ? listThumbnail + 8
+            : size + 60,
+      overscan: 3,
+      scrollMargin: view === "list" ? 30 : 0,
+    });
+    useEffect(() => rows.measure(), [rows, size, columns, view, masonry]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        columns: () => columns,
+        verticalNeighbor: (index, delta) =>
+          masonry
+            ? masonryNeighbor(masonry, index, delta)
+            : index + delta * columns,
+        focusItem(index, id) {
+          const cell = masonry?.cells[index];
+          if (cell && parent.current) {
+            const viewport = parent.current;
+            if (cell.top < viewport.scrollTop) rows.scrollToOffset(cell.top);
+            else if (
+              cell.top + cell.height >
+              viewport.scrollTop + viewport.clientHeight
+            ) {
+              rows.scrollToOffset(
+                cell.top +
+                  Math.min(cell.height, viewport.clientHeight) -
+                  viewport.clientHeight,
+              );
+            }
+          } else rows.scrollToIndex(Math.floor(index / columns));
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              parent.current
+                ?.querySelector<HTMLElement>(
+                  `[data-asset-id="${CSS.escape(id)}"]`,
+                )
+                ?.focus({ preventScroll: true });
+            }),
+          );
+        },
+      }),
+      [rows, columns, masonry],
+    );
+    const virtualRows = rows.getVirtualItems();
+    const masonryCells =
+      masonry && virtualRows.length
+        ? masonry.cells.filter(
+            (cell) =>
+              cell.top + cell.height >= virtualRows[0].start &&
+              cell.top <= virtualRows[virtualRows.length - 1].end,
+          )
+        : [];
+    const visible = masonry
+      ? masonryCells.map((cell) => items[cell.index])
+      : virtualRows.flatMap((row) =>
+          items.slice(row.index * columns, (row.index + 1) * columns),
+        );
+    const signature = visible
+      .map((asset) => `${asset.id}:${asset.thumbnail}`)
+      .join(",");
+    useEffect(() => {
+      const timer = setTimeout(() => {
+        invoke("prioritize_assets", {
+          ids: visible.map((asset) => asset.id).slice(0, 256),
+        }).catch((error) => onError(String(error)));
+      }, 100);
+      return () => clearTimeout(timer);
+    }, [signature, onError]);
+    return (
+      <div
+        ref={parent}
+        className={`canvas${masonry ? " masonry" : ""}${view === "list" ? " list-canvas" : ""}`}
+        role={masonry ? "listbox" : "grid"}
+        aria-label="画像一覧"
+        aria-multiselectable="true"
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        style={
+          {
+            "--list-thumbnail": `${listThumbnail}px`,
+            "--list-row-height": `${listThumbnail + 8}px`,
+            "--list-columns": `${listThumbnail + 12}px minmax(110px, 1fr) 100px 58px 92px 142px`,
+          } as CSSProperties
+        }
+      >
+        {view === "list" && (
+          <div className="asset-list-header">
+            <span />
+            <button onClick={() => onSort?.("name")}>
+              名前 {sort === "name" ? (descending ? "↓" : "↑") : ""}
+            </button>
+            <button onClick={() => onSort?.("width")}>解像度</button>
+            <span>拡張子</span>
+            <button onClick={() => onSort?.("size")}>
+              ファイルサイズ {sort === "size" ? (descending ? "↓" : "↑") : ""}
+            </button>
+            <button onClick={() => onSort?.("added")}>
+              追加日 {sort === "added" ? (descending ? "↓" : "↑") : ""}
+            </button>
+          </div>
+        )}
+        {items.length === 0 ? (
+          empty
+        ) : (
+          <div style={{ height: rows.getTotalSize(), position: "relative" }}>
+            {masonry
+              ? masonryCells.map((cell) => (
+                  <div
+                    key={items[cell.index].id}
+                    className="masonry-cell"
+                    data-lane={cell.lane}
+                    style={{
+                      position: "absolute",
+                      top: cell.top,
+                      left: cell.left,
+                      width: cell.width,
+                      height: cell.height,
+                    }}
+                  >
+                    {renderItem(
+                      items[cell.index],
+                      cell.index,
+                      cell.lane,
+                      cell.imageHeight,
+                    )}
+                  </div>
+                ))
+              : virtualRows.map((row) => (
+                  <div
+                    key={row.key}
+                    role="row"
+                    aria-rowindex={row.index + 1}
+                    style={{
+                      position: "absolute",
+                      top: row.start - (view === "list" ? 30 : 0),
+                      width: "100%",
+                      display: "grid",
+                      gridTemplateColumns: `repeat(${columns}, 1fr)`,
+                      gap: 16,
+                    }}
+                  >
+                    {items
+                      .slice(row.index * columns, (row.index + 1) * columns)
+                      .map((asset, column) =>
+                        renderItem(asset, row.index * columns + column, column),
+                      )}
+                  </div>
+                ))}
+          </div>
+        )}
+      </div>
+    );
+  },
+);

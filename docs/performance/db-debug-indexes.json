@@ -1,0 +1,114 @@
+{
+  "debug": true,
+  "metrics": [
+    {
+      "case": "ui_initial",
+      "first_ms": 10.230400000000001,
+      "matches": 100000,
+      "max_ms": 14.9481,
+      "p50_ms": 12.2925,
+      "p95_ms": 13.5284,
+      "returned": 256
+    },
+    {
+      "case": "page_middle",
+      "first_ms": 17.5071,
+      "matches": 100000,
+      "max_ms": 23.4357,
+      "p50_ms": 16.8018,
+      "p95_ms": 18.9339,
+      "returned": 256
+    },
+    {
+      "case": "page_last",
+      "first_ms": 28.741699999999998,
+      "matches": 100000,
+      "max_ms": 34.6884,
+      "p50_ms": 22.7949,
+      "p95_ms": 32.3824,
+      "returned": 256
+    },
+    {
+      "case": "trigram_common",
+      "first_ms": 233.6056,
+      "matches": 100000,
+      "max_ms": 307.01050000000004,
+      "p50_ms": 224.61700000000002,
+      "p95_ms": 293.46689999999995,
+      "returned": 256
+    },
+    {
+      "case": "trigram_note",
+      "first_ms": 85.46979999999999,
+      "matches": 14286,
+      "max_ms": 220.54299999999998,
+      "p50_ms": 135.6249,
+      "p95_ms": 168.9543,
+      "returned": 256
+    },
+    {
+      "case": "trigram_rare",
+      "first_ms": 1.343,
+      "matches": 1,
+      "max_ms": 0.9319999999999999,
+      "p50_ms": 0.5968,
+      "p95_ms": 0.7892,
+      "returned": 1
+    },
+    {
+      "case": "one_character",
+      "first_ms": 123.25229999999999,
+      "matches": 14286,
+      "max_ms": 151.2172,
+      "p50_ms": 120.5823,
+      "p95_ms": 149.2579,
+      "returned": 256
+    },
+    {
+      "case": "two_characters",
+      "first_ms": 142.3648,
+      "matches": 42857,
+      "max_ms": 127.1692,
+      "p50_ms": 106.4848,
+      "p95_ms": 116.6965,
+      "returned": 256
+    },
+    {
+      "case": "tag",
+      "first_ms": 81.9338,
+      "matches": 33334,
+      "max_ms": 92.10350000000001,
+      "p50_ms": 84.85940000000001,
+      "p95_ms": 92.05109999999999,
+      "returned": 256
+    },
+    {
+      "case": "numeric",
+      "first_ms": 18.334799999999998,
+      "matches": 16668,
+      "max_ms": 16.9255,
+      "p50_ms": 15.163,
+      "p95_ms": 16.402900000000002,
+      "returned": 256
+    },
+    {
+      "case": "color",
+      "first_ms": 392.6223,
+      "matches": 100000,
+      "max_ms": 1339.9098999999999,
+      "p50_ms": 1031.7267000000002,
+      "p95_ms": 1097.0876999999998,
+      "returned": 256
+    }
+  ],
+  "rows": 100000,
+  "scope": "synthetic metadata only; no file scan, decoding, IPC or rendering",
+  "selection": {
+    "count": 100000,
+    "ms": 7.0031
+  },
+  "tags": {
+    "count": 6,
+    "ms": 684.5364000000001
+  }
+}

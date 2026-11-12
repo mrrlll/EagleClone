@@ -1,0 +1,222 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, mkdir, writeFile, readFile, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { remote } from "webdriverio";
+const root = resolve(import.meta.dirname, ".."),
+  run = await mkdtemp(join(root, "target", "context-menu-")),
+  sources = join(run, "References");
+await mkdir(sources);
+await mkdir(join(sources, "Child"));
+const originals = new Map();
+for (let i = 0; i < 4; i++) {
+  const path =
+    i === 3
+      ? join(sources, "Child", "Nested.svg")
+      : join(sources, `Study-${i}.svg`);
+  const bytes = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="300"><rect width="240" height="300" fill="${["#a7bbba", "#bc9d8b", "#8d9baf", "#b9ae93"][i]}"/><circle cx="120" cy="140" r="70" fill="#354952"/></svg>`,
+  );
+  await writeFile(path, bytes);
+  originals.set(path, bytes);
+}
+const driver = spawn(
+  join(process.env.USERPROFILE, ".cargo/bin/tauri-driver.exe"),
+  [
+    "--port",
+    "4457",
+    "--native-port",
+    "4458",
+    "--native-driver",
+    join(root, "target/webdriver/msedgedriver.exe"),
+  ],
+  {
+    windowsHide: true,
+    env: { ...process.env, EAGLECLONE_TEST_DATA_DIR: join(run, "library") },
+    stdio: ["ignore", "pipe", "pipe"],
+  },
+);
+let browser,
+  log = "";
+driver.stdout.on("data", (v) => (log += v));
+driver.stderr.on("data", (v) => (log += v));
+const report = { run, checks: [] };
+async function ipc(command, args = {}) {
+  const result = await browser.executeAsync(
+    (command, args, done) =>
+      window.__TAURI_INTERNALS__.invoke(command, args).then(
+        (value) => done({ value }),
+        (error) => done({ error: error.message || String(error) }),
+      ),
+    command,
+    args,
+  );
+  if (result.error) throw Error(result.error);
+  return result.value;
+}
+const menu = () => browser.$(".catalog-context-menu");
+try {
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch("http://127.0.0.1:4457/status")).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  browser = await remote({
+    hostname: "127.0.0.1",
+    port: 4457,
+    logLevel: "error",
+    connectionRetryCount: 0,
+    connectionRetryTimeout: 30000,
+    capabilities: {
+      "tauri:options": {
+        application: join(root, "target/debug/eagleclone.exe"),
+      },
+    },
+  });
+  await browser.$("h1").waitForDisplayed({ timeout: 20000 });
+  const job = await ipc("register_sources", { paths: [sources] });
+  await browser.waitUntil(
+    async () =>
+      ["completed", "failed"].includes(
+        (await ipc("list_jobs")).find((j) => j.id === job)?.state,
+      ),
+    { timeout: 30000 },
+  );
+  assert.equal(
+    (await ipc("list_jobs")).find((j) => j.id === job).failure_count,
+    0,
+  );
+  await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
+  const create = await browser.$(".collection-create");
+  await create.$("summary").click();
+  await create.$('[aria-label="コレクション名"]').setValue("References board");
+  await create.$("button=作成").click();
+  await browser.$("button*=すべてのファイル").click();
+  await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
+  const assets = (
+      await ipc("query_assets", { text: "", offset: 0, source: null })
+    ).items,
+    board = (await ipc("collections")).find(
+      (c) => c.name === "References board",
+    );
+  const tile = (id) => browser.$(`[data-asset-id="${id}"]`);
+  await tile(assets[0].id).click();
+  await browser.performActions([
+    {
+      type: "key",
+      id: "multi",
+      actions: [{ type: "keyDown", value: "\uE009" }],
+    },
+  ]);
+  await tile(assets[1].id).click();
+  await browser.releaseActions();
+  await tile(assets[0].id).click({ button: "right" });
+  await menu().waitForDisplayed();
+  assert.ok((await menu().$(".context-target").getText()).includes("2 件"));
+  await browser.saveScreenshot(join(run, "file-menu.png"));
+  await menu().$('[aria-label="メニューの操作を検索"]').setValue("評価");
+  await menu().$("button=評価").click();
+  await menu().$("button=★★★").click();
+  await browser.waitUntil(
+    async () => (await ipc("get_asset", { id: assets[0].id })).rating === 3,
+  );
+  assert.equal((await ipc("get_asset", { id: assets[1].id })).rating, 3);
+  assert.equal((await ipc("get_asset", { id: assets[2].id })).rating, 0);
+  await tile(assets[0].id).click({ button: "right" });
+  await menu().$("button*=コレクションに追加").click();
+  await menu().$("button*=References board").click();
+  await browser.waitUntil(async () =>
+    (await ipc("asset_collections", { assetId: assets[1].id })).some(
+      (c) => c.id === board.id,
+    ),
+  );
+  assert.equal(
+    (await ipc("asset_collections", { assetId: assets[2].id })).length,
+    0,
+  );
+  assert.equal(
+    (
+      await ipc("selection_paths", {
+        selection: { kind: "ids", ids: [assets[0].id, assets[1].id] },
+      })
+    ).split("\r\n").length,
+    2,
+  );
+  report.checks.push(
+    "right-click keeps multi-selection; rating and collection apply only to captured selection; bounded path copy payload",
+  );
+  await tile(assets[2].id).click({ button: "right" });
+  await menu().$("button*=表示名を変更").click();
+  await browser.$(".context-name-dialog").waitForDisplayed();
+  await browser.$(".context-name-dialog input").setValue("表示名の確認");
+  await browser.$(".context-name-dialog").$("button=保存").click();
+  await browser.waitUntil(
+    async () =>
+      (await ipc("get_asset", { id: assets[2].id })).name === "表示名の確認",
+  );
+  await tile(assets[2].id).click({ button: "right" });
+  await menu().$("button*=ごみ箱へ移動").click();
+  await browser.$(".operation-dialog").waitForDisplayed();
+  await browser
+    .$(".operation-dialog")
+    .$("button=ごみ箱へ移動する")
+    .waitForEnabled();
+  assert.ok((await stat(assets[2].path)).isFile());
+  await browser.$(".operation-dialog .dialog-close").click();
+  await browser.$(".operation-dialog").waitForExist({ reverse: true });
+  assert.equal((await ipc("get_asset", { id: assets[2].id })).missing, false);
+  report.checks.push(
+    "right-click on unselected file selects it; display-name edit; trash opens review and cancel leaves source intact",
+  );
+  await browser
+    .$('[aria-label="参照フォルダ"]')
+    .$("button*=References")
+    .click({ button: "right" });
+  await menu().waitForDisplayed();
+  await browser.saveScreenshot(join(run, "folder-menu.png"));
+  await menu().$("button*=新しいサブフォルダ").click();
+  await browser.$(".context-name-dialog input").setValue("New child");
+  await browser.$(".context-name-dialog").$("button=保存").click();
+  await browser.waitUntil(
+    async () =>
+      (await browser.$(".location-title strong").getText()) === "New child",
+  );
+  assert.ok((await stat(join(sources, "New child"))).isDirectory());
+  await browser
+    .$('[aria-label="参照フォルダ"]')
+    .$("button*=References")
+    .click({ button: "right" });
+  await menu().$("button*=サブフォルダの内容も表示").click();
+  await browser.waitUntil(async () =>
+    (await browser.$(".folder-content-heading").getText()).includes("(4)"),
+  );
+  await browser
+    .$(".collection-name*=References board")
+    .click({ button: "right" });
+  await menu().$("button*=名前・階層・条件を編集").click();
+  await browser.$(".collection-editor").waitForDisplayed();
+  await browser.$(".collection-editor").$("button=キャンセル").click();
+  report.checks.push(
+    "real-folder create and recursive view; sidebar collection menu reaches existing editor",
+  );
+  for (const [path, bytes] of originals)
+    assert.deepEqual(await readFile(path), bytes);
+  assert.deepEqual(
+    await browser.$$("[role=alert]").map((e) => e.getText()),
+    [],
+  );
+  report.status = "passed";
+  console.log(JSON.stringify(report));
+} catch (error) {
+  report.status = "failed";
+  report.error = String(error);
+  if (browser)
+    await browser.saveScreenshot(join(run, "failure.png")).catch(() => {});
+  throw error;
+} finally {
+  await writeFile(join(run, "report.json"), JSON.stringify(report, null, 2));
+  await writeFile(join(run, "driver.log"), log);
+  if (browser) await browser.deleteSession().catch(() => {});
+  driver.kill();
+}

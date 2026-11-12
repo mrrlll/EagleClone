@@ -1,0 +1,9 @@
+{
+  "run": "C:\\Users\\charlotte\\dev\\EagleClone\\target\\font-audio-DO8W5q",
+  "checks": [
+    "embedded artwork and metadata, native MP3 autoplay, pause/resume and seek",
+    "font specimen thumbnail, binary FontFace loading, typing, waterfall, covered glyphs and metadata; audio stays active while browsing",
+    "AIFF playback through bounded WAV cache; close stops player; all originals unchanged"
+  ],
+  "status": "passed"
+}

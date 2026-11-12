@@ -1,0 +1,10 @@
+[package]
+name = "eagleclone-collector-host"
+version = "0.1.0"
+edition = "2021"
+[features]
+test-support = []
+[dependencies]
+catalog = { path = "../catalog" }
+serde_json = "1"
+anyhow = "1"

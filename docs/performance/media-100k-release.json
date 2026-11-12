@@ -1,0 +1,16 @@
+{
+  "cache_bytes": 377400000.0,
+  "cache_files": 100000,
+  "count": 100000,
+  "debug": false,
+  "failures": 0,
+  "first_metadata_page_secs": 1.5500995,
+  "first_thumbnail_observed_secs": 2.0564296,
+  "fixture_generation_secs": 135.3685076,
+  "images_per_sec": 22.87694969247281,
+  "metadata_phase_secs": 660.5892349,
+  "previous_assets": 0,
+  "previous_cache_files": 0,
+  "registration_and_thumbnails_secs": 4371.2121303,
+  "scope": "real generated 320x200 PNG files, 8 repeating pixel patterns"
+}

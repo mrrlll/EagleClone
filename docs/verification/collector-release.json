@@ -1,0 +1,37 @@
+{
+  "verifiedAt": "2026-11-12T01:05:43.912Z",
+  "testDirectoryOverrideStringAbsent": true,
+  "extensionId": "dplpdcaobkfilkiinmfjmiffhigdchoh",
+  "artifacts": [
+    {
+      "file": "eagleclone.exe",
+      "size": 28613120,
+      "modifiedAt": "2026-11-12T01:05:31.128Z",
+      "sha256": "9c8205175b5779ba0fc07cd706ada704ab995463150f29fcae838f3c91a3d8ab"
+    },
+    {
+      "file": "eagleclone-collector-host.exe",
+      "size": 2280960,
+      "modifiedAt": "2026-11-10T11:42:58.880Z",
+      "sha256": "78042b17010f997aa8f9f4b8294f7fb18056986d720e67e37ca75ed2a9840a8b"
+    },
+    {
+      "file": "browser-extension/manifest.json",
+      "size": 968,
+      "modifiedAt": "2026-11-10T07:14:53.416Z",
+      "sha256": "95c34ae7ff3c657422a76ff5df1a008119433a661c36c70c56ffddf39459d77a"
+    },
+    {
+      "file": "browser-extension/background.js",
+      "size": 8533,
+      "modifiedAt": "2026-11-10T07:14:53.403Z",
+      "sha256": "b7fb69b7cc5d54a729d9d839665d9272aadf179959b0a4bca157f9d34a5b128d"
+    },
+    {
+      "file": "browser-extension/popup.js",
+      "size": 4994,
+      "modifiedAt": "2026-11-10T07:14:53.404Z",
+      "sha256": "527c48d3ffd5ee6d0cce17d0094f9a5c73b304f30ed20f7e6d373790fa4e8a51"
+    }
+  ]
+}

@@ -1,0 +1,842 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use catalog::error::AppError;
+fn command_error(error: impl Into<anyhow::Error>) -> AppError {
+    AppError::from(error.into())
+}
+
+mod clipboard_capture;
+mod screenshot_capture;
+#[tauri::command]
+async fn prepare_screen_capture(
+    cat: State<'_, SharedCatalog>,
+    window: tauri::WebviewWindow,
+) -> Result<catalog::screenshot::ScreenDraft, AppError> {
+    screenshot_capture::prepare(&cat, window)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn discard_screen_capture(id: String) {
+    screenshot_capture::discard(&id).await;
+}
+#[tauri::command]
+async fn save_screen_capture(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+    rect: catalog::screenshot::CaptureRect,
+    path: String,
+) -> Result<catalog::capture::SavedCapture, AppError> {
+    let saved = screenshot_capture::save(&cat, &id, rect, std::path::Path::new(&path))
+        .await
+        .map_err(command_error)?;
+    if let Err(error) = jobs.submit(JobRequest::Changes {
+        paths: vec![saved.path.clone()],
+    }) {
+        jobs.warning(format!("撮影画像の生成: {error}"));
+    }
+    Ok(saved)
+}
+#[tauri::command]
+async fn pending_capture_records(
+    cat: State<'_, SharedCatalog>,
+) -> Result<Vec<catalog::capture::PendingCapture>, AppError> {
+    cat.pending_capture_records().await.map_err(command_error)
+}
+#[tauri::command]
+async fn retry_capture_record(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    key: String,
+    confirm_legacy: bool,
+) -> Result<catalog::capture::SavedCapture, AppError> {
+    let saved = cat
+        .retry_capture_record(&key, confirm_legacy)
+        .await
+        .map_err(command_error)?;
+    if let Err(error) = jobs.submit(JobRequest::Changes {
+        paths: vec![saved.path.clone()],
+    }) {
+        jobs.warning(format!("収集画像の生成: {error}"));
+    }
+    Ok(saved)
+}
+#[tauri::command]
+async fn forget_capture_record(cat: State<'_, SharedCatalog>, key: String) -> Result<(), AppError> {
+    cat.forget_capture_record(&key).await.map_err(command_error)
+}
+#[tauri::command]
+async fn choose_capture_destination(
+    app: tauri::AppHandle,
+    filename: String,
+) -> Result<Option<String>, AppError> {
+    clipboard_capture::destination(app, filename)
+        .await
+        .map_err(command_error)
+}
+mod collector_setup;
+
+#[tauri::command]
+async fn prepare_clipboard_capture(
+    cat: State<'_, SharedCatalog>,
+) -> Result<catalog::capture::ClipboardDraft, AppError> {
+    clipboard_capture::prepare(&cat)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn discard_clipboard_capture(id: String) {
+    clipboard_capture::discard(&id).await;
+}
+#[tauri::command]
+async fn save_clipboard_capture(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+    path: String,
+) -> Result<catalog::capture::SavedCapture, AppError> {
+    let saved = clipboard_capture::save(&cat, &id, std::path::Path::new(&path))
+        .await
+        .map_err(command_error)?;
+    if let Err(error) = jobs.submit(JobRequest::Changes {
+        paths: vec![saved.path.clone()],
+    }) {
+        jobs.warning(format!(
+            "貼り付け画像は登録済みです。サムネイルは再走査で更新してください: {error}"
+        ));
+    }
+    Ok(saved)
+}
+#[tauri::command]
+async fn recover_capture_imports(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+) -> Result<catalog::capture::CaptureRecovery, AppError> {
+    let report = cat.recover_captures().await.map_err(command_error)?;
+    if !report.paths.is_empty() {
+        if let Err(error) = jobs.submit(JobRequest::Changes {
+            paths: report.paths.clone(),
+        }) {
+            jobs.warning(format!("収集画像の生成: {error}"));
+        }
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+async fn collector_entries(
+    cat: State<'_, SharedCatalog>,
+    asset_id: Option<String>,
+    offset: i64,
+) -> Result<catalog::collector::CollectorPage, AppError> {
+    cat.collector_entries(asset_id.as_deref(), offset)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn retry_collector(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
+    cat.retry_collector(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn discard_collector(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
+    cat.discard_collector(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn open_collector_page(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = cat.collector_page_url(&id).await.map_err(command_error)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn setup_browser_collector(
+    cat: State<'_, SharedCatalog>,
+    uninstall: bool,
+) -> Result<String, AppError> {
+    collector_setup::setup(&cat.directory, uninstall)
+        .await
+        .map_err(command_error)
+}
+
+use catalog::jobs::{JobInfo, JobManager, JobRequest};
+use catalog::linking::{LinkChoice, LinkReview, LinkReviewPage};
+use catalog::operations::{OperationPlan, OperationRequest};
+#[tauri::command]
+async fn annotation_layers(
+    cat: State<'_, SharedCatalog>,
+    asset_id: String,
+    offset: i64,
+) -> Result<catalog::annotations::AnnotationPage, AppError> {
+    cat.annotation_layers(&asset_id, offset)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn annotation_layer(
+    cat: State<'_, SharedCatalog>,
+    asset_id: String,
+    id: String,
+) -> Result<catalog::annotations::AnnotationLayer, AppError> {
+    cat.annotation_layer(&asset_id, &id)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn save_annotation_layer(
+    cat: State<'_, SharedCatalog>,
+    layer: catalog::annotations::AnnotationLayer,
+    accept_source_change: bool,
+) -> Result<catalog::annotations::AnnotationLayer, AppError> {
+    cat.save_annotation_layer(layer, accept_source_change)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn delete_annotation_layer(
+    cat: State<'_, SharedCatalog>,
+    asset_id: String,
+    id: String,
+    revision: u32,
+) -> Result<(), AppError> {
+    cat.delete_annotation_layer(&asset_id, &id, revision)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn clear_preferences(cat: State<'_, SharedCatalog>) -> Result<(), AppError> {
+    cat.clear_display_preferences().await.map_err(command_error)
+}
+#[tauri::command]
+async fn get_preferences(
+    cat: State<'_, SharedCatalog>,
+) -> Result<Option<catalog::preferences::DisplayPreferences>, AppError> {
+    cat.display_preferences().await.map_err(command_error)
+}
+#[tauri::command]
+async fn save_preferences(
+    cat: State<'_, SharedCatalog>,
+    preferences: catalog::preferences::DisplayPreferences,
+) -> Result<(), AppError> {
+    cat.save_display_preferences(preferences)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn link_review_count(cat: State<'_, SharedCatalog>) -> Result<u32, AppError> {
+    cat.link_review_count().await.map_err(command_error)
+}
+#[tauri::command]
+async fn link_reviews(
+    cat: State<'_, SharedCatalog>,
+    offset: i64,
+) -> Result<LinkReviewPage, AppError> {
+    cat.link_reviews(offset).await.map_err(command_error)
+}
+#[tauri::command]
+async fn resolve_link_review(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    expected: LinkReview,
+    choice: LinkChoice,
+) -> Result<catalog::Asset, AppError> {
+    let previous_path = expected.previous.asset.path.clone();
+    let asset = cat
+        .resolve_link_review(expected, choice)
+        .await
+        .map_err(command_error)?;
+    if let Err(error) = jobs.submit(JobRequest::Changes {
+        paths: vec![previous_path, asset.path.clone()],
+    }) {
+        jobs.warning(format!(
+            "参照の確認は反映しました。画像の再読込を再試行してください: {error}"
+        ));
+    }
+    Ok(asset)
+}
+#[tauri::command]
+async fn get_asset(cat: State<'_, SharedCatalog>, id: String) -> Result<catalog::Asset, AppError> {
+    cat.asset(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn plan_operation(
+    cat: State<'_, SharedCatalog>,
+    request: OperationRequest,
+) -> Result<OperationPlan, AppError> {
+    cat.plan_operation(request).await.map_err(command_error)
+}
+#[tauri::command]
+async fn execute_operation(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+) -> Result<OperationPlan, AppError> {
+    let plan = cat.execute_operation(&id).await.map_err(command_error)?;
+    let paths = plan.items.iter().filter_map(|i| i.target.clone()).collect();
+    jobs.submit(JobRequest::Changes { paths })
+        .map_err(command_error)?;
+    Ok(plan)
+}
+#[tauri::command]
+async fn cancel_operation(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
+    cat.cancel_operation(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn pending_operations(cat: State<'_, SharedCatalog>) -> Result<Vec<OperationPlan>, AppError> {
+    cat.pending_operations().await.map_err(command_error)
+}
+use catalog::selection::{MetadataPatch, Selection, SelectionSummary};
+#[tauri::command]
+async fn freeze_range(
+    cat: State<'_, SharedCatalog>,
+    request: SearchRequest,
+    anchor_id: String,
+    target_id: String,
+    add_to: Option<Selection>,
+) -> Result<Selection, AppError> {
+    let result = cat
+        .freeze_range(request, anchor_id, target_id, add_to)
+        .await
+        .map_err(command_error);
+    #[cfg(any(debug_assertions, feature = "test-support"))]
+    if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
+        if let Some(delay) = std::env::var("EAGLECLONE_TEST_RANGE_DELAY_MS")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(delay.min(2000))).await;
+        }
+    }
+    result
+}
+use catalog::{collections::Collection, duplicates::DuplicateGroup, search::SearchRequest};
+use catalog::{Catalog, Page, SharedCatalog, Source};
+use std::sync::Arc;
+use tauri::{Manager, State};
+#[tauri::command]
+async fn selection_summary(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<SelectionSummary, AppError> {
+    cat.selection_summary(&selection)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn selection_preview(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<Vec<catalog::Asset>, AppError> {
+    cat.selection_preview(selection)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn update_selection(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+    patch: MetadataPatch,
+) -> Result<u32, AppError> {
+    cat.update_selection(selection, patch)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn assign_selection(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    selection: Selection,
+    remove: bool,
+) -> Result<u32, AppError> {
+    cat.assign_selection(id, selection, remove)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn font_info(cat:State<'_, SharedCatalog>,id:String)->Result<catalog::fonts::FontInfo,AppError>{cat.font_info(&id).await.map_err(command_error)}
+#[tauri::command]
+async fn audio_info(cat:State<'_, SharedCatalog>,id:String)->Result<catalog::audio::AudioInfo,AppError>{cat.audio_info(&id).await.map_err(command_error)}
+#[tauri::command]
+async fn create_subfolder(cat:State<'_,SharedCatalog>,parent:String,name:String)->Result<catalog::navigation::FolderEntry,AppError>{cat.create_subfolder(parent,name).await.map_err(command_error)}
+#[tauri::command]
+async fn selection_paths(cat:State<'_,SharedCatalog>,selection:Selection)->Result<String,AppError>{cat.selection_paths(selection).await.map_err(command_error)}
+#[tauri::command]
+async fn open_folder(app:tauri::AppHandle,cat:State<'_,SharedCatalog>,path:String)->Result<(),AppError>{let path=cat.validated_folder(path).await.map_err(command_error)?;app.opener().open_path(path.to_string_lossy().to_string(),None::<&str>).map_err(command_error)}
+#[tauri::command]
+async fn list_folders(
+    cat: State<'_, SharedCatalog>,
+    path: String,
+) -> Result<Vec<catalog::navigation::FolderEntry>, AppError> {
+    cat.folders(path).await.map_err(command_error)
+}
+#[tauri::command]
+async fn list_tags(
+    cat: State<'_, SharedCatalog>,
+) -> Result<Vec<catalog::navigation::TagEntry>, AppError> {
+    cat.tags().await.map_err(command_error)
+}
+use tauri_plugin_opener::OpenerExt;
+#[tauri::command]
+async fn preview_info(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    animate: bool,
+    page: Option<u32>,
+) -> Result<catalog::preview::PreviewInfo, AppError> {
+    cat.preview_page_info(&id, animate, page.unwrap_or(0))
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn open_asset(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    reveal: bool,
+) -> Result<(), AppError> {
+    let path = cat.validated_source(&id).await.map_err(command_error)?;
+    if reveal {
+        app.opener().reveal_item_in_dir(path).map_err(command_error)
+    } else {
+        app.opener()
+            .open_path(path.to_string_lossy().to_string(), None::<&str>)
+            .map_err(command_error)
+    }
+}
+#[tauri::command]
+async fn cache_stats(
+    cat: State<'_, SharedCatalog>,
+) -> Result<catalog::cache::CacheStats, AppError> {
+    cat.cache_stats().await.map_err(command_error)
+}
+#[tauri::command]
+async fn clear_cache(
+    cat: State<'_, SharedCatalog>,
+) -> Result<catalog::cache::CacheStats, AppError> {
+    cat.maintain_cache(0).await.map_err(command_error)
+}
+#[tauri::command]
+fn list_jobs(jobs: State<'_, Arc<JobManager>>) -> Vec<JobInfo> {
+    jobs.list()
+}
+#[tauri::command]
+fn cancel_job(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<(), AppError> {
+    jobs.cancel(&id).map_err(command_error)
+}
+#[tauri::command]
+fn retry_job(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<String, AppError> {
+    jobs.retry(&id).map_err(command_error)
+}
+#[tauri::command]
+async fn prioritize_assets(
+    jobs: State<'_, Arc<JobManager>>,
+    ids: Vec<String>,
+) -> Result<(), AppError> {
+    jobs.prioritize(ids).await.map_err(command_error)
+}
+#[tauri::command]
+fn duplicate_result(
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+) -> Result<Vec<DuplicateGroup>, AppError> {
+    jobs.duplicate_result(&id).map_err(command_error)
+}
+#[tauri::command]
+fn duplicate_page(
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+    offset: u32,
+) -> Result<catalog::duplicates::DuplicatePage, AppError> {
+    jobs.duplicate_page(&id, offset).map_err(command_error)
+}
+#[tauri::command]
+async fn search_assets(
+    cat: State<'_, SharedCatalog>,
+    request: SearchRequest,
+) -> Result<Page, AppError> {
+    cat.search(request).await.map_err(command_error)
+}
+#[tauri::command]
+async fn collections(cat: State<'_, SharedCatalog>) -> Result<Vec<Collection>, AppError> {
+    cat.collections().await.map_err(command_error)
+}
+#[tauri::command]
+async fn asset_collections(
+    cat: State<'_, SharedCatalog>,
+    asset_id: String,
+) -> Result<Vec<Collection>, AppError> {
+    cat.asset_collections(&asset_id)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn save_collection(
+    cat: State<'_, SharedCatalog>,
+    collection: Collection,
+) -> Result<Collection, AppError> {
+    cat.save_collection(collection).await.map_err(command_error)
+}
+#[tauri::command]
+async fn assign_collection(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    asset_ids: Vec<String>,
+    remove: bool,
+) -> Result<(), AppError> {
+    cat.assign_collection(id, asset_ids, remove)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn delete_collection(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
+    cat.delete_collection(id).await.map_err(command_error)
+}
+#[tauri::command]
+fn find_duplicates(jobs: State<'_, Arc<JobManager>>) -> Result<String, AppError> {
+    jobs.submit(JobRequest::Duplicates).map_err(command_error)
+}
+#[tauri::command]
+async fn query_assets(
+    cat: State<'_, SharedCatalog>,
+    text: String,
+    offset: i64,
+    source: Option<String>,
+) -> Result<Page, AppError> {
+    cat.query(text, offset, source).await.map_err(command_error)
+}
+#[tauri::command]
+async fn sources(cat: State<'_, SharedCatalog>) -> Result<Vec<Source>, AppError> {
+    cat.sources().await.map_err(command_error)
+}
+#[tauri::command]
+async fn register_sources(
+    jobs: State<'_, Arc<JobManager>>,
+    paths: Vec<String>,
+) -> Result<String, AppError> {
+    jobs.submit(JobRequest::Register { paths })
+        .map_err(command_error)
+}
+#[tauri::command]
+fn rescan(jobs: State<'_, Arc<JobManager>>) -> Result<String, AppError> {
+    jobs.submit(JobRequest::Rescan).map_err(command_error)
+}
+#[tauri::command]
+async fn update_metadata(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    name: String,
+    tags: String,
+    note: String,
+    rating: i64,
+) -> Result<(), AppError> {
+    cat.update(id, name, tags, note, rating)
+        .await
+        .map_err(command_error)
+}
+fn main() {
+    #[cfg(any(debug_assertions, feature = "test-support"))]
+    let started_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(any(debug_assertions, feature = "test-support"))]
+    if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
+        for window in &mut context.config_mut().app.windows {
+            window.create = false;
+            if std::env::var_os("EAGLECLONE_CAPTURE_PERF").is_some() {
+                window.width = std::env::var("EAGLECLONE_TEST_WIDTH")
+                    .ok()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .filter(|n| n.is_finite())
+                    .unwrap_or(1920.)
+                    .clamp(720., 8192.);
+                window.height = std::env::var("EAGLECLONE_TEST_HEIGHT")
+                    .ok()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .filter(|n| n.is_finite())
+                    .unwrap_or(1080.)
+                    .clamp(480., 8192.);
+            }
+        }
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
+            let cat = context
+                .app_handle()
+                .state::<SharedCatalog>()
+                .inner()
+                .clone();
+            tauri::async_runtime::spawn(async move {
+                let id = request.uri().path().trim_start_matches('/');
+                let animate = !request
+                    .uri()
+                    .query()
+                    .unwrap_or("")
+                    .split('&')
+                    .any(|p| p == "animate=0");
+                let page = request.uri().query().unwrap_or("").split('&')
+                    .find_map(|p| p.strip_prefix("page="))
+                    .map(|p| p.parse::<u32>()).transpose();
+                let page = match page {
+                    Ok(p) => p.unwrap_or(0),
+                    Err(_) => {
+                        responder.respond(tauri::http::Response::builder().status(400).body(vec![]).unwrap());
+                        return;
+                    }
+                };
+                let range = request
+                    .headers()
+                    .get("range")
+                    .and_then(|h| h.to_str().ok())
+                    .map(str::to_owned);
+                let origin = request
+                    .headers()
+                    .get("origin")
+                    .and_then(|h| h.to_str().ok())
+                    .filter(|s| {
+                        [
+                            "http://tauri.localhost",
+                            "https://tauri.localhost",
+                            "http://127.0.0.1:1420",
+                        ]
+                        .contains(s)
+                    })
+                    .map(str::to_owned);
+                if request.method() == tauri::http::Method::OPTIONS {
+                    let mut response = tauri::http::Response::builder()
+                        .status(if origin.is_some() { 204 } else { 403 })
+                        .header("Allow", "GET, HEAD, OPTIONS")
+                        .header("Vary", "Origin");
+                    if let Some(origin) = origin {
+                        response = response
+                            .header("Access-Control-Allow-Origin", origin)
+                            .header("Access-Control-Allow-Methods", "GET, HEAD")
+                            .header("Access-Control-Allow-Headers", "Range")
+                            .header("Access-Control-Max-Age", "600");
+                    }
+                    responder.respond(response.body(vec![]).unwrap());
+                    return;
+                }
+                if request.method() != tauri::http::Method::GET
+                    && request.method() != tauri::http::Method::HEAD
+                {
+                    responder.respond(
+                        tauri::http::Response::builder()
+                            .status(405)
+                            .header("Allow", "GET, HEAD, OPTIONS")
+                            .body(vec![])
+                            .unwrap(),
+                    );
+                    return;
+                }
+                let original_pdf=request.uri().query().unwrap_or("").split('&').any(|p|p=="pdf=1");
+                let result = if original_pdf { cat.read_pdf_request(id,range,request.method()==tauri::http::Method::HEAD).await } else { cat
+                    .read_media_page_request(
+                        id,
+                        animate,
+                        range,
+                        request.method() == tauri::http::Method::HEAD,
+                        page,
+                    )
+                    .await };
+                let mut response = match result {
+                    Ok(media) => {
+                        let mut response = tauri::http::Response::builder()
+                            .status(media.status)
+                            .header("Content-Type", media.content_type)
+                            .header("Content-Length", media.content_length.to_string())
+                            .header("Accept-Ranges", "bytes")
+                            .header(
+                                "Access-Control-Expose-Headers",
+                                "Content-Range, Content-Length, Accept-Ranges",
+                            )
+                            .header("Cache-Control", "no-store")
+                            .header("X-Content-Type-Options", "nosniff");
+                        if let Some(range) = media.content_range {
+                            response = response.header("Content-Range", range);
+                        }
+                        response
+                            .body(if request.method() == tauri::http::Method::HEAD {
+                                vec![]
+                            } else {
+                                media.data
+                            })
+                            .unwrap()
+                    }
+                    Err(error) => tauri::http::Response::builder()
+                        .status(404)
+                        .header("Content-Type", "text/plain; charset=utf-8")
+                        .header("X-Content-Type-Options", "nosniff")
+                        .body(format!("画像を表示できません: {error:#}").into_bytes())
+                        .unwrap(),
+                };
+                if let Some(origin) = origin {
+                    response
+                        .headers_mut()
+                        .insert("Access-Control-Allow-Origin", origin.parse().unwrap());
+                }
+                responder.respond(response);
+                if let Err(error) = cat.maybe_maintain_cache().await {
+                    eprintln!("キャッシュ整理: {error:#}");
+                }
+            });
+        })
+        .on_page_load(|_webview, _| {
+            #[cfg(any(debug_assertions, feature = "test-support"))]
+            if std::env::var_os("EAGLECLONE_CAPTURE_PERF").is_some() {
+                let _ = _webview.window().set_focus();
+            }
+        })
+        .setup(move |app| {
+            let dir = app.path().app_local_data_dir()?;
+            // Keep GUI fixtures separate from a personal library in debug builds.
+            #[cfg(any(debug_assertions, feature = "test-support"))]
+            let dir = std::env::var_os("EAGLECLONE_TEST_DATA_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or(dir);
+            let (cat, jobs, watcher) = tauri::async_runtime::block_on(async {
+                let cat = Arc::new(Catalog::open(&dir).await?);
+                let jobs = JobManager::new(cat.clone());
+                let watcher = catalog::watch::start(jobs.clone())?;
+                Ok::<_, anyhow::Error>((cat, jobs, watcher))
+            })?;
+            app.asset_protocol_scope()
+                .allow_directory(&cat.cache, true)?;
+            std::fs::create_dir_all(cat.directory.join("capture-previews"))?;
+            app.asset_protocol_scope().allow_directory(cat.directory.join("capture-previews"), true)?;
+            let receiver=cat.clone();
+            let collector_jobs=jobs.clone();
+            let collector_app=app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                match receiver.recover_captures().await {
+                    Ok(report) => {
+                        for warning in report.warnings { collector_jobs.warning(warning); }
+                        if !report.paths.is_empty() {
+                            use tauri::Emitter;
+                            let _ = collector_app.emit("collector-updated", ());
+                            if let Err(error) = collector_jobs.submit(JobRequest::Changes { paths: report.paths }) { collector_jobs.warning(format!("収集画像の生成: {error}")); }
+                        }
+                    }
+                    Err(error) => collector_jobs.warning(format!("収集の復旧: {error:#}")),
+                }
+                let mut timer=tokio::time::interval(std::time::Duration::from_secs(1));
+                loop {
+                    timer.tick().await;
+                    match receiver.process_collector().await {
+                        Ok(batch)=>{
+                            for warning in batch.warnings {collector_jobs.warning(warning);}
+                            if !batch.paths.is_empty() {
+                                use tauri::Emitter;
+                                let _=collector_app.emit("collector-updated",());
+                                if let Err(error)=collector_jobs.submit(JobRequest::Changes {paths:batch.paths}) {
+                                    collector_jobs.warning(format!("ブラウザー収集は登録済みです。サムネイルは再走査で更新してください: {error}"));
+                                }
+                            }
+                        },
+                        Err(error)=>collector_jobs.warning(format!("ブラウザーからの受信: {error:#}")),
+                    }
+                }
+            });
+            app.manage(cat);
+            app.manage(jobs);
+            app.manage(watcher);
+            #[cfg(any(debug_assertions, feature = "test-support"))]
+            if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
+                for window in app.config().app.windows.clone() {
+                    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &window)?
+                        .data_directory(dir.join("webview"));
+                    if std::env::var_os("EAGLECLONE_CAPTURE_PERF").is_some() {
+                        builder = builder.initialization_script(format!(
+                            "window.__EAGLE_START_MS={started_at_ms};\n{}",
+                            include_str!("perf-init.js")
+                        ));
+                    }
+                    builder.build()?;
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            prepare_clipboard_capture,
+            prepare_screen_capture,
+            discard_screen_capture,
+            save_screen_capture,
+            pending_capture_records,
+            retry_capture_record,
+            forget_capture_record,
+            choose_capture_destination,
+            discard_clipboard_capture,
+            save_clipboard_capture,
+            recover_capture_imports,
+            annotation_layers,
+            collector_entries,
+            retry_collector,
+            discard_collector,
+            open_collector_page,
+            setup_browser_collector,
+            annotation_layer,
+            save_annotation_layer,
+            delete_annotation_layer,
+            get_preferences,
+            clear_preferences,
+            save_preferences,
+            query_assets,
+            search_assets,
+            collections,
+            asset_collections,
+            save_collection,
+            assign_collection,
+            delete_collection,
+            find_duplicates,
+            sources,
+            register_sources,
+            rescan,
+            update_metadata,
+            list_jobs,
+            cancel_job,
+            retry_job,
+            prioritize_assets,
+            duplicate_result,
+            duplicate_page,
+            get_asset,
+            plan_operation,
+            execute_operation,
+            cancel_operation,
+            pending_operations,
+            preview_info,
+            open_asset,
+            cache_stats,
+            clear_cache,
+            selection_summary,
+            selection_preview,
+            update_selection,
+            assign_selection,
+            list_folders,
+            create_subfolder,
+            selection_paths,
+            open_folder,
+            font_info,
+            audio_info,
+            list_tags,
+            freeze_range,
+            link_review_count,
+            link_reviews,
+            resolve_link_review
+        ])
+        .run(context)
+        .expect("アプリを起動できません");
+}

@@ -1,0 +1,7 @@
+{
+  "run": "C:\\Users\\charlotte\\dev\\EagleClone\\target\\window-chrome-kay1QT",
+  "checks": [
+    "native decorations disabled; three aligned 40px title regions; native maximize/restore and accessible controls; search stays interactive"
+  ],
+  "status": "passed"
+}

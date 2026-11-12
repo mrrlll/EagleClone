@@ -1,0 +1,546 @@
+import { FolderAppearancePicker } from "./FolderAppearancePicker";
+import { useFolderCovers } from "./folderCovers";
+import { useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { invoke } from "./ipc";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { FileOperations } from "./Operations";
+import { BulkEdit } from "./BulkEdit";
+import { CollectionEditor } from "./CollectionEditor";
+import { collectionPath } from "./collectionModel";
+import type { Asset } from "./generated/Asset";
+import type { Selection } from "./generated/Selection";
+import type { Collection } from "./generated/Collection";
+export type FolderControls = {
+  toggle: () => void;
+  collapseAll: () => void;
+  expanded: boolean;
+};
+export type ContextTarget = (
+  | { kind: "file"; asset: Asset; selection: Selection; count: number }
+  | { kind: "folder"; path: string; controls?: FolderControls }
+  | { kind: "collection"; collection: Collection }
+) & { x: number; y: number };
+type NameRequest = {
+  title: string;
+  value: string;
+  description: string;
+  submit: (name: string) => Promise<void>;
+};
+function NameDialog({
+  request,
+  onClose,
+}: {
+  request: NameRequest;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(request.value),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="modal-overlay" />
+        <Dialog.Content className="operation-dialog context-name-dialog">
+          <Dialog.Title>{request.title}</Dialog.Title>
+          <Dialog.Description>{request.description}</Dialog.Description>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setBusy(true);
+              setError("");
+              void request
+                .submit(value.trim())
+                .then(onClose)
+                .catch((e) => setError(String(e)))
+                .finally(() => setBusy(false));
+            }}
+          >
+            <label>
+              名前
+              <input
+                aria-label="名前"
+                value={value}
+                disabled={busy}
+                onChange={(e) => setValue(e.target.value)}
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <div className="context-dialog-actions">
+              <button type="button" disabled={busy} onClick={onClose}>
+                キャンセル
+              </button>
+              <button disabled={busy || !value.trim()}>
+                {busy ? "保存中…" : "保存"}
+              </button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+export type FileAction = {
+  asset: Asset;
+  selection: Selection;
+  count: number;
+  kind: "rename" | "move" | "trash" | "relink";
+  token: number;
+};
+export function ContextActions({
+  target,
+  onClose,
+  onPreview,
+  onFolder,
+  onCollection,
+  onError,
+  activeCollection,
+  source,
+  recursive,
+  fileAction,
+  onFileAction,
+}: {
+  target: ContextTarget | null;
+  onClose: () => void;
+  onPreview: (asset: Asset) => void;
+  onFolder: (path: string, recursive?: boolean) => void;
+  onCollection: (collection: Collection | null) => void;
+  onError: (message: string) => void;
+  activeCollection: Collection | null;
+  source: string | null;
+  recursive: boolean;
+  fileAction: FileAction | null;
+  onFileAction: (action: FileAction | null) => void;
+}) {
+  const qc = useQueryClient();
+  const [name, setName] = useState<NameRequest | null>(null),
+    [bulk, setBulk] = useState<{
+      selection: Selection;
+      count: number;
+      token: number;
+    } | null>(null),
+    [editing, setEditing] = useState<Collection | null>(null);
+  const [appearance, setAppearance] = useState<string | null>(null);
+  const [deleteIntent, setDeleteIntent] = useState(false);
+  const collections = useQuery({
+    queryKey: ["collections"],
+    queryFn: () => invoke("collections"),
+  });
+  const refresh = async () => {
+    await qc.invalidateQueries();
+  };
+  const copy = async (text: string) => {
+    if (!navigator.clipboard) throw Error("クリップボードを利用できません");
+    await navigator.clipboard.writeText(
+      text.replaceAll("\\\\?\\UNC\\", "\\\\").replaceAll("\\\\?\\", ""),
+    );
+  };
+  let title = "",
+    groups: MenuItem[][] = [];
+  if (target?.kind === "file") {
+    const { asset, selection, count } = target;
+    const single = count === 1;
+    const operation = (kind: FileAction["kind"]) =>
+      onFileAction({ asset, selection, count, kind, token: Date.now() });
+    title = single ? asset.name : `${count.toLocaleString()} 件を選択中`;
+    groups = [
+      [
+        {
+          id: "preview",
+          label: asset.kind === "audio" ? "音声を再生" : "プレビューを開く",
+          icon: "play",
+          disabled: !single,
+          run: () => onPreview(asset),
+        },
+        {
+          id: "external",
+          label: "既定のアプリで開く",
+          icon: "folder",
+          disabled: !single,
+          run: () => invoke("open_asset", { id: asset.id, reveal: false }),
+        },
+        {
+          id: "reveal",
+          label: "エクスプローラーで表示",
+          icon: "search",
+          disabled: !single,
+          run: () => invoke("open_asset", { id: asset.id, reveal: true }),
+        },
+      ],
+      [
+        {
+          id: "assign",
+          label: "コレクションに追加…",
+          icon: "collection",
+          items: (collections.data ?? [])
+            .filter((c) => !c.filter)
+            .map((c) => ({
+              id: c.id,
+              label: collectionPath(c, collections.data ?? []),
+              icon: "collection",
+              run: async () => {
+                await invoke("assign_selection", {
+                  id: c.id,
+                  selection,
+                  remove: false,
+                });
+                await refresh();
+              },
+            })),
+          disabled: !collections.data?.some((c) => !c.filter),
+        },
+        ...(activeCollection && !activeCollection.filter
+          ? [
+              {
+                id: "unassign",
+                label: "このコレクションから外す",
+                icon: "collection" as const,
+                run: async () => {
+                  await invoke("assign_selection", {
+                    id: activeCollection.id,
+                    selection,
+                    remove: true,
+                  });
+                  await refresh();
+                },
+              },
+            ]
+          : []),
+        {
+          id: "metadata",
+          label: "タグ・評価・メモを編集…",
+          icon: "sliders",
+          run: () => setBulk({ selection, count, token: Date.now() }),
+        },
+        {
+          id: "rating",
+          label: "評価",
+          icon: "star",
+          items: [0, 1, 2, 3, 4, 5].map((rating) => ({
+            id: String(rating),
+            label: rating ? "★".repeat(rating) : "評価を解除",
+            icon: "star",
+            run: async () => {
+              await invoke("update_selection", {
+                selection,
+                patch: { name: null, note: null, tags: null, rating },
+              });
+              await refresh();
+            },
+          })),
+        },
+      ],
+      [
+        {
+          id: "folder-cover",
+          label: "フォルダカバーとして設定",
+          icon: "folder",
+          disabled: !single || !asset.thumbnail,
+          run: () => {
+            const parent =
+              source ??
+              asset.path.slice(
+                0,
+                Math.max(
+                  asset.path.lastIndexOf("\\"),
+                  asset.path.lastIndexOf("/"),
+                ),
+              );
+            useFolderCovers.getState().set(parent, asset.id);
+          },
+        },
+        {
+          id: "display-name",
+          label: "表示名を変更…",
+          icon: "edit",
+          disabled: !single,
+          run: () =>
+            setName({
+              title: "表示名の変更",
+              value: asset.name,
+              description:
+                "ライブラリ内の表示名を変更します。実ファイル名は変わりません。",
+              submit: async (name) => {
+                await invoke("update_selection", {
+                  selection,
+                  patch: { name, note: null, tags: null, rating: null },
+                });
+                await refresh();
+              },
+            }),
+        },
+        {
+          id: "paths",
+          label: "パスをコピー",
+          icon: "copy",
+          run: async () => copy(await invoke("selection_paths", { selection })),
+        },
+        {
+          id: "tags",
+          label: "タグをコピー",
+          icon: "tag",
+          disabled: !single,
+          run: () => copy(asset.tags),
+        },
+      ],
+      [
+        {
+          id: "rename",
+          label: "実ファイル名を変更…",
+          icon: "edit",
+          disabled: !single,
+          run: () => operation("rename"),
+        },
+        {
+          id: "move",
+          label: "元ファイルを移動…",
+          icon: "folder",
+          run: () => operation("move"),
+        },
+        ...(single && asset.missing
+          ? [
+              {
+                id: "relink",
+                label: "リンク先を再指定…",
+                icon: "missing" as const,
+                run: () => operation("relink"),
+              },
+            ]
+          : []),
+        {
+          id: "trash",
+          label: "ごみ箱へ移動…",
+          icon: "trash",
+          danger: true,
+          run: () => operation("trash"),
+        },
+      ],
+    ];
+  } else if (target?.kind === "folder") {
+    const { path, controls } = target;
+    title = path.split(/[\\/]/).at(-1) || path;
+    groups = [
+      [
+        {
+          id: "open",
+          label: "フォルダを開く",
+          icon: "folder",
+          run: () => onFolder(path, false),
+        },
+        {
+          id: "recursive",
+          label:
+            source === path && recursive
+              ? "直下のファイルだけを表示"
+              : "サブフォルダの内容も表示",
+          icon: "library",
+          run: () => onFolder(path, !(source === path && recursive)),
+        },
+        {
+          id: "explorer",
+          label: "エクスプローラーで開く",
+          icon: "search",
+          run: () => invoke("open_folder", { path }),
+        },
+      ],
+      [
+        {
+          id: "create",
+          label: "新しいサブフォルダ…",
+          icon: "plus",
+          run: () =>
+            setName({
+              title: "新しいサブフォルダ",
+              value: "新しいフォルダ",
+              description:
+                "選んだ実フォルダの中に作成します。同名のフォルダは上書きしません。",
+              submit: async (name) => {
+                const result = await invoke("create_subfolder", {
+                  parent: path,
+                  name,
+                });
+                await qc.invalidateQueries({ queryKey: ["folders"] });
+                onFolder(result.path, false);
+              },
+            }),
+        },
+        {
+          id: "appearance",
+          label: "フォルダアイコン・カラー…",
+          icon: "folder",
+          run: () => setAppearance(path),
+        },
+        {
+          id: "reset-cover",
+          label: "フォルダカバーを解除",
+          icon: "folder",
+          disabled: !useFolderCovers.getState().covers[path],
+          run: () => useFolderCovers.getState().set(path, null),
+        },
+        {
+          id: "copy",
+          label: "フォルダのパスをコピー",
+          icon: "copy",
+          run: () => copy(path),
+        },
+        {
+          id: "rescan",
+          label: "登録フォルダを再走査",
+          icon: "refresh",
+          run: async () => {
+            await invoke("rescan");
+            await refresh();
+          },
+        },
+      ],
+      ...(controls
+        ? [
+            [
+              {
+                id: "toggle",
+                label: controls.expanded
+                  ? "フォルダを閉じる"
+                  : "フォルダを展開",
+                icon: "chevron" as const,
+                run: controls.toggle,
+              },
+              {
+                id: "collapse",
+                label: "すべてのフォルダを折りたたむ",
+                icon: "folder" as const,
+                run: controls.collapseAll,
+              },
+            ],
+          ]
+        : []),
+    ];
+  } else if (target?.kind === "collection") {
+    const c = target.collection;
+    title = c.name;
+    groups = [
+      [
+        {
+          id: "open",
+          label: "コレクションを開く",
+          icon: "collection",
+          run: () => onCollection(c),
+        },
+        {
+          id: "new",
+          label: "新しいサブコレクション…",
+          icon: "plus",
+          run: () =>
+            setName({
+              title: "新しいサブコレクション",
+              value: "新しいコレクション",
+              description:
+                "分類用の仮想コレクションを作成します。原本は移動しません。",
+              submit: async (name) => {
+                const result = await invoke("save_collection", {
+                  collection: { id: "", name, parent_id: c.id, filter: null },
+                });
+                await refresh();
+                onCollection(result);
+              },
+            }),
+        },
+      ],
+      [
+        {
+          id: "appearance",
+          label: "フォルダアイコン・カラー…",
+          icon: "folder",
+          run: () => setAppearance("collection:" + c.id),
+        },
+        {
+          id: "edit",
+          label: "名前・階層・条件を編集…",
+          icon: "edit",
+          run: () => {
+            setDeleteIntent(false);
+            setEditing(c);
+          },
+        },
+        {
+          id: "delete",
+          label: "コレクションの削除…",
+          icon: "trash",
+          danger: true,
+          run: () => {
+            setDeleteIntent(true);
+            setEditing(c);
+          },
+        },
+      ],
+    ];
+  }
+  return (
+    <>
+      {target && (
+        <ContextMenu
+          key={`${target.x}-${target.y}-${target.kind}`}
+          x={target.x}
+          y={target.y}
+          title={title}
+          groups={groups}
+          onClose={onClose}
+          onError={onError}
+        />
+      )}
+      {name && <NameDialog request={name} onClose={() => setName(null)} />}
+      {bulk && (
+        <div hidden>
+          <BulkEdit
+            key={bulk.token}
+            selection={bulk.selection}
+            count={bulk.count}
+            onError={onError}
+            initialOpen
+          />
+        </div>
+      )}
+      {fileAction && (
+        <div hidden>
+          <FileOperations
+            key={fileAction.token}
+            asset={fileAction.asset}
+            selection={fileAction.selection}
+            count={fileAction.count}
+            onChanged={() => void refresh()}
+            onError={onError}
+            externalAction={fileAction.kind}
+          />
+        </div>
+      )}
+      {appearance && (
+        <FolderAppearancePicker
+          id={appearance}
+          onClose={() => setAppearance(null)}
+        />
+      )}
+      {editing && (
+        <CollectionEditor
+          key={editing.id}
+          collection={editing}
+          initialDelete={deleteIntent}
+          collections={collections.data ?? []}
+          onClose={() => setEditing(null)}
+          onSaved={(c) => {
+            setEditing(null);
+            onCollection(c);
+          }}
+          onDeleted={(id) => {
+            setEditing(null);
+            if (activeCollection?.id === id) onCollection(null);
+          }}
+        />
+      )}
+    </>
+  );
+}

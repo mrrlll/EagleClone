@@ -1,0 +1,231 @@
+use crate::{storage, Catalog};
+use anyhow::{ensure, Result};
+use sqlx::Row;
+use std::path::{Path, PathBuf};
+
+pub(crate) fn plain_directory(path: &Path) -> bool {
+    if storage::is_recycle_path(path) {
+        return false;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    let linked = {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let linked = meta.file_type().is_symlink();
+    meta.is_dir() && !linked
+}
+
+fn source_matches(path: &Path, expected: &Option<String>) -> bool {
+    if !plain_directory(path) || !path.canonicalize().is_ok_and(|p| p == path) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        expected
+            .as_ref()
+            .is_some_and(|id| storage::identity(path).as_ref() == Some(id))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = expected;
+        true
+    }
+}
+
+impl Catalog {
+    pub(crate) async fn register_source(&self, raw: &Path) -> Result<PathBuf> {
+        ensure!(
+            plain_directory(raw),
+            "フォルダが存在しないか、ジャンクションまたはシンボリックリンクです"
+        );
+        let path = raw.canonicalize()?;
+        ensure!(
+            !storage::is_recycle_path(&path),
+            "ごみ箱内のフォルダは登録できません。先に復元してください"
+        );
+        ensure!(
+            !path.starts_with(&self.directory),
+            "アプリの管理フォルダは登録できません"
+        );
+        self.recover_source_locations().await?;
+        let _mutation = self.mutation_gate.write().await;
+        let _identity = self.identity_gate.lock().await;
+        let _held = storage::hold_location(&path)?;
+        let identity = storage::identity(&path);
+        #[cfg(windows)]
+        ensure!(identity.is_some(), "フォルダのFile IDを確認できません");
+        let existing: Option<Option<String>> =
+            sqlx::query_scalar("SELECT identity FROM sources WHERE path=?")
+                .bind(path.to_string_lossy().as_ref())
+                .fetch_optional(&self.db)
+                .await?;
+        if let Some(Some(expected)) = existing {
+            if Some(&expected) != identity.as_ref() {
+                #[cfg(windows)]
+                {
+                    let previous = path.clone();
+                    ensure!(tokio::task::spawn_blocking(move || storage::resolve_identity(&previous, &expected)).await??.is_none(),
+                        "登録済みフォルダの移動先が他の登録先と競合しています。再走査してから登録してください");
+                }
+            }
+        }
+        sqlx::query("INSERT INTO sources(path,identity) VALUES(?,?) ON CONFLICT(path) DO UPDATE SET identity=excluded.identity")
+            .bind(path.to_string_lossy().as_ref()).bind(identity).execute(&self.db).await?;
+        Ok(path)
+    }
+
+    /// Invalid/missing roots remain exact notification targets, never recursive
+    /// watches on a different directory that happens to reuse the old path.
+    pub(crate) async fn source_states(&self) -> Result<Vec<(PathBuf, bool)>> {
+        let rows = sqlx::query("SELECT path,identity FROM sources ORDER BY path")
+            .fetch_all(&self.db)
+            .await?;
+        let roots: Vec<(PathBuf, Option<String>)> = rows
+            .into_iter()
+            .map(|row| {
+                (
+                    PathBuf::from(row.get::<String, _>("path")),
+                    row.get("identity"),
+                )
+            })
+            .collect();
+        tokio::task::spawn_blocking(move || {
+            Ok(roots
+                .into_iter()
+                .map(|(path, identity)| {
+                    let valid = source_matches(&path, &identity);
+                    (path, valid)
+                })
+                .collect())
+        })
+        .await?
+    }
+
+    pub(crate) async fn active_source_paths(&self) -> Result<Vec<PathBuf>> {
+        Ok(self
+            .source_states()
+            .await?
+            .into_iter()
+            .filter_map(|(path, valid)| valid.then_some(path))
+            .collect())
+    }
+
+    pub(crate) async fn recover_source_locations(&self) -> Result<crate::recovery::RecoveryReport> {
+        self.recover_sources_scoped(None).await
+    }
+    pub(crate) async fn recover_sources_scoped(
+        &self,
+        scope: Option<&crate::recovery::ReferenceScope>,
+    ) -> Result<crate::recovery::RecoveryReport> {
+        let mut recovered = crate::recovery::RecoveryReport::default();
+        #[cfg(windows)]
+        {
+            let rows = sqlx::query("SELECT path,identity FROM sources ORDER BY path")
+                .fetch_all(&self.db)
+                .await?;
+            for row in rows {
+                let old: String = row.get("path");
+                if scope.is_some_and(|scope| !scope.overlaps(Path::new(&old))) {
+                    continue;
+                }
+                let result: Result<Option<PathBuf>> = async {
+                    let expected = row.get::<Option<String>, _>("identity");
+                    let previous = PathBuf::from(&old);
+                    let key = expected.clone();
+                    let (unchanged, found) = tokio::task::spawn_blocking(move || {
+                        if source_matches(&previous, &key) {
+                            Ok((true, None))
+                        } else if let Some(key) = key {
+                            storage::resolve_identity(&previous, &key).map(|found| (false, found))
+                        } else {
+                            Ok((false, None))
+                        }
+                    })
+                    .await??;
+                    if unchanged {
+                        return Ok(None);
+                    }
+                    // If the old object still exists, follow it. If it was deleted,
+                    // keep monitoring the explicitly registered location when a
+                    // plain directory returns there; do not reassign image metadata.
+                    let fallback = if found.is_none() {
+                        if !plain_directory(Path::new(&old)) {
+                            return Ok(None);
+                        }
+                        Some(storage::hold_location(Path::new(&old))?)
+                    } else {
+                        None
+                    };
+                    let (destination, observed) = if let Some(found) = &found {
+                        (found.path.clone(), expected.clone().unwrap())
+                    } else {
+                        let destination = Path::new(&old).canonicalize()?;
+                        let observed = storage::identity_file(fallback.as_ref().unwrap())
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("登録先のフォルダ識別子を確認できません")
+                            })?;
+                        (destination, observed)
+                    };
+                    if destination.starts_with(&self.directory) || !plain_directory(&destination) {
+                        return Ok(None);
+                    }
+                    let _mutation = self.mutation_gate.read().await;
+                    let _identity = self.identity_gate.lock().await;
+                    let new = destination.to_string_lossy().to_string();
+                    let mut tx = self.db.begin().await?;
+                    let current: Option<Option<String>> =
+                        sqlx::query_scalar("SELECT identity FROM sources WHERE path=?")
+                            .bind(&old)
+                            .fetch_optional(&mut *tx)
+                            .await?;
+                    if current.as_ref() != Some(&expected) {
+                        return Ok(None);
+                    }
+                    let occupied: Option<Option<String>> =
+                        sqlx::query_scalar("SELECT identity FROM sources WHERE path=?")
+                            .bind(&new)
+                            .fetch_optional(&mut *tx)
+                            .await?;
+                    if new != old && occupied.is_some() {
+                        if occupied.flatten().as_ref() != Some(&observed) {
+                            return Ok(None);
+                        }
+                        sqlx::query("DELETE FROM sources WHERE path=? AND identity IS ?")
+                            .bind(&old)
+                            .bind(&expected)
+                            .execute(&mut *tx)
+                            .await?;
+                    } else {
+                        sqlx::query(
+                            "UPDATE sources SET path=?,identity=? WHERE path=? AND identity IS ?",
+                        )
+                        .bind(&new)
+                        .bind(&observed)
+                        .bind(&old)
+                        .bind(&expected)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    tx.commit().await?;
+                    Ok(Some(destination))
+                }
+                .await;
+                match result {
+                    Ok(Some(path)) => {
+                        recovered.previous.push(PathBuf::from(&old));
+                        recovered.paths.push(path);
+                    }
+                    Ok(None) => {}
+                    Err(error) => recovered
+                        .failure(old, format!("フォルダの参照先を確認できません: {error:#}")),
+                }
+            }
+        }
+        Ok(recovered)
+    }
+}

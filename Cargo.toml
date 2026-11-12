@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/catalog", "crates/collector-host", "src-tauri"]
+resolver = "2"

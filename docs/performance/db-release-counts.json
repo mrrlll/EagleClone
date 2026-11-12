@@ -1,0 +1,33 @@
+{
+  "debug": false,
+  "metrics": [
+    {
+      "case": "trigram_common",
+      "first_ms": 59.7037,
+      "matches": 100000,
+      "max_ms": 133.5891,
+      "p50_ms": 59.263200000000005,
+      "p95_ms": 89.9385,
+      "returned": 256
+    },
+    {
+      "case": "color",
+      "first_ms": 130.4462,
+      "matches": 100000,
+      "max_ms": 138.9918,
+      "p50_ms": 127.9372,
+      "p95_ms": 136.636,
+      "returned": 256
+    }
+  ],
+  "rows": 100000,
+  "scope": "synthetic metadata only; no file scan, decoding, IPC or rendering",
+  "selection": {
+    "count": 100000,
+    "ms": 3.3737
+  },
+  "tags": {
+    "count": 6,
+    "ms": 195.7662
+  }
+}

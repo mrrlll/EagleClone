@@ -1,0 +1,25 @@
+{
+  "colors_per_asset": 5,
+  "debug": false,
+  "metrics": [
+    {
+      "case": "color",
+      "first_ms": 724.0565,
+      "matches": 100000,
+      "max_ms": 2637.5036,
+      "p50_ms": 1325.6544999999999,
+      "p95_ms": 2370.8295000000003,
+      "returned": 256
+    }
+  ],
+  "rows": 100000,
+  "scope": "synthetic metadata only; no file scan, decoding, IPC or rendering",
+  "selection": {
+    "count": 100000,
+    "ms": 8.7099
+  },
+  "tags": {
+    "count": 6,
+    "ms": 404.36699999999996
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "run": "C:\\Users\\charlotte\\dev\\EagleClone\\target\\context-menu-BjNZmz",
+  "checks": [
+    "right-click keeps multi-selection; rating and collection apply only to captured selection; bounded path copy payload",
+    "right-click on unselected file selects it; display-name edit; trash opens review and cancel leaves source intact",
+    "real-folder create and recursive view; sidebar collection menu reaches existing editor"
+  ],
+  "status": "passed"
+}

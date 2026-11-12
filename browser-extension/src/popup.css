@@ -1,0 +1,167 @@
+:root {
+  font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
+  color: #dce6f5;
+  background: #151b26;
+  font-size: 12px;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  width: 380px;
+  margin: 0;
+  padding: 18px;
+  max-height: 590px;
+  overflow: auto;
+}
+header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+h1 {
+  font-size: 18px;
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+header p {
+  margin: 4px 0 0;
+  color: #91a3bd;
+}
+.mark {
+  background: #304866;
+  border: 1px solid #557ba8;
+  border-radius: 10px;
+  font-weight: 700;
+  padding: 12px 9px;
+}
+h2 {
+  font-size: 12px;
+  color: #99acc7;
+  margin: 0 0 10px;
+}
+section,
+form {
+  margin: 16px 0;
+}
+button,
+input {
+  font: inherit;
+  border: 1px solid #3b4c64;
+  border-radius: 5px;
+  background: #202b3c;
+  color: inherit;
+  padding: 8px;
+}
+button {
+  cursor: pointer;
+}
+button:hover {
+  background: #2f4563;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+input:focus,
+button:focus-visible {
+  outline: 2px solid #8bb5ef;
+  outline-offset: 2px;
+}
+label {
+  display: block;
+  margin-bottom: 7px;
+}
+.row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.row input {
+  min-width: 0;
+  flex: 1;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.setting input {
+  margin: 0;
+}
+small,
+footer {
+  display: block;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #91a3bd;
+}
+footer {
+  border-top: 1px solid #2b394e;
+  padding-top: 12px;
+}
+.actions {
+  display: grid;
+  gap: 7px;
+}
+#connection,
+#message {
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#connection {
+  border-left: 2px solid #6f97ce;
+  padding-left: 9px;
+  color: #b5cdec;
+}
+.history-item {
+  border-bottom: 1px solid #2b394e;
+  padding: 9px 0;
+  overflow-wrap: anywhere;
+}
+.history-item strong {
+  display: block;
+  font-size: 12px;
+}
+.history-item .failed {
+  color: #efaa93;
+}
+.history-item button {
+  margin-top: 6px;
+  padding: 4px 8px;
+}
+#images {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 10px;
+  max-height: 260px;
+  overflow: auto;
+}
+.image-choice {
+  background: #202b3c;
+  padding: 8px;
+  border: 1px solid #3b4c64;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+  max-height: 100px;
+  font-size: 10px;
+}
+#picker strong {
+  flex: 1;
+}
+.image-choice input {
+  margin-right: 5px;
+}
+#picker button {
+  font-size: 10px;
+  padding: 6px;
+}
+.success {
+  color: #9ed7b3;
+}

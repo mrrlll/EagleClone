@@ -1,0 +1,198 @@
+import { FolderSymbol } from "./folderAppearance";
+import { useState } from "react";
+import { Icon } from "./Icon";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { invoke } from "./ipc";
+import type { Collection } from "./generated/Collection";
+import type { Filter } from "./generated/Filter";
+import type { Selection } from "./generated/Selection";
+import { DropButton } from "./Dragging";
+import { CollectionEditor } from "./CollectionEditor";
+import { collectionPath } from "./collectionModel";
+
+export function CollectionPanel({
+  active,
+  onSelect,
+  currentFilter,
+  selection,
+  selectedCount,
+  onError,
+  onContextMenu,
+}: {
+  active: string | null;
+  onSelect: (c: Collection | null) => void;
+  currentFilter: Filter;
+  selection: Selection;
+  selectedCount: number;
+  onError: (e: string) => void;
+  onContextMenu?: (event: React.MouseEvent, collection: Collection) => void;
+}) {
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [parent, setParent] = useState("");
+  const [smart, setSmart] = useState(false);
+  const [editing, setEditing] = useState<Collection | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const query = useQuery({
+    queryKey: ["collections"],
+    queryFn: () => invoke("collections"),
+  });
+  async function save() {
+    try {
+      const c = await invoke("save_collection", {
+        collection: {
+          id: "",
+          name,
+          parent_id: parent || null,
+          filter: smart ? currentFilter : null,
+        },
+      });
+      setName("");
+      await qc.invalidateQueries({ queryKey: ["collections"] });
+      onSelect(c);
+    } catch (e) {
+      onError(String(e));
+    }
+  }
+  async function assign(id: string) {
+    try {
+      await invoke("assign_selection", {
+        id,
+        selection,
+        remove: false,
+      });
+      await qc.invalidateQueries({ queryKey: ["assets"] });
+      await qc.invalidateQueries({ queryKey: ["assetCollections"] });
+    } catch (e) {
+      onError(String(e));
+    }
+  }
+  function render(parentId: string | null, depth = 0): React.ReactNode {
+    return query.data
+      ?.filter((c) => c.parent_id === parentId)
+      .map((c) => (
+        <div key={c.id}>
+          <div className="collection-row" style={{ paddingLeft: depth * 12 }}>
+            {query.data?.some((child) => child.parent_id === c.id) ? (
+              <button
+                className="collection-toggle"
+                aria-label={`${c.name}を${collapsed.has(c.id) ? "展開" : "折りたたむ"}`}
+                aria-expanded={!collapsed.has(c.id)}
+                onClick={() =>
+                  setCollapsed((previous) => {
+                    const next = new Set(previous);
+                    if (next.has(c.id)) next.delete(c.id);
+                    else next.add(c.id);
+                    return next;
+                  })
+                }
+              >
+                <Icon
+                  name="chevron"
+                  style={{
+                    transform: collapsed.has(c.id)
+                      ? undefined
+                      : "rotate(90deg)",
+                  }}
+                />
+              </button>
+            ) : (
+              <span className="collection-toggle-spacer" />
+            )}
+            <DropButton
+              target={{ kind: "collection", value: c.id }}
+              dropDisabled={!!c.filter}
+              className={`collection-name${active === c.id ? " active" : ""}`}
+              onClick={() => onSelect(c)}
+              onContextMenu={(event) => onContextMenu?.(event, c)}
+            >
+              <FolderSymbol
+                id={`collection:${c.id}`}
+                fallback={c.filter ? "settings" : "collection"}
+              />
+              <span className="collection-title">{c.name}</span>
+            </DropButton>
+            {selectedCount > 0 && !c.filter && (
+              <button
+                className="collection-row-action"
+                title="選択画像を追加"
+                onClick={() => assign(c.id)}
+              >
+                ＋
+              </button>
+            )}
+            <button
+              className="collection-row-action"
+              title="コレクションを編集"
+              aria-label={`${c.name}を編集`}
+              onClick={() => setEditing(c)}
+            >
+              <Icon name="more" />
+            </button>
+          </div>
+          {!collapsed.has(c.id) && render(c.id, depth + 1)}
+        </div>
+      ));
+  }
+  return (
+    <>
+      <span className="eyebrow">コレクション</span>
+      {query.error && <p role="alert">{String(query.error)}</p>}
+      {render(null)}
+      <details className="collection-create">
+        <summary>＋ コレクションを作成</summary>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <input
+            aria-label="コレクション名"
+            placeholder="コレクション名"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <select
+            aria-label="親コレクション"
+            value={parent}
+            onChange={(e) => setParent(e.target.value)}
+          >
+            <option value="">最上位</option>
+            {query.data
+              ?.filter((c) => !c.filter)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {collectionPath(c, query.data ?? [])}
+                </option>
+              ))}
+          </select>
+          <label>
+            <input
+              type="checkbox"
+              checked={smart}
+              onChange={(e) => setSmart(e.target.checked)}
+            />
+            現在の検索条件を保存
+          </label>
+          <button>作成</button>
+        </form>
+      </details>
+      {editing && (
+        <CollectionEditor
+          key={editing.id}
+          collection={editing}
+          collections={query.data ?? []}
+          onClose={() => setEditing(null)}
+          onSaved={(c) => {
+            if (active === c.id) onSelect(c);
+          }}
+          onDeleted={(id) => {
+            if (active === id) onSelect(null);
+          }}
+        />
+      )}
+    </>
+  );
+}

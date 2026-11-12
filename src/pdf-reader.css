@@ -1,0 +1,181 @@
+.pdf-reader {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: #24282d;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #d4d6db;
+  outline: 0;
+}
+.pdf-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #34383d;
+}
+.pdf-title h2 {
+  flex: 1;
+  font-size: 13px;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdf-title button {
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: #202428;
+  flex-wrap: wrap;
+}
+.pdf-toolbar button,
+.pdf-toolbar select,
+.pdf-toolbar input {
+  padding: 4px 7px;
+  font-size: 11px;
+}
+.pdf-toolbar input[type="number"] {
+  width: 56px;
+  text-align: right;
+}
+.pdf-toolbar input[aria-label="PDF内を検索"] {
+  margin-left: auto;
+  width: 180px;
+}
+.pdf-toolbar small {
+  margin: 0;
+  min-width: 35px;
+}
+.pdf-divider {
+  height: 20px;
+  border-left: 1px solid #41474f;
+  margin: 0 5px;
+}
+.pdf-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.pdf-reading-area {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+.pdf-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: #171b20;
+}
+.pdfViewer {
+  padding: 14px 0;
+  --page-border: 1px solid #4a5058;
+}
+.pdf-outline {
+  width: 230px;
+  flex: 0 0 230px;
+  overflow: auto;
+  padding: 12px 8px;
+  background: #202428;
+  border-right: 1px solid #34383d;
+}
+.pdf-outline h3 {
+  font-size: 11px;
+  font-weight: 500;
+  color: #9aa5af;
+  margin: 0 8px 12px;
+}
+.pdf-outline ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.pdf-outline ul ul {
+  padding-left: 14px;
+}
+.outline-row {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+.pdf-outline button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 11px;
+}
+.pdf-outline .outline-toggle {
+  width: 22px;
+  flex: 0 0 22px;
+  height: 29px;
+  padding: 6px 3px;
+}
+.outline-toggle .icon {
+  width: 13px;
+  height: 13px;
+}
+.outline-indent {
+  width: 22px;
+  flex: 0 0 22px;
+}
+.pdf-outline .outline-link {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 7px 4px;
+  line-height: 1.5;
+}
+.outline-row:hover {
+  background: #30383f;
+  border-radius: 3px;
+}
+.outline-empty {
+  color: #8e99a3;
+  font-size: 11px;
+  line-height: 1.8;
+  margin: 0 8px;
+}
+.pdf-password {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+}
+.pdf-password label {
+  margin: 0;
+}
+.pdf-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #969faa;
+  pointer-events: none;
+}
+.pdf-reader .textLayer {
+  user-select: text;
+}
+.pdf-reader ::selection {
+  background: #358bd580;
+}
+
+.pdf-reader .pdf-toolbar {
+  border-bottom: 1px solid #343b42;
+  padding: 6px 8px;
+  gap: 4px;
+}
+.pdf-reader .pdf-toolbar input[aria-label="PDF内を検索"] {
+  width: 130px;
+}

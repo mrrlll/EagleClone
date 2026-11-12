@@ -1,0 +1,20 @@
+{
+  "run": "C:\\Users\\charlotte\\dev\\EagleClone\\target\\app-review-kdqpcD",
+  "checks": [
+    "register, masonry, rating, Japanese tags and note",
+    "popup Escape close; GIF/APNG hover load, stop on leave and fresh playback URL on re-entry",
+    "Explorer folder cards, direct children only, sidebar tree sync and location return",
+    "thumbnail format labels and no gaps between panes",
+    "single-row toolbar, view/filter menus and real back/forward location navigation",
+    "collection create, hierarchy, membership, rename and inspector refresh",
+    "image-only popup, wheel zoom, right-click actions and click-to-close",
+    "duplicate results, current item preview and reopen without rescanning",
+    "PDF outline hierarchy, collapse/expand and destination navigation",
+    "PDF embedded in center pane; Esc, sidebar and back button restore the folder view",
+    "PDF.js continuous pages, selectable text, document search and page navigation",
+    "single inspector after repeated selection; three thumbnails and bulk rating/tags only for selected files",
+    "restart preferences and metadata, Japanese one-character search",
+    "all generated originals unchanged"
+  ],
+  "status": "passed"
+}

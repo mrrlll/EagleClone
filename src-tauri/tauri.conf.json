@@ -1,0 +1,36 @@
+{
+  "productName": "EagleClone",
+  "version": "0.1.0",
+  "identifier": "local.eagleclone.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm dev --host 127.0.0.1 --port 1420",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "EagleClone",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 900,
+        "dragDropEnabled": true,
+        "decorations": false,
+        "shadow": true,
+        "backgroundColor": "#191c1f",
+        "theme": "Dark"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; font-src 'self' blob:; img-src 'self' data: blob: asset: http://asset.localhost media: http://media.localhost; media-src 'self' media: http://media.localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost media: http://media.localhost",
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

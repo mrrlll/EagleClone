@@ -1,0 +1,61 @@
+import type { CSSProperties } from "react";
+
+const paths = {
+  minimize: "M4 9h10",
+  maximize: "M4 4h10v10H4z",
+  restore: "M6 3h9v9 M3 6h9v9H3z",
+  close: "m4 4 10 10 M14 4 4 14",
+  music: "M7 3v10a2.5 2 0 1 1-2-2V5l9-2v9a2.5 2 0 1 1-2-2V1z",
+  play: "m6 3 9 6-9 6z",
+  pause: "M5 3v12 M12 3v12",
+  previous: "M3 3v12 M14 3 5 9l9 6z",
+  next: "M15 3v12 M4 3l9 6-9 6z",
+  volume: "M2 7h3l4-4v12l-4-4H2z M12 6a5 5 0 0 1 0 6 M14 3a8 8 0 0 1 0 12",
+  copy: "M6 2h10v10 M2 6h10v10H2z",
+  edit: "m3 12 8-8 3 3-8 8-4 1z M10 5l3 3",
+  trash: "M2 4h14 M6 4V2h6v2 M4 4l1 12h8l1-12 M7 7v6 M11 7v6",
+  library: "M3 3h4v4H3z M11 3h4v4h-4z M3 11h4v4H3z M11 11h4v4h-4z",
+  tag: "M2 3h7l7 7-6 6-8-8z M5 6h.01",
+  missing: "M6 5H3v8h4 M12 5h3v8h-3 M8 3l2 12",
+  refresh: "M15 7a6 6 0 1 0 0 5 M15 2v5h-5",
+  folder: "M2 5V3h5l2 2h7v10H2z",
+  collection: "M3 4h12v12H3z M6 1h9 M6 8h6 M6 12h4",
+  search: "M11.5 11.5 16 16 M13 7.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0",
+  plus: "M9 3v12 M3 9h12",
+  back: "m11 3-6 6 6 6",
+  filter: "M2 3h14l-5.5 6v5l-3 2V9z",
+  chevron: "m6 3 6 6-6 6",
+  grid: "M2 2h6v6H2z M11 2h6v6h-6z M2 11h6v6H2z M11 11h6v6h-6z",
+  masonry: "M2 2h6v9H2z M11 2h6v5h-6z M2 14h6v3H2z M11 10h6v7h-6z",
+  list: "M2 4h2 M7 4h10 M2 9h2 M7 9h10 M2 14h2 M7 14h10",
+  more: "M4 9h.01 M9 9h.01 M14 9h.01",
+  sliders: "M2 5h5 M11 5h6 M2 13h9 M15 13h2 M7 2v6 M11 10v6",
+  settings: "M3 4h12 M3 9h12 M3 14h12 M6 2v4 M12 7v4 M7 12v4",
+  star: "m9 1.5 2.3 4.8 5.3.8-3.8 3.7.9 5.2L9 13.5l-4.7 2.5.9-5.2L1.4 7.1l5.3-.8z",
+} as const;
+
+export function Icon({
+  name,
+  style,
+}: {
+  name: keyof typeof paths;
+  style?: CSSProperties;
+}) {
+  return (
+    <svg
+      className="icon"
+      width="16"
+      height="16"
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={style}
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}

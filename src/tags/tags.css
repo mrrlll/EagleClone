@@ -1,5 +1,7 @@
-/* "すべてのタグ" page: tags as chips grouped under an index letter. */
-/* Groups on the left, tags on the right. */
+/*
+ * "すべてのタグ" page, following docs/reference/eagle-tags-grouped-by-group.png:
+ * a list of views and groups on the left, tags as selectable rows on the right.
+ */
 .tag-manager {
   flex: 1;
   min-height: 0;
@@ -11,8 +13,10 @@
   display: flex;
   flex-direction: column;
 }
+
+/* Left list */
 .tag-groups {
-  flex: 0 0 200px;
+  flex: 0 0 190px;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -21,7 +25,7 @@
   border-right: 1px solid var(--border-subtle);
   font-size: var(--text-l);
 }
-.tag-groups button {
+.tag-groups > button {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -34,23 +38,37 @@
   font-weight: var(--weight-label);
   text-align: left;
 }
-.tag-groups button > span:not(.group-dot) {
+.tag-groups > button > span:not(.group-mark) {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tag-groups button:hover:not(:disabled) {
+.tag-groups > button:hover:not(:disabled) {
   background: var(--bg-control);
 }
-.tag-groups button.active {
+.tag-groups > button.active {
   background: var(--bg-control-hover);
+}
+.tag-groups > button[data-drop-target] {
+  background: var(--selection-bg);
+  outline: 1px solid var(--accent-hover);
+}
+.tag-groups > button[data-dragging] {
+  opacity: 0.5;
 }
 .tag-groups .icon {
   width: 15px;
   height: 15px;
   color: var(--fg-secondary);
+}
+.group-mark {
+  display: grid;
+  color: var(--fg-secondary);
+}
+.group-mark .icon {
+  color: inherit;
 }
 .tag-groups small {
   color: var(--fg-muted);
@@ -60,143 +78,73 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: var(--space-3) 0 var(--space-1);
+  margin: var(--space-4) 0 var(--space-1);
   padding: 0 var(--space-2);
   color: var(--fg-muted);
   font-size: var(--text-m);
   font-weight: var(--weight-label);
 }
-.tag-groups .tag-groups-heading button {
+.tag-groups-heading button {
+  display: grid;
+  place-items: center;
   width: 22px;
   height: 22px;
   padding: 0;
-  justify-content: center;
-}
-.tag-groups-empty {
-  margin: 0;
-  padding: 0 var(--space-2);
-  color: var(--fg-faint);
-  font-size: var(--text-s);
-  line-height: 1.5;
-}
-.tag-group-row {
-  position: relative;
-}
-.tag-groups .tag-group-row .tag-group-edit {
-  position: absolute;
-  top: 3px;
-  right: 2px;
-  width: 21px;
-  height: 21px;
-  padding: 0;
-  justify-content: center;
-  opacity: 0;
-}
-.tag-group-row:hover .tag-group-edit,
-.tag-group-row:focus-within .tag-group-edit {
-  opacity: 1;
-}
-.tag-group-row:hover small,
-.tag-group-row:focus-within small {
-  visibility: hidden;
-}
-.group-dot {
-  flex: 0 0 9px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--fg-faint);
-}
-.tag-group-menu {
-  position: fixed;
-  z-index: 60;
-  width: 230px;
-  max-height: 50vh;
-  overflow: auto;
-  padding: var(--space-1);
-  background: var(--bg-popover);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-popover);
-}
-.tag-group-menu button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  height: 28px;
-  padding: 0 var(--space-2);
   background: transparent;
   border: 0;
   border-radius: var(--radius-s);
-  text-align: left;
 }
-.tag-group-menu button:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--fg-on-accent);
+.tag-groups-heading button:hover:not(:disabled) {
+  background: var(--bg-control);
 }
-.tag-group-check {
-  flex: 0 0 12px;
-  color: var(--accent-hover);
-}
-.tag-group-menu button:hover .tag-group-check {
-  color: inherit;
-}
-.tag-group-new {
-  margin-top: var(--space-1);
-  border-top: 1px solid var(--border) !important;
-  border-radius: 0 !important;
-  color: var(--fg-secondary);
-}
-.tag-group-new .icon {
-  width: 13px;
-  height: 13px;
-}
-.tag-group-color-label {
-  display: block;
-  margin-bottom: 6px;
-  font-weight: var(--weight-label);
-}
-.tag-group-colors {
-  display: flex;
-  gap: var(--space-2);
-}
-.operation-dialog .tag-group-colors button {
-  width: 24px;
-  min-height: 24px;
-  height: 24px;
-  padding: 0;
-  border-radius: 50%;
-}
-.operation-dialog .tag-group-colors button[aria-checked="true"] {
-  outline: 2px solid var(--accent-hover);
-  outline-offset: 2px;
-}
-.operation-dialog .tag-group-colors .no-color {
-  background: transparent;
-  border: 1px dashed var(--border-strong);
-}
-.operation-dialog .tag-group-delete {
-  background: transparent;
-  color: var(--danger);
-}
+
+/* Title row: name (count) + … search, sort */
 .tag-manager-head {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.tag-manager-title {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
+  gap: var(--space-2);
+  min-height: 30px;
+}
+.tag-manager-title h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: var(--weight-label);
+}
+.tag-manager-title > small {
   color: var(--fg-muted);
+}
+.tag-manager-title > button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--fg-secondary);
+}
+.tag-manager-title > button:hover:not(:disabled) {
+  background: var(--bg-control);
+}
+.tag-manager-title .icon {
+  width: 15px;
+  height: 15px;
 }
 .tag-manager-search {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: min(320px, 50%);
+  width: 220px;
   height: 30px;
   padding: 0 var(--space-3);
   background: var(--bg-input);
   border-radius: var(--radius-m);
+  color: var(--fg-muted);
 }
 .tag-manager-search input {
   flex: 1;
@@ -206,111 +154,194 @@
   border: 0;
   outline: 0;
 }
+.tag-group-description {
+  display: block;
+  margin-top: 2px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  text-align: left;
+}
+.tag-group-description:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg-secondary);
+}
+.inline-edit {
+  min-width: 200px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  background: var(--bg-input);
+  border: 1px solid var(--accent-hover);
+  border-radius: var(--radius-s);
+  font-size: var(--text-l);
+}
+
+/* Tag rows */
 .tag-manager-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding: var(--space-2) var(--space-4) var(--space-5);
 }
-.tag-manager-empty {
-  padding: var(--space-5) var(--space-4);
-  color: var(--fg-muted);
+.tag-section + .tag-section {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
 }
-.tag-group h3 {
-  margin: var(--space-4) 0 var(--space-2);
-  color: var(--fg-muted);
-  font-size: var(--text-m);
-  font-weight: var(--weight-label);
-}
-.tag-chips {
+.tag-section h3 {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.tag-chip {
-  display: inline-flex;
-  align-items: center;
-  background: var(--bg-control);
-  border-radius: var(--radius-m);
-}
-.tag-chip button {
-  background: transparent;
-  border: 0;
-}
-.tag-chip-name {
-  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 30px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  margin: var(--space-3) 0 var(--space-2);
   font-size: var(--text-l);
   font-weight: var(--weight-label);
+  pointer-events: none;
 }
-.tag-chip-name .group-dot {
-  margin-right: -2px;
-}
-.tag-chip-name small {
+.tag-section h3 small {
   color: var(--fg-muted);
-  font-size: var(--text-s);
+  font-weight: 400;
 }
-.tag-chip-action {
-  display: none;
-  place-items: center;
-  width: 26px;
-  height: 30px;
-  padding: 0;
+.tag-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+.tag-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 26px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+  text-align: left;
+}
+.tag-row:hover:not(:disabled) {
+  background: var(--bg-control);
+}
+.tag-row.selected,
+.tag-row.selected:hover:not(:disabled) {
+  background: #1d3a5c;
+}
+.tag-row[data-dragging] {
+  opacity: 0.5;
+}
+.tag-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-row small {
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+.group-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-faint);
+}
+.tag-manager-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 18vh;
+  color: var(--fg-muted);
+  text-align: center;
+}
+.tag-manager-empty strong {
+  color: var(--fg);
+  font-size: 15px;
+}
+.tag-manager-empty p {
+  margin: 0;
+}
+
+/* Group header「＋」picker (docs/reference/eagle-tag-group-add-picker.png) */
+.tag-picker {
+  position: fixed;
+  z-index: 60;
+  width: 240px;
+  max-height: 50vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+}
+.tag-picker-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
   color: var(--fg-muted);
 }
-.tag-chip-action .icon {
+.tag-picker-search .icon {
   width: 14px;
   height: 14px;
 }
-.tag-chip:hover .tag-chip-action,
-.tag-chip:focus-within .tag-chip-action {
-  display: grid;
-}
-.tag-chip:hover {
-  background: var(--bg-control-hover);
-}
-.tag-chip button:hover:not(:disabled) {
+.tag-picker-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
   background: transparent;
-  color: var(--fg);
+  border: 0;
+  outline: 0;
 }
-.tag-rename {
-  height: 30px;
-  min-width: 140px;
-  padding: 0 var(--space-3);
-  background: var(--bg-input);
-  border: 1px solid var(--accent-hover);
-  border-radius: var(--radius-m);
+.tag-picker-list {
+  overflow: auto;
+  padding: var(--space-1);
 }
-
-/* Banner over the trash view. */
-.trash-banner {
+.tag-picker-list button {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--fg-muted);
-  font-size: var(--text-m);
-}
-.trash-banner p {
-  flex: 1;
-  margin: 0;
-}
-.trash-banner button {
-  height: 28px;
-  padding: 0 var(--space-3);
-  background: var(--bg-control);
+  gap: var(--space-2);
+  width: 100%;
+  height: 26px;
+  padding: 0 var(--space-2);
+  background: transparent;
   border: 0;
-  border-radius: var(--radius-m);
-  color: var(--danger);
-  font-weight: var(--weight-label);
+  border-radius: var(--radius-s);
+  text-align: left;
 }
-.operation-dialog button.danger {
-  background: var(--danger);
+.tag-picker-list button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+.tag-picker-list button small {
+  color: inherit;
+  opacity: 0.7;
+}
+.tag-picker-list p {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--fg-muted);
+}
+
+/* Merge and rename dialogs */
+.tag-merge-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.operation-dialog .tag-merge-options label {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-weight: 400;
 }
 .tag-merge-note {
   margin: 0;

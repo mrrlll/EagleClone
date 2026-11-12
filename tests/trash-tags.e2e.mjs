@@ -97,7 +97,9 @@ async function menuItem(label) {
   const menu = await browser.$(".catalog-context-menu");
   await menu.waitForDisplayed();
   for (const item of await menu.$$("button[role=menuitem]"))
-    if ((await item.$("span").getText()) === label) return item;
+    // Items without an icon start with an empty spacer span; read the label.
+    if ((await item.$("span:not(.context-icon-space)").getText()) === label)
+      return item;
   throw Error(`no menu item ${label}`);
 }
 async function confirm(action) {
@@ -106,20 +108,61 @@ async function confirm(action) {
   await dialog.$(`button=${action}`).click();
   await dialog.waitForExist({ reverse: true });
 }
-// Chip actions show on hover or keyboard focus; focus is the dependable path here.
-const revealChip = (name) =>
-  browser.execute((name) => {
-    for (const button of document.querySelectorAll(".tag-chip-name"))
-      if (button.firstChild.textContent.trim() === name) button.focus();
-  }, name);
-const chips = async () =>
+// Tag rows as "name count", read in one step because rows re-render often.
+const tagRows = async () =>
   (
-    await browser
-      .$$(".tag-manager .tag-chip-name")
-      .map((e) => e.getText())
-  )
-    .map((text) => text.replace(/\s+/g, " ").trim())
-    .sort();
+    await browser.execute(() =>
+      [...document.querySelectorAll(".tag-manager .tag-row")].map(
+        (row) =>
+          row.querySelector(".tag-row-name").textContent.trim() +
+          " " +
+          row.querySelector("small").textContent.replace(/[()]/g, "").trim(),
+      ),
+    )
+  ).sort();
+async function waitRows(expected, message) {
+  await browser.waitUntil(
+    async () => (await tagRows()).join("|") === expected.join("|"),
+    {
+      timeout: 10000,
+      timeoutMsg: message + ": got " + (await tagRows()).join("|"),
+    },
+  );
+}
+async function tagRow(name) {
+  for (const row of await browser.$$(".tag-manager .tag-row"))
+    if ((await row.$(".tag-row-name").getText()) === name) return row;
+  throw Error("no tag row " + name);
+}
+async function groupRow(label) {
+  for (const button of await browser.$$(".tag-groups > button"))
+    if ((await button.getText()).split("\n")[0].trim() === label) return button;
+  throw Error("no group row " + label);
+}
+async function dragTo(source, target) {
+  await source.scrollIntoView({ block: "nearest" });
+  await target.scrollIntoView({ block: "nearest" });
+  await browser.performActions([
+    {
+      type: "pointer",
+      id: "tag-drag",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        { type: "pointerMove", origin: source, x: 0, y: 0 },
+        { type: "pointerDown", button: 0 },
+        { type: "pause", duration: 150 },
+        { type: "pointerMove", origin: "pointer", x: 12, y: 0, duration: 150 },
+        { type: "pointerMove", origin: target, x: 0, y: 0, duration: 600 },
+        // Settle on the target the way a hand does: a small final move, then a
+        // pause long enough for the drop target to be recomputed.
+        { type: "pointerMove", origin: target, x: 4, y: 2, duration: 120 },
+        { type: "pause", duration: 500 },
+        { type: "pointerUp", button: 0 },
+      ],
+    },
+  ]);
+  await browser.releaseActions();
+}
 try {
   await new Promise((done) => setTimeout(done, 1500));
   browser = await remote({
@@ -197,8 +240,11 @@ try {
 
   // Purge one item, then empty the rest; a rescan must not bring them back.
   for (const name of ["Poster tall.svg", "Sketch tall.svg"]) {
+    await browser.waitUntil(async () => (await tileNames()).includes(name));
     await (await tile(name)).click({ button: "right" });
     await (await menuItem("ゴミ箱に移動")).click();
+    // The list reloads after each move; wait before reaching for the next file.
+    await browser.waitUntil(async () => !(await tileNames()).includes(name));
   }
   await waitTiles(
     ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
@@ -236,115 +282,152 @@ try {
     "purge one, empty the trash with confirmation, rescan keeps them out, originals untouched",
   );
 
-  // Tag page: rename, merge onto an existing tag, delete, open a tag.
+  // Tag page: rows, right-click rename, multi-select merge, favourites, delete.
+  assert.equal(await browser.$$(".sidebar .tag-navigation").length, 0);
   await (await navRow("すべてのタグ")).click();
   await browser.$(".tag-manager").waitForDisplayed();
-  await browser.waitUntil(
-    async () => (await chips()).join("|") === "poster 2|print 2|sketch 2",
-    { timeoutMsg: "initial tag chips" },
-  );
+  await waitRows(["poster 2", "print 2", "sketch 2"], "initial tag rows");
   assert.equal(await navCount("すべてのタグ"), "3");
-  await revealChip("print");
-  await browser.$('[aria-label="printの名前を変更"]').click();
+  await (await tagRow("print")).click({ button: "right" });
+  await (await menuItem("タグ名の変更")).click();
   const renameDialog = await browser.$(".tag-rename-dialog");
   await renameDialog.waitForDisplayed();
   await renameDialog.$('[aria-label="新しいタグ名"]').setValue("印刷");
   await renameDialog.$("button=保存").click();
   await renameDialog.waitForExist({ reverse: true });
-  await browser.waitUntil(
-    async () => (await chips()).join("|") === "poster 2|sketch 2|印刷 2",
-    { timeoutMsg: "renamed tag" },
-  );
-  await revealChip("印刷");
-  await browser.$('[aria-label="印刷の名前を変更"]').click();
-  await renameDialog.waitForDisplayed();
-  await renameDialog.$('[aria-label="新しいタグ名"]').setValue("poster");
-  // Naming it after an existing tag warns before merging.
-  await renameDialog.$(".tag-merge-note").waitForDisplayed();
-  await renameDialog.$("button=統合する").click();
-  await renameDialog.waitForExist({ reverse: true });
-  await browser.waitUntil(
-    async () => (await chips()).join("|") === "poster 2|sketch 2",
-    { timeoutMsg: "merged tag" },
-  );
-  await revealChip("sketch");
-  await browser.$('[aria-label="sketchを削除"]').click();
+  await waitRows(["poster 2", "sketch 2", "印刷 2"], "renamed tag");
+  // Ctrl+click adds to the selection; the menu then offers a merge.
+  await (await tagRow("印刷")).click();
+  await browser.performActions([
+    { type: "key", id: "ctrl", actions: [{ type: "keyDown", value: "" }] },
+  ]);
+  await (await tagRow("poster")).click();
+  await browser.releaseActions();
+  assert.equal((await browser.$$(".tag-row.selected")).length, 2);
+  await (await tagRow("poster")).click({ button: "right" });
+  await (await menuItem("統合する 2 タグ")).click();
+  const mergeDialog = await browser.$(".tag-merge-dialog");
+  await mergeDialog.waitForDisplayed();
+  await mergeDialog.$("label*=poster").click();
+  await mergeDialog.$("button=統合する").click();
+  await mergeDialog.waitForExist({ reverse: true });
+  await waitRows(["poster 2", "sketch 2"], "merged tags");
+  await (await tagRow("sketch")).click({ button: "right" });
+  await (await menuItem("お気に入り")).click();
+  await (await groupRow("よく使うタグ")).click();
+  await waitRows(["sketch 2"], "favourites");
+  await (await tagRow("sketch")).click({ button: "right" });
+  await (await menuItem("タグを削除")).click();
   await confirm("削除する");
-  await browser.waitUntil(
-    async () => (await chips()).join("|") === "poster 2",
-    { timeoutMsg: "deleted tag" },
-  );
-  await browser.execute(() => {
-    for (const button of document.querySelectorAll(".tag-chip-name"))
-      if (button.firstChild.textContent.trim() === "poster") button.click();
-  });
-  await waitTiles(["Poster square.svg", "Poster wide.svg"], "opened tag");
-  assert.equal(
-    await browser.$(".location-title strong").getText(),
-    "# poster",
-  );
+  await waitRows([], "favourite removed with the tag");
+  await (await groupRow("すべて")).click();
+  await waitRows(["poster 2"], "deleted tag");
   report.checks.push(
-    "tag page lists counts; rename, merge with confirmation, delete, open a tag",
+    "tag rows: right-click rename, Ctrl-click and merge, favourites, delete; sidebar tag list removed",
   );
 
-  // Tag groups: create with a colour, add a tag from its chip, filter by group.
-  assert.equal(await browser.$$(".sidebar .tag-navigation").length, 0);
-  await (await navRow("すべてのタグ")).click();
-  await browser.$(".tag-manager").waitForDisplayed();
+  // Tag groups: create in place, describe, add from the picker, colour,
+  // drag a tag onto a group, drag groups to reorder, group the list, delete.
   await browser.$('[aria-label="タググループを作成"]').click();
-  const groupDialog = await browser.$(".tag-group-dialog");
-  await groupDialog.waitForDisplayed();
-  await groupDialog.$('[aria-label="グループ名"]').setValue("印刷物");
-  await groupDialog.$('[aria-label="#0090ff"]').click();
-  await groupDialog.$("button=作成").click();
-  await groupDialog.waitForExist({ reverse: true });
-  const groupButton = async (label) => {
-    for (const button of await browser.$$(".tag-groups button"))
-      if ((await button.getText()).split("\n")[0].trim() === label)
-        return button;
-    throw Error(`no group row ${label}`);
-  };
-  await browser.waitUntil(async () => (await chips()).length === 0, {
-    timeoutMsg: "a new group should be selected and empty",
-  });
-  await (await groupButton("すべてのタグ")).click();
-  await revealChip("poster");
-  await browser.$('[aria-label="posterのグループ"]').click();
-  const groupMenu = await browser.$(".tag-group-menu");
-  await groupMenu.waitForDisplayed();
-  await groupMenu.$("button*=印刷物").click();
+  const groupName = await browser.$('[aria-label="グループ名"]');
+  await groupName.waitForDisplayed();
+  assert.equal(await groupName.getValue(), "無題");
+  await groupName.setValue("印刷物");
+  await browser.keys("Enter");
+  await (await groupRow("印刷物")).waitForDisplayed();
+  await waitRows([], "a new group is selected and empty");
+  await browser.$(".tag-group-description").click();
+  await browser.$('[aria-label="グループの説明"]').setValue("紙の資料");
+  await browser.keys("Enter");
   await browser.waitUntil(
     async () =>
-      (await groupMenu.$("button*=印刷物").getAttribute("aria-checked")) ===
-      "true",
+      (await browser.$(".tag-group-description").getText()) === "紙の資料",
   );
+  await browser.$('[aria-label="グループにタグを追加"]').click();
+  const picker = await browser.$(".tag-picker");
+  await picker.waitForDisplayed();
+  await picker.$("button*=poster").click();
+  await waitRows(["poster 2"], "added from the picker");
   await browser.keys("Escape");
-  await (await groupButton("印刷物")).click();
-  await browser.waitUntil(async () => (await chips()).join("|") === "poster 2", {
-    timeoutMsg: "group shows its tag",
+  await picker.waitForExist({ reverse: true });
+  await (await groupRow("印刷物")).click({ button: "right" });
+  await (await menuItem("カラー")).click();
+  await (await menuItem("ブルー")).click();
+  await browser.waitUntil(async () =>
+    (await ipc("tag_groups")).some((g) => g.color === "#0090ff"),
+  );
+  await browser.$('[aria-label="タググループを作成"]').click();
+  await browser.$('[aria-label="グループ名"]').setValue("その他");
+  await browser.keys("Enter");
+  await (await groupRow("その他")).waitForDisplayed();
+  await (await groupRow("すべて")).click();
+  await waitRows(["poster 2"], "back to every tag");
+  await dragTo(await tagRow("poster"), await groupRow("その他"));
+  await browser.waitUntil(
+    async () =>
+      (await ipc("tag_groups"))
+        .find((g) => g.name === "その他")
+        ?.tags.join() === "poster",
+    { timeoutMsg: "dragging a tag onto a group did not add it" },
+  );
+  // Let the first drop finish (list refresh, drop animation) before the next
+  // drag; starting one within a fraction of a second is not a human pace.
+  await browser.waitUntil(async () =>
+    (await (await groupRow("その他")).getText()).includes("1"),
+  );
+  await browser.pause(800);
+  await dragTo(await groupRow("その他"), await groupRow("印刷物"));
+  await browser.waitUntil(
+    async () =>
+      (await ipc("tag_groups")).map((g) => g.name).join() === "その他,印刷物",
+    { timeoutMsg: "dragging a group did not reorder the groups" },
+  );
+  await (await groupRow("未分類")).click();
+  await waitRows([], "every tag is in a group");
+  await (await groupRow("すべて")).click();
+  await browser.$('[aria-label="並べ替えとグループ化"]').click();
+  await (await menuItem("グループ化")).click();
+  await (await menuItem("タググループ")).click();
+  await browser.waitUntil(async () => {
+    const headings = await browser.execute(() =>
+      [...document.querySelectorAll(".tag-section h3")].map((h) =>
+        h.textContent.replace(/\s+/g, " ").trim(),
+      ),
+    );
+    return headings.join("|") === "その他 (1)|印刷物 (1)";
   });
-  await (await groupButton("グループなし")).click();
-  await browser.waitUntil(async () => (await chips()).length === 0, {
-    timeoutMsg: "grouped tag left the ungrouped list",
-  });
+  await browser.saveScreenshot(join(run, "tag-groups.png"));
   const saved = await ipc("tag_groups");
   assert.deepEqual(
-    saved.map((g) => [g.name, g.color, g.tags]),
-    [["印刷物", "#0090ff", ["poster"]]],
+    saved.map((g) => [g.name, g.color, g.description, g.tags]),
+    [
+      ["その他", null, "", ["poster"]],
+      ["印刷物", "#0090ff", "紙の資料", ["poster"]],
+    ],
   );
-  await browser.$('[aria-label="印刷物を編集"]').click();
-  await groupDialog.waitForDisplayed();
-  await groupDialog.$("button=グループを削除").click();
-  await groupDialog.$("button=本当に削除する").click();
-  await groupDialog.waitForExist({ reverse: true });
-  assert.deepEqual(await ipc("tag_groups"), []);
+  await (await groupRow("印刷物")).click({ button: "right" });
+  await (await menuItem("グループを削除")).click();
+  await confirm("削除する");
+  await browser.waitUntil(
+    async () =>
+      (await ipc("tag_groups")).map((g) => g.name).join() === "その他",
+  );
   assert.equal(
     (await ipc("list_tags")).find((t) => t.name === "poster")?.count,
     2,
   );
   report.checks.push(
-    "tag groups: create with colour, add from chip, filter by group and ungrouped, delete keeps tags; sidebar tag list removed",
+    "tag groups: create and name in place, description, picker, colour, drag to add, drag to reorder, group the list, delete keeps tags",
   );
+
+  // Double-clicking a tag opens its files.
+  await (await tagRow("poster")).doubleClick();
+  await waitTiles(["Poster square.svg", "Poster wide.svg"], "opened tag");
+  assert.equal(
+    await browser.$(".location-title strong").getText(),
+    "# poster",
+  );
+  report.checks.push("double-clicking a tag opens its files");
 
   // Recently used: opening a file in the preview puts it in 最近使用.
   await (await navRow("すべて")).click();

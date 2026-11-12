@@ -1,0 +1,75 @@
+/*
+ * Design tokens. New and rewritten styles use only these; raw colour or size
+ * literals belong here, not in component CSS.
+ *
+ * The values currently match the pre-redesign look so that adopting a token is
+ * not a visual change. They are tuned against Eagle reference screenshots in
+ * the layout phase.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest to lightest. */
+  --bg-app: #191c1f;
+  --bg-sidebar: #232329;
+  --bg-panel: #202428;
+  --bg-control: #292d32;
+  --bg-control-hover: #363b41;
+  --bg-input: #1c2024;
+  --bg-popover: #24282d;
+  --bg-overlay: #0009;
+
+  /* Borders. */
+  --border: #34383d;
+  --border-strong: #454b52;
+
+  /* Text. */
+  --fg: #d4d6db;
+  --fg-muted: #858b94;
+  --fg-faint: #747b84;
+  --fg-on-accent: #fff;
+
+  /* Accent and state. */
+  --accent: #4b9edc;
+  --accent-hover: #65b0e4;
+  --selection-bg: #203b53;
+  --selection-border: var(--accent);
+  --danger: #c42b3d;
+  --warning-bg: #423a27;
+  --warning-fg: #eee3bf;
+  --success: #50bd85;
+  --star: #f2ddb2;
+
+  /* Shape. */
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --radius-l: 8px;
+
+  /* Spacing scale. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  /* Type. */
+  --font-ui: "Segoe UI Variable", "Segoe UI", "Yu Gothic UI", sans-serif;
+  --text-s: 11px;
+  --text-m: 12px;
+  --text-l: 13px;
+
+  /* Fixed heights. */
+  --row-height: 28px;
+  --toolbar-height: 44px;
+
+  --shadow-popover: 0 8px 24px #0008;
+
+  /* Names used by the existing stylesheets. Remove once those are rewritten. */
+  --surface: var(--bg-app);
+  --sidebar: var(--bg-sidebar);
+  --inspector: var(--bg-panel);
+  --control: var(--bg-control);
+  --line: var(--border);
+  --text: var(--fg);
+  --muted: var(--fg-muted);
+}

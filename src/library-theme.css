@@ -1,14 +1,6 @@
 /* Desktop library surfaces. Keep gallery geometry in AssetCanvas, not in CSS. */
 :root {
-  --surface: #191c1f;
-  --sidebar: #232329;
-  --inspector: #202428;
-  --control: #292d32;
-  --line: #34383d;
-  --text: #d4d6db;
-  --muted: #858b94;
-  --accent: #4b9edc;
-  font-family: "Segoe UI Variable", "Segoe UI", "Yu Gothic UI", sans-serif;
+  font-family: var(--font-ui);
   background: var(--surface);
   color: var(--text);
   font-size: 12px;

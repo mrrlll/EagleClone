@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { invoke } from "./ipc";
-import type { Asset } from "./generated/Asset";
+import { invoke } from "../ipc";
+import type { Asset } from "../generated/Asset";
 export function HoverAnimation({
   asset,
   session,

@@ -10,9 +10,9 @@ import {
   type CSSProperties,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { invoke } from "./ipc";
-import type { Asset } from "./generated/Asset";
-import { recordRender } from "./measurement";
+import { invoke } from "../ipc";
+import type { Asset } from "../generated/Asset";
+import { recordRender } from "../measurement";
 import { layoutMasonry, masonryNeighbor, type ViewMode } from "./masonry";
 
 export interface AssetCanvasHandle {
@@ -35,9 +35,9 @@ interface Props {
     imageHeight?: number,
   ) => ReactNode;
   empty: ReactNode;
-  sort?: import("./generated/Sort").Sort;
+  sort?: import("../generated/Sort").Sort;
   descending?: boolean;
-  onSort?: (sort: import("./generated/Sort").Sort) => void;
+  onSort?: (sort: import("../generated/Sort").Sort) => void;
 }
 
 // Scroll state belongs to the canvas. A virtual row change must not rerender

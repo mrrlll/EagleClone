@@ -1,0 +1,872 @@
+import {
+  lazy,
+  Suspense,
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+} from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import {
+  DragDropProvider,
+  DragOverlay,
+  type DragStartEvent,
+  type DragEndEvent,
+} from "@dnd-kit/react";
+import { invoke } from "../ipc";
+import { AssetCanvas, type AssetCanvasHandle } from "../grid/AssetCanvas";
+import { AssetTile } from "../grid/AssetTile";
+import {
+  ContextActions,
+  type ContextTarget,
+  type FileAction,
+  type FolderControls,
+} from "../ContextActions";
+import { AudioPlayer } from "../AudioPlayer";
+import { DuplicateResults } from "../DuplicateResults";
+import { Subfolders } from "../Subfolders";
+import { emptyFilter } from "../Filters";
+import { Preview } from "../Preview";
+import {
+  useSelectionStore,
+  usePreferences,
+  usePreferenceStatus,
+} from "../store";
+import { isSelected } from "../selectionState";
+import { LinkReviews } from "../LinkReviews";
+import { ColumnResizer } from "../ColumnResizer";
+import { organizerSensors, type DropTarget } from "../Dragging";
+import { resolveSourceSelection, type SourceAnchor } from "../sourceSelection";
+import { recordRender } from "../measurement";
+import { Sidebar } from "../sidebar/Sidebar";
+import { Toolbar } from "../toolbar/Toolbar";
+import { Inspector } from "../inspector/Inspector";
+import { supportedExtensions } from "./supportedExtensions";
+import { useDismissMenus } from "./useDismissMenus";
+import { locationTitle, useLibraryLocation } from "./useLibraryLocation";
+import type { Asset } from "../generated/Asset";
+import type { Filter } from "../generated/Filter";
+import type { OperationPlan } from "../generated/OperationPlan";
+import type { Selection } from "../generated/Selection";
+import type { SearchRequest } from "../generated/SearchRequest";
+
+const FontReader = lazy(() => import("../FontReader"));
+const PdfReader = lazy(() => import("../PdfReader"));
+const emptyIds: Selection = { kind: "ids", ids: [] };
+
+export function App() {
+  useDismissMenus();
+  recordRender("app");
+  const preferenceError = usePreferenceStatus((state) => state.error);
+  const qc = useQueryClient();
+  useEffect(() => {
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    listen("collector-updated", () => {
+      for (const key of [
+        "assets",
+        "collector",
+        "collectorSources",
+        "folders",
+        "tags",
+      ])
+        void qc.invalidateQueries({ queryKey: [key] });
+    })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else stop = unlisten;
+      })
+      .catch((error) => setError(String(error)));
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, [qc]);
+  const [text, setText] = useState("");
+  const [search, setSearch] = useState("");
+  const [context, setContext] = useState<ContextTarget | null>(null);
+  const [contextFileAction, setContextFileAction] = useState<FileAction | null>(
+    null,
+  );
+  const closeContext = useCallback(() => setContext(null), []);
+  const sourceAnchor = useRef<SourceAnchor | null>(null);
+  const [advanced, setAdvanced] = useState(emptyFilter);
+  const preferences = usePreferences();
+  const { sort, descending, size } = preferences;
+  const setSize = (size: number) => preferences.set({ size });
+  const selectionState = useSelectionStore();
+  const [duplicates, setDuplicates] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const resetPage = useCallback(() => setPage(0), []);
+  const library = useLibraryLocation(resetPage);
+  const { source, includeSubfolders, collection, tag, libraryView } =
+    library.location;
+  const [selected, setSelected] = useState<Asset | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [playingAudio, setPlayingAudio] = useState<{
+    asset: Asset;
+    serial: number;
+  } | null>(null);
+  const audioQueue = useRef<Asset[]>([]);
+  const audioSerial = useRef(0);
+  const inlinePreview =
+    previewOpen &&
+    selected &&
+    (selected.kind === "font" || /\.pdf$/i.test(selected.path))
+      ? selected
+      : null;
+  function openFolder(path: string, recursive = false) {
+    setPreviewOpen(false);
+    library.openFolder(path, recursive);
+  }
+  const [previewEdge, setPreviewEdge] = useState<{
+    page: number;
+    last: boolean;
+  } | null>(null);
+  const [gridTarget, setGridTarget] = useState<{
+    index: number;
+    toggle: boolean;
+    range: boolean;
+    focusOnly: boolean;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [dropMessage, setDropMessage] = useState("");
+  const [dropPlan, setDropPlan] = useState<OperationPlan | null>(null);
+  const dragActive = useRef(false);
+  const dragSelection = useRef<Selection | null>(null);
+  const [dragName, setDragName] = useState("");
+  const canvas = useRef<AssetCanvasHandle>(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(text);
+      setPage(0);
+    }, 180);
+    return () => clearTimeout(t);
+  }, [text]);
+  const filter: Filter = {
+    kind: "all",
+    rules: [
+      { kind: "text", value: search },
+      advanced,
+      ...(libraryView === "untagged"
+        ? [{ kind: "tag", value: "" } as Filter]
+        : libraryView === "missing"
+          ? [{ kind: "missing", value: true } as Filter]
+          : []),
+      ...(tag ? [{ kind: "tag", value: tag } as Filter] : []),
+      ...(source
+        ? [
+            {
+              kind: includeSubfolders ? "source" : "directory",
+              path: source,
+            } as Filter,
+          ]
+        : []),
+      ...(collection
+        ? [
+            collection.filter ??
+              ({ kind: "collection", id: collection.id } as Filter),
+          ]
+        : []),
+    ],
+  };
+  const scope = JSON.stringify({ filter, sort, descending });
+  const request: SearchRequest = { filter, sort, descending, offset: 0 };
+  const selection =
+    selectionState.scope === scope ? selectionState.selection : emptyIds;
+  const pendingSelection =
+    selectionState.scope === scope && selectionState.pending;
+  const hasSelection = selection.kind === "query" || selection.ids.length > 0;
+  const summary = useQuery({
+    queryKey: ["selectionSummary", selection],
+    queryFn: () => invoke("selection_summary", { selection }),
+    enabled: hasSelection && !pendingSelection,
+  });
+  const selectedCount =
+    hasSelection && !pendingSelection ? (summary.data?.count ?? 0) : 0;
+  const single = useQuery({
+    queryKey: ["singleAsset", summary.data?.first_id],
+    queryFn: () => {
+      const id = summary.data?.first_id;
+      if (!id) throw new Error("選択された項目がありません");
+      return invoke("get_asset", { id });
+    },
+    enabled:
+      selectedCount === 1 &&
+      !!summary.data?.first_id &&
+      summary.data.first_id !== selected?.id,
+  });
+  const singleAsset =
+    selectedCount === 1
+      ? selected?.id === summary.data?.first_id
+        ? selected
+        : (single.data ?? null)
+      : null;
+  const selectedSet = useMemo(
+    () => (selection.kind === "ids" ? new Set(selection.ids) : null),
+    [selection],
+  );
+  const selectedAt = (id: string, index: number) =>
+    selectedSet ? selectedSet.has(id) : isSelected(selection, id, index);
+  useEffect(() => {
+    setContext(null);
+    useSelectionStore.getState().setScope(scope);
+    setSelected(null);
+    setPreviewOpen(false);
+  }, [scope]);
+  function selectAsset(
+    a: Asset,
+    index: number,
+    modifiers: { toggle?: boolean; range?: boolean } = {},
+  ) {
+    setSelected(a);
+    if (modifiers.range)
+      void useSelectionStore
+        .getState()
+        .range(scope, request, a.id, index, !!modifiers.toggle, (args) =>
+          invoke("freeze_range", args),
+        )
+        .catch((e) => setError(String(e)));
+    else
+      useSelectionStore
+        .getState()
+        .select(scope, request, a.id, index, !!modifiers.toggle, false);
+  }
+  function menuPoint(event: React.MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: event.clientX || rect.left + 20,
+      y: event.clientY || rect.top + 20,
+    };
+  }
+  function fileContext(event: React.MouseEvent, asset: Asset, index: number) {
+    if (pendingSelection) return;
+    const point = menuPoint(event);
+    const keep = selectedAt(asset.id, index);
+    if (!keep) selectAsset(asset, index);
+    setContext({
+      kind: "file",
+      asset,
+      selection: keep ? selection : { kind: "ids", ids: [asset.id] },
+      count: keep
+        ? selection.kind === "ids"
+          ? selection.ids.length
+          : selectedCount
+        : 1,
+      ...point,
+    });
+  }
+  function folderContext(
+    event: React.MouseEvent,
+    path: string,
+    controls?: FolderControls,
+  ) {
+    setContext({ kind: "folder", path, controls, ...menuPoint(event) });
+  }
+  function previewAsset(asset: Asset) {
+    setSelected(asset);
+    setPreviewOpen(true);
+  }
+  function retryThumbnail(id: string) {
+    invoke("prioritize_assets", { ids: [id] })
+      .then(() => qc.invalidateQueries({ queryKey: ["assets"] }))
+      .catch((error) => setError(String(error)));
+  }
+  const assets = useQuery({
+    queryKey: ["assets", filter, page, sort, descending],
+    queryFn: () =>
+      invoke("search_assets", {
+        request: { filter, offset: page * 256, sort, descending },
+      }),
+  });
+  const sources = useQuery({
+    queryKey: ["sources"],
+    queryFn: () => invoke("sources"),
+  });
+  useEffect(() => {
+    const next = resolveSourceSelection(
+      source,
+      sourceAnchor.current,
+      sources.data ?? [],
+    );
+    sourceAnchor.current = next.anchor;
+    if (next.path !== source) library.replaceSource(next.path);
+  }, [source, sources.data]);
+  async function register(paths: string[]) {
+    setBusy(true);
+    setError("");
+    try {
+      await invoke("register_sources", { paths });
+      await qc.invalidateQueries();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let disposed = false;
+    getCurrentWebview()
+      .onDragDropEvent((e) => {
+        if (e.payload.type === "drop") void register(e.payload.paths);
+      })
+      .then((u) => {
+        if (disposed) u();
+        else cleanup = u;
+      })
+      .catch((e) => setError(String(e)));
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  }, []);
+  const items = assets.data?.items ?? [];
+  useEffect(() => {
+    if (!selected) return;
+    const fresh = items.find((a) => a.id === selected.id);
+    if (fresh && JSON.stringify(fresh) !== JSON.stringify(selected))
+      setSelected(fresh);
+  }, [items, selected]);
+  useEffect(() => {
+    if (previewOpen && selected?.kind === "audio") {
+      audioQueue.current = items.filter((item) => item.kind === "audio");
+      if (!audioQueue.current.some((item) => item.id === selected.id))
+        audioQueue.current = [selected];
+      setPlayingAudio({ asset: selected, serial: ++audioSerial.current });
+      setPreviewOpen(false);
+    }
+  }, [previewOpen, selected]);
+  useEffect(() => {
+    if (!playingAudio) return;
+    const fresh = items.find((item) => item.id === playingAudio.asset.id);
+    if (fresh && JSON.stringify(fresh) !== JSON.stringify(playingAudio.asset))
+      setPlayingAudio({ ...playingAudio, asset: fresh });
+  }, [items, playingAudio]);
+  function navigateAudio(delta: number) {
+    if (!playingAudio) return;
+    const index = audioQueue.current.findIndex(
+      (item) => item.id === playingAudio.asset.id,
+    );
+    const next = audioQueue.current[index + delta];
+    if (next) setPlayingAudio({ asset: next, serial: ++audioSerial.current });
+  }
+  const audioIndex = playingAudio
+    ? audioQueue.current.findIndex((item) => item.id === playingAudio.asset.id)
+    : -1;
+  const selectedIndex = items.findIndex((a) => a.id === selected?.id);
+  function focusGrid(
+    index: number,
+    modifiers: { toggle: boolean; range: boolean; focusOnly: boolean },
+  ) {
+    if (index < 0 || index >= (assets.data?.total ?? 0)) return;
+    if (Math.floor(index / 256) !== page) {
+      setGridTarget({ index, ...modifiers });
+      setPage(Math.floor(index / 256));
+      return;
+    }
+    const asset = items[index % 256];
+    if (!asset) return;
+    if (modifiers.focusOnly) setSelected(asset);
+    else selectAsset(asset, index, modifiers);
+    canvas.current?.focusItem(index % 256, asset.id);
+  }
+  useEffect(() => {
+    if (!gridTarget) return;
+    if (assets.isError) {
+      setGridTarget(null);
+      return;
+    }
+    if (
+      assets.isSuccess &&
+      Math.floor(gridTarget.index / 256) === page &&
+      items.length
+    ) {
+      focusGrid(gridTarget.index, gridTarget);
+      setGridTarget(null);
+    }
+  }, [gridTarget, page, assets.data, assets.isError]);
+  function gridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (dragActive.current) return;
+    if (e.nativeEvent.isComposing) return;
+    const toggle = e.ctrlKey || e.metaKey;
+    if (toggle && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      e.stopPropagation();
+      useSelectionStore.getState().all(scope, request);
+      return;
+    }
+    if (e.key === "Escape") {
+      useSelectionStore.getState().clear();
+      return;
+    }
+    if (toggle && !e.shiftKey && e.code === "Space" && selected) {
+      e.preventDefault();
+      e.stopPropagation();
+      selectAsset(selected, page * 256 + selectedIndex, { toggle: true });
+      return;
+    }
+    const steps: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+    };
+    let target: number;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const delta = e.key === "ArrowUp" ? -1 : 1;
+      target =
+        page * 256 +
+        (selectedIndex < 0
+          ? 0
+          : (canvas.current?.verticalNeighbor(selectedIndex, delta) ??
+            selectedIndex + delta));
+    } else if (e.key in steps)
+      target =
+        selectedIndex < 0
+          ? page * 256
+          : page * 256 + selectedIndex + steps[e.key];
+    else if (e.key === "Home") target = toggle ? 0 : page * 256;
+    else if (e.key === "End")
+      target = toggle
+        ? (assets.data?.total ?? 1) - 1
+        : page * 256 + items.length - 1;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    focusGrid(target, {
+      toggle,
+      range: e.shiftKey,
+      focusOnly: toggle && !e.shiftKey,
+    });
+  }
+  function navigatePreview(delta: number) {
+    const next = selectedIndex + delta;
+    if (next >= 0 && next < items.length) {
+      if (selectedCount <= 1) selectAsset(items[next], page * 256 + next);
+      else setSelected(items[next]);
+      return;
+    }
+    const target = page + delta;
+    if (target >= 0 && target * 256 < (assets.data?.total ?? 0)) {
+      setPreviewEdge({ page: target, last: delta < 0 });
+      setPage(target);
+    }
+  }
+  useEffect(() => {
+    if (!previewEdge) return;
+    if (assets.isError) {
+      setPreviewEdge(null);
+      setPreviewOpen(false);
+      return;
+    }
+    if (page === previewEdge.page && assets.isSuccess && items.length) {
+      const index = previewEdge.last ? items.length - 1 : 0;
+      if (selectedCount <= 1) selectAsset(items[index], page * 256 + index);
+      else setSelected(items[index]);
+      setPreviewEdge(null);
+    }
+  }, [previewEdge, page, assets.data, assets.isError]);
+  useEffect(() => {
+    function keyboard(e: KeyboardEvent) {
+      if (
+        (previewOpen &&
+          selected &&
+          (selected.kind === "font" || /\.pdf$/i.test(selected.path))) ||
+        e.isComposing ||
+        dragActive.current ||
+        e.defaultPrevented ||
+        document.querySelector('[role="dialog"]')
+      )
+        return;
+      const element = e.target as HTMLElement;
+      if (element.closest("input,textarea,select,[contenteditable=true]"))
+        return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        useSelectionStore.getState().all(scope, request);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) return;
+      if (element.closest("button:not(.tile)")) return;
+      if (selected && (e.code === "Space" || e.key === "Enter")) {
+        e.preventDefault();
+        setPreviewOpen(true);
+      }
+    }
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [selected, scope, previewOpen]);
+  async function choose(directory: boolean) {
+    const result = await open({
+      directory,
+      multiple: true,
+      filters: directory
+        ? undefined
+        : [{ name: "対応ファイル", extensions: supportedExtensions }],
+    });
+    if (result) await register(Array.isArray(result) ? result : [result]);
+  }
+  async function whileBusy(task: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await task();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const rescan = () =>
+    whileBusy(async () => {
+      await invoke("rescan");
+      await qc.invalidateQueries();
+    });
+  function dragStart(event: DragStartEvent) {
+    const data = event.operation.source?.data as
+      { asset: Asset; index: number } | undefined;
+    if (!data) return;
+    dragActive.current = true;
+    setDropMessage("");
+    setDragName(data.asset.name);
+    if (!selectedAt(data.asset.id, data.index)) {
+      selectAsset(data.asset, data.index);
+      dragSelection.current = { kind: "ids", ids: [data.asset.id] };
+    } else dragSelection.current = selection;
+  }
+  async function dragEnd(event: DragEndEvent) {
+    dragActive.current = false;
+    setDragName("");
+    const captured = dragSelection.current;
+    dragSelection.current = null;
+    const target = event.operation.target?.data.target as
+      DropTarget | undefined;
+    if (event.canceled || !target || !captured) return;
+    try {
+      if (target.kind === "folder") {
+        setDropPlan(
+          await invoke("plan_operation", {
+            request: {
+              kind: "move_selection",
+              selection: captured,
+              directory: target.value,
+            },
+          }),
+        );
+        return;
+      }
+      if (target.kind === "collection")
+        await invoke("assign_selection", {
+          id: target.value,
+          selection: captured,
+          remove: false,
+        });
+      else
+        await invoke("update_selection", {
+          selection: captured,
+          patch: {
+            name: null,
+            note: null,
+            rating: null,
+            tags: { kind: "add", values: [target.value] },
+          },
+        });
+      await qc.invalidateQueries();
+      setDropMessage(
+        target.kind === "collection"
+          ? "コレクションに追加しました"
+          : `タグ「${target.value}」を追加しました`,
+      );
+    } catch (error) {
+      setError(String(error));
+    }
+  }
+  return (
+    <DragDropProvider
+      sensors={organizerSensors}
+      onBeforeDragStart={(event) => {
+        if (
+          pendingSelection ||
+          busy ||
+          document.querySelector('[role="dialog"]')
+        )
+          event.preventDefault();
+      }}
+      onDragStart={dragStart}
+      onDragEnd={(event) => void dragEnd(event)}
+    >
+      <div
+        className="app"
+        style={
+          {
+            "--sidebar-width": `${preferences.leftWidth}px`,
+            "--inspector-width": `${preferences.rightWidth}px`,
+          } as React.CSSProperties
+        }
+      >
+        <Sidebar
+          location={library.location}
+          total={assets.data?.total}
+          roots={sources.data ?? []}
+          busy={busy}
+          filter={filter}
+          selection={selection}
+          selectedCount={selectedCount}
+          onShowView={library.showView}
+          onOpenFolder={openFolder}
+          onOpenCollection={library.openCollection}
+          onTag={library.setTag}
+          onAddFolder={() => void choose(true)}
+          onRescan={() => void rescan()}
+          onFolderContext={folderContext}
+          onCollectionContext={(event, c) =>
+            setContext({
+              kind: "collection",
+              collection: c,
+              ...menuPoint(event),
+            })
+          }
+          onDuplicates={setDuplicates}
+          onInteract={() => setPreviewOpen(false)}
+          onError={setError}
+        />
+        <ColumnResizer side="left" />
+        <main>
+          <Toolbar
+            reader={inlinePreview}
+            onCloseReader={() => setPreviewOpen(false)}
+            title={locationTitle(library.location)}
+            titleHint={collection?.name ?? source ?? tag ?? "すべてのファイル"}
+            total={assets.data?.total}
+            history={library.history}
+            busy={busy}
+            advanced={advanced}
+            searchText={text}
+            onAdvanced={setAdvanced}
+            onSearchText={setText}
+            onRegisterFiles={() => void choose(false)}
+            onSelectAll={() => useSelectionStore.getState().all(scope, request)}
+            onFindDuplicates={() =>
+              void whileBusy(() => invoke("find_duplicates"))
+            }
+            onRescan={() => void rescan()}
+            onQueryChanged={resetPage}
+          />
+          <div className="folder-view" hidden={!!inlinePreview}>
+            {(busy || dropMessage) && (
+              <div className="toolbar-notice" role="status">
+                {busy ? "ファイルを登録しています…" : dropMessage}
+              </div>
+            )}
+            {duplicates && (
+              <DuplicateResults
+                key={duplicates}
+                jobId={duplicates}
+                onClose={() => setDuplicates(null)}
+                onInspect={async (id) => {
+                  const asset = await invoke("get_asset", { id });
+                  selectAsset(
+                    asset,
+                    Math.max(
+                      0,
+                      items.findIndex((item) => item.id === id) + page * 256,
+                    ),
+                  );
+                  setPreviewOpen(true);
+                  setDuplicates(null);
+                }}
+              />
+            )}
+            {(error ||
+              preferenceError ||
+              assets.error ||
+              sources.error ||
+              summary.error) && (
+              <div role="alert" className="error">
+                {error ||
+                  preferenceError ||
+                  String(assets.error || sources.error || summary.error)}
+              </div>
+            )}
+            <LinkReviews
+              onResolved={(asset) => {
+                useSelectionStore.getState().clear();
+                setSelected(asset);
+              }}
+            />
+            {source && (
+              <Subfolders
+                path={source}
+                onOpen={openFolder}
+                onContextMenu={folderContext}
+              />
+            )}
+            {source && (
+              <div className="folder-content-heading">
+                内容 <small>({assets.data?.total ?? 0})</small>
+              </div>
+            )}
+            <AssetCanvas
+              sort={sort}
+              descending={descending}
+              onSort={(next) => {
+                preferences.set({
+                  sort: next,
+                  descending: sort === next ? !descending : false,
+                });
+                setPage(0);
+              }}
+              ref={canvas}
+              items={items}
+              view={preferences.view}
+              size={size}
+              onSizeChange={setSize}
+              onKeyDown={gridKeyDown}
+              onError={setError}
+              empty={
+                <div className="empty">
+                  <div>▧</div>
+                  <h2>
+                    {source
+                      ? "このフォルダにファイルはありません"
+                      : "ファイルのある場所を追加"}
+                  </h2>
+                  <p>
+                    フォルダや画像をここにドロップするか、
+                    <br />
+                    「フォルダを追加」から登録してください。
+                  </p>
+                  <button onClick={() => choose(true)}>フォルダを選ぶ</button>
+                </div>
+              }
+              renderItem={(a, index, column, imageHeight) => (
+                <AssetTile
+                  key={a.id}
+                  asset={a}
+                  index={page * 256 + index}
+                  column={column}
+                  selected={selectedAt(a.id, page * 256 + index)}
+                  disabled={pendingSelection}
+                  view={preferences.view}
+                  size={size}
+                  imageHeight={imageHeight}
+                  total={assets.data?.total ?? items.length}
+                  onSelect={selectAsset}
+                  onPreview={previewAsset}
+                  onThumbnailError={retryThumbnail}
+                  onContextMenu={fileContext}
+                />
+              )}
+            />
+            <footer>
+              <span>
+                {page + 1} /{" "}
+                {Math.max(1, Math.ceil((assets.data?.total ?? 0) / 256))} ページ
+              </span>
+              <button
+                disabled={page === 0}
+                onClick={() => setPage((p) => p - 1)}
+              >
+                前へ
+              </button>
+              <button
+                disabled={(page + 1) * 256 >= (assets.data?.total ?? 0)}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                次へ
+              </button>
+            </footer>
+          </div>
+          {inlinePreview && (
+            <Suspense
+              fallback={
+                <div className="inline-pdf-loading">
+                  プレビューを準備しています…
+                </div>
+              }
+            >
+              {inlinePreview.kind === "font" ? (
+                <FontReader
+                  key={inlinePreview.id}
+                  asset={inlinePreview}
+                  onClose={() => setPreviewOpen(false)}
+                />
+              ) : (
+                <PdfReader
+                  key={inlinePreview.id}
+                  asset={inlinePreview}
+                  onClose={() => setPreviewOpen(false)}
+                />
+              )}
+            </Suspense>
+          )}
+          {playingAudio && (
+            <AudioPlayer
+              key={`${playingAudio.asset.id}-${playingAudio.serial}`}
+              asset={playingAudio.asset}
+              canPrevious={audioIndex > 0}
+              canNext={
+                audioIndex >= 0 && audioIndex < audioQueue.current.length - 1
+              }
+              onPrevious={() => navigateAudio(-1)}
+              onNext={() => navigateAudio(1)}
+              onClose={() => setPlayingAudio(null)}
+            />
+          )}
+        </main>
+        <ColumnResizer side="right" />
+        <Preview
+          asset={selected}
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          onNavigate={navigatePreview}
+          canPrevious={!previewEdge && (page > 0 || selectedIndex > 0)}
+          canNext={
+            !previewEdge &&
+            (selectedIndex < items.length - 1 ||
+              (page + 1) * 256 < (assets.data?.total ?? 0))
+          }
+        />
+        <Inspector
+          asset={singleAsset}
+          selection={selection}
+          selectedCount={selectedCount}
+          contentKey={`${selectionState.sequence}:${singleAsset?.id ?? "selection"}`}
+          dropPlan={dropPlan}
+          onPreview={previewAsset}
+          onAssetChanged={setSelected}
+          onOpenCollection={library.openCollection}
+          onError={setError}
+        />
+      </div>
+      <ContextActions
+        target={context}
+        onClose={closeContext}
+        onPreview={previewAsset}
+        onFolder={openFolder}
+        onCollection={(c) => {
+          library.openCollection(c);
+          setPreviewOpen(false);
+        }}
+        onError={setError}
+        activeCollection={collection}
+        source={source}
+        recursive={includeSubfolders}
+        fileAction={contextFileAction}
+        onFileAction={setContextFileAction}
+      />
+      <DragOverlay dropAnimation={null}>
+        <div className="organizer-drag-overlay">
+          {selectedCount > 1
+            ? `${selectedCount.toLocaleString()} 件の画像`
+            : dragName}
+        </div>
+      </DragOverlay>
+    </DragDropProvider>
+  );
+}

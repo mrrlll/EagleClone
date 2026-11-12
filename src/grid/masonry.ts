@@ -1,4 +1,4 @@
-export type { ViewMode } from "./generated/ViewMode";
+export type { ViewMode } from "../generated/ViewMode";
 
 export interface MasonryCell {
   index: number;

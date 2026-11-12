@@ -1,9 +1,9 @@
 import { memo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { HoverAnimation } from "./HoverAnimation";
-import { DraggableTile } from "./Dragging";
-import type { Asset } from "./generated/Asset";
-import { recordRender } from "./measurement";
+import { DraggableTile } from "../Dragging";
+import type { Asset } from "../generated/Asset";
+import { recordRender } from "../measurement";
 import type { ViewMode } from "./masonry";
 
 interface Props {

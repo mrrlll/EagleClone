@@ -7,15 +7,15 @@
 | 計画の項目 | 現在の実装・確認先 |
 |---|---|
 | Tauri 2 / React / TypeScript strict / Vite | `src-tauri/Cargo.toml`、`package.json`、`tsconfig.json`、`Cargo.lock`、`pnpm-lock.yaml`。通常Windows版のビルド成功。 |
-| Tailwind / Radix / Zustand / Query / Virtual / dnd-kit | `src/style.css`、`src/store.ts`、`src/AssetCanvas.tsx`、`src/Dragging.tsx`と各ダイアログ。依存はロックファイルへ固定。 |
+| Tailwind / Radix / Zustand / Query / Virtual / dnd-kit | `src/style.css`、`src/store.ts`、`src/grid/AssetCanvas.tsx`、`src/Dragging.tsx`と各ダイアログ。依存はロックファイルへ固定。 |
 | UI・管理ロジック・Windows操作の分離 | Tauri依存のない`crates/catalog`、薄い`src-tauri/src/main.rs`のコマンド、Windows用のcapture/storage/operations処理。 |
-| 日本語・ダーク・3ペイン・幅変更 | `src/main.tsx`、`src/library-theme.css`、`src/ColumnResizer.tsx`。`verification/current-library.png`は現行WebView2アプリの画面。 |
-| グリッド・リスト・サイズ・並べ替え | `src/AssetCanvas.tsx`、`src/AssetTile.tsx`、`src/store.ts`。既存実アプリ試験と現行のタイル表示確認。 |
+| 日本語・ダーク・3ペイン・幅変更 | `src/app/App.tsx`、`src/sidebar/`、`src/toolbar/`、`src/inspector/`、`src/library-theme.css`、`src/ColumnResizer.tsx`。`verification/current-library.png`は現行WebView2アプリの画面。 |
+| グリッド・リスト・サイズ・並べ替え | `src/grid/AssetCanvas.tsx`、`src/grid/AssetTile.tsx`、`src/store.ts`。既存実アプリ試験と現行のタイル表示確認。 |
 | 複数・範囲・全選択・一括編集 | `selection.rs`、`src/selectionState.ts`、`src/BulkEdit.tsx`。全選択は条件/除外ID、範囲はサーバーで確定し、全詳細をUIへ送らない。 |
-| 256件取得・表示範囲だけ描画 | `search.rs`、`AssetCanvas.tsx`。原本操作の予定も`operations.rs`で先頭256件と総数を返す。重複は`DuplicatePage`/`DuplicateResults.tsx`。 |
+| 256件取得・表示範囲だけ描画 | `search.rs`、`src/grid/AssetCanvas.tsx`。原本操作の予定も`operations.rs`で先頭256件と総数を返す。重複は`DuplicatePage`/`DuplicateResults.tsx`。 |
 | JPEG/PNG/WebP/GIF/BMP/TIFF/SVG | `media.rs`、`preview.rs`。EXIF回転、GIF/WebPの再生・静止、SVGのラスター化。`tests/preview_cache.rs`と既存実アプリ記録。 |
 | プレビュー・拡大・パン・画像送り・外部起動 | `src/Preview.tsx`、`preview.rs`、`open_asset`。現行アプリで重複一覧から詳細を開き、画像描画と拡大を確認。 |
-| 表示名・タグ・評価・メモ | `lib.rs`、`selection.rs`、`src/main.tsx`。現行アプリで日本語タグ/メモ、星評価、再起動後の保持を確認。 |
+| 表示名・タグ・評価・メモ | `lib.rs`、`selection.rs`、`src/inspector/MetadataEditor.tsx`。現行アプリで日本語タグ/メモ、星評価、再起動後の保持を確認。 |
 | フォルダ再帰監視・個別登録・再走査 | `watch.rs`、`jobs.rs`、`sources.rs`。起動時/手動/通知異常時の再走査、ジャンクション/シンボリックリンクの除外。`tests/sources.rs`に専用の試験。 |
 | 原本参照・単一ライブラリ・DBとキャッシュ分離 | LocalAppDataのカタログとthumbnails。`Catalog::open`とTauri setup。通常の登録・整理は原本をコピーせず、EXIF/隣接メタデータへ書き込まない。 |
 | ID・パス・ボリューム・Windows File ID | `storage.rs`、`tracking.rs`、`recovery.rs`、`sources.rs`。NTFS上の外部改名/移動の既存試験記録。別ボリューム等で確定できない対応はリンク切れとして保持。 |
@@ -31,7 +31,7 @@
 | 原本の改名/移動/ごみ箱・結果確認・復旧 | `operations.rs`、`src/Operations.tsx`。処理予定をDBへ保存し、再開時にFile ID/内容と照合。別ドライブはコピーのSHA-256確認後に削除し、既存ファイルは上書きしない。`tests/operations.rs`等の既存記録。 |
 | WAL・マイグレーション・整合バックアップ7世代 | `lib.rs`、`storage.rs`。WAL/FULL、変更前バックアップ、VACUUM INTO/quick_check/完全版公開後のローテーション。起動中も毎時日付を確認して日次バックアップを継続。 |
 | Rustから要求・結果・エラーを共有 | `examples/export_types.rs`とsynによる登録コマンド解析、`src/generated/Commands.ts`、`src/ipc.ts`。59コマンドの対応を生成し、不正な呼び出しをコンパイルで拒否。 |
-| ⑤ 可変比率タイル | `src/masonry.ts`、`src/AssetCanvas.tsx`。現行アプリで確認。 |
+| ⑤ 可変比率タイル | `src/grid/masonry.ts`、`src/grid/AssetCanvas.tsx`。現行アプリで確認。 |
 | ⑤ 動画 | `video.rs`、media Rangeプロトコル、`Preview.tsx`。MP4/WebMの再生/シークの既存実アプリ記録。ffmpeg/ffprobeは外部依存。 |
 | ⑤ Chrome/Edge収集拡張 | `browser-extension`、`crates/collector-host`、`collector.rs`。MV3/Native Messaging、ブラウザー保存先を参照登録、元URL、停止中の受信/復旧。Edgeの隔離プロファイルによる既存実ブラウザー記録。 |
 | ⑤ クリップボード・撮影 | `capture.rs`、`screenshot.rs`、Tauriのcapture処理、各UI。PNG/DIB/DIBV5、範囲指定、保存/復旧。生成試料と専用アダプターの記録。 |

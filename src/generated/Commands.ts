@@ -93,6 +93,7 @@ export type Commands = {
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
   register_sources: { args: { paths: Array<string> }; result: string; error: AppError };
   rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
+  reorder_tag_groups: { args: { ids: Array<string> }; result: void; error: AppError };
   rescan: { args: Record<string, never>; result: string; error: AppError };
   resolve_link_review: { args: { expected: LinkReview; choice: LinkChoice }; result: Asset; error: AppError };
   restore_selection: { args: { selection: Selection }; result: number; error: AppError };
@@ -109,8 +110,10 @@ export type Commands = {
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
   selection_summary: { args: { selection: Selection }; result: SelectionSummary; error: AppError };
+  set_tag_favorite: { args: { tags: Array<string>; favorite: boolean }; result: void; error: AppError };
   setup_browser_collector: { args: { uninstall: boolean }; result: string; error: AppError };
   sources: { args: Record<string, never>; result: Array<Source>; error: AppError };
+  tag_favorites: { args: Record<string, never>; result: Array<string>; error: AppError };
   tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };
   trash_selection: { args: { selection: Selection }; result: number; error: AppError };
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };

@@ -341,6 +341,26 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         sqlx::raw_sql("CREATE INDEX IF NOT EXISTS asset_used ON assets(used_ms) WHERE used_ms IS NOT NULL; CREATE TABLE IF NOT EXISTS tag_groups(id TEXT PRIMARY KEY,name TEXT NOT NULL,color TEXT,position INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS tag_group_members(group_id TEXT NOT NULL REFERENCES tag_groups(id) ON DELETE CASCADE,tag TEXT NOT NULL,PRIMARY KEY(group_id,tag)); CREATE INDEX IF NOT EXISTS tag_group_member_tag ON tag_group_members(tag); PRAGMA user_version=16;").execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(db)
+        .await?;
+    if version < 17 {
+        // Tag group descriptions and favourite tags ("よく使うタグ").
+        backup(db, dir, true).await?;
+        let mut tx = db.begin().await?;
+        let described = sqlx::query("PRAGMA table_info(tag_groups)")
+            .fetch_all(&mut *tx)
+            .await?
+            .iter()
+            .any(|r| r.get::<String, _>("name") == "description");
+        if !described {
+            sqlx::query("ALTER TABLE tag_groups ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::raw_sql("CREATE TABLE IF NOT EXISTS tag_favorites(tag TEXT PRIMARY KEY); PRAGMA user_version=17;").execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

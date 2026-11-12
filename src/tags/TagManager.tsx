@@ -448,7 +448,13 @@ function GroupDialog({
               if (busy || !name.trim()) return;
               void act(async () => {
                 const saved = await invoke("save_tag_group", {
-                  group: { id: group?.id ?? "", name, color, tags: [] },
+                  group: {
+                    id: group?.id ?? "",
+                    name,
+                    color,
+                    description: group?.description ?? "",
+                    tags: [],
+                  },
                 });
                 await onSaved(saved);
               });

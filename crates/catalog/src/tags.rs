@@ -93,6 +93,18 @@ impl Catalog {
             .bind(from)
             .execute(&mut *tx)
             .await?;
+        // A favourite stays a favourite under its new name.
+        if let Some(to) = to {
+            sqlx::query("INSERT OR IGNORE INTO tag_favorites(tag) SELECT ? FROM tag_favorites WHERE tag=?")
+                .bind(to)
+                .bind(from)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("DELETE FROM tag_favorites WHERE tag=?")
+            .bind(from)
+            .execute(&mut *tx)
+            .await?;
         if let Some(to) = to {
             let saved = sqlx::query("SELECT id,filter FROM collections WHERE filter IS NOT NULL")
                 .fetch_all(&mut *tx)

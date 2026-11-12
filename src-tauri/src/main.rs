@@ -466,6 +466,27 @@ async fn save_tag_group(
     cat.save_tag_group(group).await.map_err(command_error)
 }
 #[tauri::command]
+async fn reorder_tag_groups(
+    cat: State<'_, SharedCatalog>,
+    ids: Vec<String>,
+) -> Result<(), AppError> {
+    cat.reorder_tag_groups(ids).await.map_err(command_error)
+}
+#[tauri::command]
+async fn tag_favorites(cat: State<'_, SharedCatalog>) -> Result<Vec<String>, AppError> {
+    cat.tag_favorites().await.map_err(command_error)
+}
+#[tauri::command]
+async fn set_tag_favorite(
+    cat: State<'_, SharedCatalog>,
+    tags: Vec<String>,
+    favorite: bool,
+) -> Result<(), AppError> {
+    cat.set_tag_favorite(tags, favorite)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
 async fn delete_tag_group(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
     cat.delete_tag_group(id).await.map_err(command_error)
 }
@@ -909,6 +930,9 @@ fn main() {
             save_tag_group,
             delete_tag_group,
             assign_tag_group,
+            reorder_tag_groups,
+            tag_favorites,
+            set_tag_favorite,
             cache_stats,
             clear_cache,
             selection_summary,

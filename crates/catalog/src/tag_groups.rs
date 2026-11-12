@@ -13,12 +13,14 @@ pub struct TagGroup {
     /// "#rrggbb", or None for the default colour.
     pub color: Option<String>,
     #[serde(default)]
+    pub description: String,
+    #[serde(default)]
     pub tags: Vec<String>,
 }
 
 impl Catalog {
     pub async fn tag_groups(&self) -> Result<Vec<TagGroup>> {
-        let groups = sqlx::query("SELECT id,name,color FROM tag_groups ORDER BY position,name COLLATE NOCASE,id")
+        let groups = sqlx::query("SELECT id,name,color,description FROM tag_groups ORDER BY position,name COLLATE NOCASE,id")
             .fetch_all(&self.db)
             .await?;
         let members = sqlx::query("SELECT group_id,tag FROM tag_group_members ORDER BY tag COLLATE NOCASE")
@@ -37,6 +39,7 @@ impl Catalog {
                     id,
                     name: row.get("name"),
                     color: row.get("color"),
+                    description: row.get("description"),
                 }
             })
             .collect())
@@ -49,6 +52,7 @@ impl Catalog {
             !group.name.is_empty() && group.name.len() <= 256,
             "グループ名を入力してください"
         );
+        ensure!(group.description.len() <= 4096, "説明が長すぎます");
         if let Some(color) = &group.color {
             ensure!(
                 color.len() == 7
@@ -59,18 +63,62 @@ impl Catalog {
         }
         if group.id.is_empty() {
             group.id = uuid::Uuid::new_v4().to_string();
-            sqlx::query("INSERT INTO tag_groups(id,name,color,position) VALUES(?,?,?,(SELECT coalesce(max(position),0)+1 FROM tag_groups))")
-                .bind(&group.id).bind(&group.name).bind(&group.color)
+            sqlx::query("INSERT INTO tag_groups(id,name,color,description,position) VALUES(?,?,?,?,(SELECT coalesce(max(position),0)+1 FROM tag_groups))")
+                .bind(&group.id).bind(&group.name).bind(&group.color).bind(&group.description)
                 .execute(&self.db).await?;
         } else {
-            let changed = sqlx::query("UPDATE tag_groups SET name=?,color=? WHERE id=?")
-                .bind(&group.name).bind(&group.color).bind(&group.id)
+            let changed = sqlx::query("UPDATE tag_groups SET name=?,color=?,description=? WHERE id=?")
+                .bind(&group.name).bind(&group.color).bind(&group.description).bind(&group.id)
                 .execute(&self.db).await?.rows_affected();
             ensure!(changed == 1, "タググループが見つかりません");
         }
         group.tags = sqlx::query_scalar("SELECT tag FROM tag_group_members WHERE group_id=? ORDER BY tag COLLATE NOCASE")
             .bind(&group.id).fetch_all(&self.db).await?;
         Ok(group)
+    }
+    /// Puts the groups in the given order. Groups not listed keep their place after them.
+    pub async fn reorder_tag_groups(&self, ids: Vec<String>) -> Result<()> {
+        let _guard = self.mutation_gate.write().await;
+        ensure!(ids.len() <= 10_000, "グループが多すぎます");
+        let mut tx = self.db.begin().await?;
+        sqlx::query("UPDATE tag_groups SET position=position+?")
+            .bind(ids.len() as i64)
+            .execute(&mut *tx)
+            .await?;
+        for (position, id) in ids.iter().enumerate() {
+            sqlx::query("UPDATE tag_groups SET position=? WHERE id=?")
+                .bind(position as i64)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    /// Favourite tags ("よく使うタグ"), by name.
+    pub async fn tag_favorites(&self) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT tag FROM tag_favorites ORDER BY tag COLLATE NOCASE")
+            .fetch_all(&self.db)
+            .await?)
+    }
+    pub async fn set_tag_favorite(&self, tags: Vec<String>, favorite: bool) -> Result<()> {
+        let _guard = self.mutation_gate.write().await;
+        ensure!(tags.len() <= 10_000, "タグが多すぎます");
+        let mut tx = self.db.begin().await?;
+        for tag in tags {
+            let tag = tag.trim().to_string();
+            ensure!(!tag.is_empty() && !tag.contains(','), "タグ名が正しくありません");
+            sqlx::query(if favorite {
+                "INSERT OR IGNORE INTO tag_favorites(tag) VALUES(?)"
+            } else {
+                "DELETE FROM tag_favorites WHERE tag=?"
+            })
+            .bind(tag)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
     pub async fn delete_tag_group(&self, id: String) -> Result<()> {
         let _guard = self.mutation_gate.write().await;

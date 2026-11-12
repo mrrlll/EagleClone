@@ -4,4 +4,4 @@ export type TagGroup = { id: string, name: string,
 /**
  * "#rrggbb", or None for the default colour.
  */
-color: string | null, tags: Array<string>, };
+color: string | null, description: string, tags: Array<string>, };

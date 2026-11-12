@@ -237,15 +237,19 @@ async fn tag_groups_follow_renames_merges_and_deletes() -> Result<()> {
             id: "".into(),
             name: "  色  ".into(),
             color: Some("#e5484d".into()),
+            description: "説明".into(),
             tags: vec![],
         })
         .await?;
-    assert_eq!(colors.name, "色");
+    assert_eq!((colors.name.as_str(), colors.description.as_str()), ("色", "説明"));
+    // New groups go last; reordering puts them in the given order.
+    let order = |groups: &[TagGroup]| groups.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
     let other = cat
         .save_tag_group(TagGroup {
             id: "".into(),
             name: "その他".into(),
             color: None,
+            description: String::new(),
             tags: vec![],
         })
         .await?;
@@ -254,12 +258,19 @@ async fn tag_groups_follow_renames_merges_and_deletes() -> Result<()> {
             id: "".into(),
             name: "x".into(),
             color: Some("red".into()),
+            description: String::new(),
             tags: vec![],
         })
         .await
         .is_err());
+    assert_eq!(order(&cat.tag_groups().await?), ["色", "その他"]);
+    cat.reorder_tag_groups(vec![other.id.clone(), colors.id.clone()]).await?;
+    assert_eq!(order(&cat.tag_groups().await?), ["その他", "色"]);
     cat.assign_tag_group(colors.id.clone(), vec!["red".into(), "blue".into()], false)
         .await?;
+    // Favourites follow renames and deletes like group membership does.
+    cat.set_tag_favorite(vec!["red".into()], true).await?;
+    assert_eq!(cat.tag_favorites().await?, ["red"]);
     cat.assign_tag_group(other.id.clone(), vec!["red".into()], false)
         .await?;
     let groups = cat.tag_groups().await?;
@@ -272,6 +283,7 @@ async fn tag_groups_follow_renames_merges_and_deletes() -> Result<()> {
     let groups = cat.tag_groups().await?;
     assert_eq!(tags_of(&groups, &colors.id), ["blue", "crimson"]);
     assert_eq!(tags_of(&groups, &other.id), ["crimson"]);
+    assert_eq!(cat.tag_favorites().await?, ["crimson"]);
     cat.rename_tag("crimson".into(), "blue".into()).await?;
     let groups = cat.tag_groups().await?;
     assert_eq!(tags_of(&groups, &colors.id), ["blue"]);
@@ -280,8 +292,10 @@ async fn tag_groups_follow_renames_merges_and_deletes() -> Result<()> {
     cat.assign_tag_group(other.id.clone(), vec!["blue".into()], true)
         .await?;
     assert!(tags_of(&cat.tag_groups().await?, &other.id).is_empty());
+    assert_eq!(cat.tag_favorites().await?, ["blue"]);
     cat.delete_tag("blue".into()).await?;
     assert!(tags_of(&cat.tag_groups().await?, &colors.id).is_empty());
+    assert!(cat.tag_favorites().await?.is_empty());
     // Deleting a group never touches the files' tags.
     cat.assign_tag_group(colors.id.clone(), vec!["blue".into()], false)
         .await?;

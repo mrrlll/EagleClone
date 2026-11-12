@@ -1,9 +1,184 @@
 /* "すべてのタグ" page: tags as chips grouped under an index letter. */
+/* Groups on the left, tags on the right. */
 .tag-manager {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+.tag-manager-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-direction: column;
+}
+.tag-groups {
+  flex: 0 0 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: auto;
+  padding: var(--space-3) var(--space-2);
+  border-right: 1px solid var(--border-subtle);
+  font-size: var(--text-l);
+}
+.tag-groups button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--row-height);
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-m);
+  font-weight: var(--weight-label);
+  text-align: left;
+}
+.tag-groups button > span:not(.group-dot) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-groups button:hover:not(:disabled) {
+  background: var(--bg-control);
+}
+.tag-groups button.active {
+  background: var(--bg-control-hover);
+}
+.tag-groups .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--fg-secondary);
+}
+.tag-groups small {
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+.tag-groups-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--space-3) 0 var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.tag-groups .tag-groups-heading button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  justify-content: center;
+}
+.tag-groups-empty {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--fg-faint);
+  font-size: var(--text-s);
+  line-height: 1.5;
+}
+.tag-group-row {
+  position: relative;
+}
+.tag-groups .tag-group-row .tag-group-edit {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  justify-content: center;
+  opacity: 0;
+}
+.tag-group-row:hover .tag-group-edit,
+.tag-group-row:focus-within .tag-group-edit {
+  opacity: 1;
+}
+.tag-group-row:hover small,
+.tag-group-row:focus-within small {
+  visibility: hidden;
+}
+.group-dot {
+  flex: 0 0 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--fg-faint);
+}
+.tag-group-menu {
+  position: fixed;
+  z-index: 60;
+  width: 230px;
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-1);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+}
+.tag-group-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.tag-group-menu button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+.tag-group-check {
+  flex: 0 0 12px;
+  color: var(--accent-hover);
+}
+.tag-group-menu button:hover .tag-group-check {
+  color: inherit;
+}
+.tag-group-new {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  color: var(--fg-secondary);
+}
+.tag-group-new .icon {
+  width: 13px;
+  height: 13px;
+}
+.tag-group-color-label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: var(--weight-label);
+}
+.tag-group-colors {
+  display: flex;
+  gap: var(--space-2);
+}
+.operation-dialog .tag-group-colors button {
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+}
+.operation-dialog .tag-group-colors button[aria-checked="true"] {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+.operation-dialog .tag-group-colors .no-color {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+}
+.operation-dialog .tag-group-delete {
+  background: transparent;
+  color: var(--danger);
 }
 .tag-manager-head {
   display: flex;
@@ -70,6 +245,9 @@
   padding: 0 var(--space-2) 0 var(--space-3);
   font-size: var(--text-l);
   font-weight: var(--weight-label);
+}
+.tag-chip-name .group-dot {
+  margin-right: -2px;
 }
 .tag-chip-name small {
   color: var(--fg-muted);

@@ -592,17 +592,11 @@ test(
           await browser.releaseActions();
         }
       }
-      const fourth = (await browser.$$(".tile"))[3];
+      // Tags are no longer listed in the sidebar (see すべてのタグ), so there
+      // is no tag drop target; folders and real folders still accept drops.
       const collection = await ipc("save_collection", {
         collection: { id: "", name: "D&D分類", parent_id: null, filter: null },
       });
-      await dragTo(fourth, await browser.$('.tag-row[title="日本語タグ"]'));
-      await browser.waitUntil(
-        async () =>
-          (await ipc("list_tags")).find((t) => t.name === "日本語タグ")
-            ?.count === 4,
-        { timeoutMsg: "Pointer drag did not assign tag" },
-      );
       await browser.$("button*=D&D分類").waitForDisplayed();
       await dragTo(
         (await browser.$$(".tile"))[4],

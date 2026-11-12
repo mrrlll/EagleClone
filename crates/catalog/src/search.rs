@@ -42,6 +42,8 @@ pub enum Filter {
     Duration { min: f64, max: f64 },
     /// Files in the in-app trash. Without this rule, trashed files are hidden.
     Trash {},
+    /// Files that have been opened (previewed or opened in another app).
+    Used {},
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -99,6 +101,8 @@ pub enum Sort {
     /// A shuffled order that stays the same for one `seed`, so pages and
     /// range selections agree with each other.
     Random,
+    /// When the file was last opened.
+    Used,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct SearchRequest {
@@ -201,6 +205,9 @@ fn predicate_with_color(
         }
         Filter::Trash {} => {
             q.push("a.deleted_ms IS NOT NULL");
+        }
+        Filter::Used {} => {
+            q.push("a.used_ms IS NOT NULL");
         }
         Filter::Not { rule } => {
             q.push("NOT COALESCE(");
@@ -522,6 +529,7 @@ pub(crate) fn sort_value(request: &SearchRequest, alias: &str) -> String {
         Sort::AspectRatio => format!("(1.0*{alias}.width/NULLIF({alias}.height,0))"),
         // A multiplicative hash of the row number: cheap, stable for one seed,
         // and different for each seed. The seed is an integer, never text.
+        Sort::Used => format!("{alias}.used_ms"),
         Sort::Random => format!(
             "((({alias}.rowid+{})*2654435761)%4294967291)",
             request.seed.rem_euclid(1 << 31)
@@ -563,7 +571,7 @@ fn sort_index(sort: &Sort) -> Option<&'static str> {
         Sort::Width => "asset_width",
         Sort::Height => "asset_height",
         Sort::AspectRatio => "asset_aspect",
-        Sort::Random => return None,
+        Sort::Random | Sort::Used => return None,
     })
 }
 

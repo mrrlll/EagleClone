@@ -26,6 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::search::SearchRequest::export_all(&cfg)?;
     catalog::collections::Collection::export_all(&cfg)?;
     catalog::collections::CollectionCount::export_all(&cfg)?;
+    catalog::tag_groups::TagGroup::export_all(&cfg)?;
     catalog::duplicates::DuplicateGroup::export_all(&cfg)?;
     catalog::duplicates::DuplicatePage::export_all(&cfg)?;
     catalog::jobs::JobInfo::export_all(&cfg)?;

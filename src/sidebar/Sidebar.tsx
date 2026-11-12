@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { Icon } from "../Icon";
-import { FolderTree, TagList } from "../Navigation";
+import { FolderTree } from "../Navigation";
 import { CollectionPanel } from "../Collections";
 import { SmartFolderPanel } from "../smart/SmartFolderPanel";
 import { JobsPanel } from "../Jobs";
@@ -25,7 +25,14 @@ import "./sidebar.css";
 /** Fixed rows in Eagle's order. "count" says what the number beside it means. */
 const views: {
   view: LibraryView;
-  icon: "library" | "collection" | "tag" | "refresh" | "missing" | "trash";
+  icon:
+    | "library"
+    | "collection"
+    | "tag"
+    | "clock"
+    | "shuffle"
+    | "missing"
+    | "trash";
   label: string;
   count: "files" | "tags" | "none";
 }[] = [
@@ -37,7 +44,8 @@ const views: {
     count: "files",
   },
   { view: "untagged", icon: "tag", label: "タグなし", count: "files" },
-  { view: "random", icon: "refresh", label: "ランダム", count: "none" },
+  { view: "recent", icon: "clock", label: "最近使用", count: "none" },
+  { view: "random", icon: "shuffle", label: "ランダム", count: "none" },
   { view: "tags", icon: "tag", label: "すべてのタグ", count: "tags" },
   { view: "missing", icon: "missing", label: "リンク切れ", count: "files" },
   { view: "trash", icon: "trash", label: "ゴミ箱", count: "files" },
@@ -78,7 +86,6 @@ export function Sidebar({
   onShowView,
   onOpenFolder,
   onOpenCollection,
-  onTag,
   onAddFolder,
   onRescan,
   onFolderContext,
@@ -95,7 +102,6 @@ export function Sidebar({
   onShowView: (view: LibraryView) => void;
   onOpenFolder: (path: string, recursive?: boolean) => void;
   onOpenCollection: (collection: Collection | null) => void;
-  onTag: (tag: string | null) => void;
   onAddFolder: () => void;
   onRescan: () => void;
   onFolderContext: (
@@ -201,7 +207,6 @@ export function Sidebar({
             onContextMenu={onFolderContext}
           />
         </section>
-        <TagList active={location.tag} onSelect={onTag} />
       </div>
       <div className="foot">
         <JobsPanel onError={onError} onDuplicates={onDuplicates} />

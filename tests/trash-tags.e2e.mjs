@@ -267,6 +267,79 @@ try {
     "tag page lists counts; rename, merge with confirmation, delete, open a tag",
   );
 
+  // Tag groups: create with a colour, add a tag from its chip, filter by group.
+  assert.equal(await browser.$$(".sidebar .tag-navigation").length, 0);
+  await (await navRow("すべてのタグ")).click();
+  await browser.$(".tag-manager").waitForDisplayed();
+  await browser.$('[aria-label="タググループを作成"]').click();
+  const groupDialog = await browser.$(".tag-group-dialog");
+  await groupDialog.waitForDisplayed();
+  await groupDialog.$('[aria-label="グループ名"]').setValue("印刷物");
+  await groupDialog.$('[aria-label="#0090ff"]').click();
+  await groupDialog.$("button=作成").click();
+  await groupDialog.waitForExist({ reverse: true });
+  const groupButton = async (label) => {
+    for (const button of await browser.$$(".tag-groups button"))
+      if ((await button.getText()).split("\n")[0].trim() === label)
+        return button;
+    throw Error(`no group row ${label}`);
+  };
+  await browser.waitUntil(async () => (await chips()).length === 0, {
+    timeoutMsg: "a new group should be selected and empty",
+  });
+  await (await groupButton("すべてのタグ")).click();
+  await revealChip("poster");
+  await browser.$('[aria-label="posterのグループ"]').click();
+  const groupMenu = await browser.$(".tag-group-menu");
+  await groupMenu.waitForDisplayed();
+  await groupMenu.$("button*=印刷物").click();
+  await browser.waitUntil(
+    async () =>
+      (await groupMenu.$("button*=印刷物").getAttribute("aria-checked")) ===
+      "true",
+  );
+  await browser.keys("Escape");
+  await (await groupButton("印刷物")).click();
+  await browser.waitUntil(async () => (await chips()).join("|") === "poster 2", {
+    timeoutMsg: "group shows its tag",
+  });
+  await (await groupButton("グループなし")).click();
+  await browser.waitUntil(async () => (await chips()).length === 0, {
+    timeoutMsg: "grouped tag left the ungrouped list",
+  });
+  const saved = await ipc("tag_groups");
+  assert.deepEqual(
+    saved.map((g) => [g.name, g.color, g.tags]),
+    [["印刷物", "#0090ff", ["poster"]]],
+  );
+  await browser.$('[aria-label="印刷物を編集"]').click();
+  await groupDialog.waitForDisplayed();
+  await groupDialog.$("button=グループを削除").click();
+  await groupDialog.$("button=本当に削除する").click();
+  await groupDialog.waitForExist({ reverse: true });
+  assert.deepEqual(await ipc("tag_groups"), []);
+  assert.equal(
+    (await ipc("list_tags")).find((t) => t.name === "poster")?.count,
+    2,
+  );
+  report.checks.push(
+    "tag groups: create with colour, add from chip, filter by group and ungrouped, delete keeps tags; sidebar tag list removed",
+  );
+
+  // Recently used: opening a file in the preview puts it in 最近使用.
+  await (await navRow("すべて")).click();
+  await waitTiles(
+    ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
+    "back to all",
+  );
+  await (await tile("Sketch wide.svg")).doubleClick();
+  await browser.$(".image-popup").waitForDisplayed();
+  await browser.keys("Escape");
+  await browser.$(".image-popup").waitForExist({ reverse: true });
+  await (await navRow("最近使用")).click();
+  await waitTiles(["Sketch wide.svg"], "recently used");
+  report.checks.push("opening a file in the preview lists it under 最近使用");
+
   // Random view shows everything in a shuffled order.
   await (await navRow("ランダム")).click();
   await browser.waitUntil(

@@ -34,6 +34,7 @@ import type { Selection } from "./Selection";
 import type { SelectionSummary } from "./SelectionSummary";
 import type { Source } from "./Source";
 import type { TagEntry } from "./TagEntry";
+import type { TagGroup } from "./TagGroup";
 
 export type Commands = {
   annotation_layer: { args: { assetId: string; id: string }; result: AnnotationLayer; error: AppError };
@@ -41,6 +42,7 @@ export type Commands = {
   asset_collections: { args: { assetId: string }; result: Array<Collection>; error: AppError };
   assign_collection: { args: { id: string; assetIds: Array<string>; remove: boolean }; result: void; error: AppError };
   assign_selection: { args: { id: string; selection: Selection; remove: boolean }; result: number; error: AppError };
+  assign_tag_group: { args: { id: string; tags: Array<string>; remove: boolean }; result: void; error: AppError };
   audio_info: { args: { id: string }; result: AudioInfo; error: AppError };
   cache_stats: { args: Record<string, never>; result: CacheStats; error: AppError };
   cancel_job: { args: { id: string }; result: void; error: AppError };
@@ -56,6 +58,7 @@ export type Commands = {
   delete_annotation_layer: { args: { assetId: string; id: string; revision: number }; result: void; error: AppError };
   delete_collection: { args: { id: string }; result: void; error: AppError };
   delete_tag: { args: { name: string }; result: number; error: AppError };
+  delete_tag_group: { args: { id: string }; result: void; error: AppError };
   discard_clipboard_capture: { args: { id: string }; result: void; error: never };
   discard_collector: { args: { id: string }; result: void; error: AppError };
   discard_screen_capture: { args: { id: string }; result: void; error: never };
@@ -74,6 +77,7 @@ export type Commands = {
   list_folders: { args: { path: string }; result: Array<FolderEntry>; error: AppError };
   list_jobs: { args: Record<string, never>; result: Array<JobInfo>; error: never };
   list_tags: { args: Record<string, never>; result: Array<TagEntry>; error: AppError };
+  mark_used: { args: { id: string }; result: void; error: AppError };
   open_asset: { args: { id: string; reveal: boolean }; result: void; error: AppError };
   open_collector_page: { args: { id: string }; result: void; error: AppError };
   open_folder: { args: { path: string }; result: void; error: AppError };
@@ -100,12 +104,14 @@ export type Commands = {
   save_collection: { args: { collection: Collection }; result: Collection; error: AppError };
   save_preferences: { args: { preferences: DisplayPreferences }; result: void; error: AppError };
   save_screen_capture: { args: { id: string; rect: CaptureRect; path: string }; result: SavedCapture; error: AppError };
+  save_tag_group: { args: { group: TagGroup }; result: TagGroup; error: AppError };
   search_assets: { args: { request: SearchRequest }; result: Page; error: AppError };
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
   selection_summary: { args: { selection: Selection }; result: SelectionSummary; error: AppError };
   setup_browser_collector: { args: { uninstall: boolean }; result: string; error: AppError };
   sources: { args: Record<string, never>; result: Array<Source>; error: AppError };
+  tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };
   trash_selection: { args: { selection: Selection }; result: number; error: AppError };
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };
   update_selection: { args: { selection: Selection; patch: MetadataPatch }; result: number; error: AppError };

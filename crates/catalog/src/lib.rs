@@ -29,6 +29,8 @@ pub mod search;
 pub mod selection;
 pub mod tags;
 pub mod trash;
+pub mod tag_groups;
+mod used;
 mod sources;
 mod storage;
 mod tracking;

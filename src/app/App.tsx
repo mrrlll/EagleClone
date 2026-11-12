@@ -131,9 +131,11 @@ export function App() {
   const library = useLibraryLocation(resetPage);
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
+  // Two views decide their own order: shuffled, or most recently opened first.
   const random = libraryView === "random";
-  const sort = random ? "random" : preferences.sort;
-  const descending = random ? false : preferences.descending;
+  const recent = libraryView === "recent";
+  const sort = random ? "random" : recent ? "used" : preferences.sort;
+  const descending = random ? false : recent ? true : preferences.descending;
   const inTrash = libraryView === "trash";
   const tagManager = libraryView === "tags";
   function showView(view: typeof libraryView) {
@@ -170,6 +172,11 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropMessage, setDropMessage] = useState("");
+  // Opening a file in the preview or a reader counts as using it (最近使用).
+  useEffect(() => {
+    if (previewOpen && selected)
+      invoke("mark_used", { id: selected.id }).catch(() => {});
+  }, [previewOpen, selected?.id]);
   // Status messages ("3 件をゴミ箱に移動しました") clear themselves.
   useEffect(() => {
     if (!dropMessage) return;
@@ -694,7 +701,6 @@ export function App() {
           onShowView={showView}
           onOpenFolder={openFolder}
           onOpenCollection={library.openCollection}
-          onTag={library.setTag}
           onAddFolder={() => void choose(true)}
           onRescan={() => void rescan()}
           onFolderContext={folderContext}

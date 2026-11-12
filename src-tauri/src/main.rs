@@ -317,6 +317,7 @@ use catalog::{
     collections::{Collection, CollectionCount},
     duplicates::DuplicateGroup,
     search::{Filter, SearchRequest},
+    tag_groups::TagGroup,
 };
 use catalog::{Catalog, Page, SharedCatalog, Source};
 use std::sync::Arc;
@@ -445,8 +446,39 @@ async fn open_asset(
     } else {
         app.opener()
             .open_path(path.to_string_lossy().to_string(), None::<&str>)
-            .map_err(command_error)
+            .map_err(command_error)?;
+        cat.mark_used(&id).await.map_err(command_error)
     }
+}
+#[tauri::command]
+async fn mark_used(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
+    cat.mark_used(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn tag_groups(cat: State<'_, SharedCatalog>) -> Result<Vec<TagGroup>, AppError> {
+    cat.tag_groups().await.map_err(command_error)
+}
+#[tauri::command]
+async fn save_tag_group(
+    cat: State<'_, SharedCatalog>,
+    group: TagGroup,
+) -> Result<TagGroup, AppError> {
+    cat.save_tag_group(group).await.map_err(command_error)
+}
+#[tauri::command]
+async fn delete_tag_group(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
+    cat.delete_tag_group(id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn assign_tag_group(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    tags: Vec<String>,
+    remove: bool,
+) -> Result<(), AppError> {
+    cat.assign_tag_group(id, tags, remove)
+        .await
+        .map_err(command_error)
 }
 #[tauri::command]
 async fn cache_stats(
@@ -872,6 +904,11 @@ fn main() {
             pending_operations,
             preview_info,
             open_asset,
+            mark_used,
+            tag_groups,
+            save_tag_group,
+            delete_tag_group,
+            assign_tag_group,
             cache_stats,
             clear_cache,
             selection_summary,

@@ -1,11 +1,10 @@
 import { FolderSymbol } from "./folderAppearance";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "./ipc";
 import type { FolderEntry } from "./generated/FolderEntry";
-import type { TagEntry } from "./generated/TagEntry";
 import { DropButton } from "./Dragging";
 
 export function FolderTree({
@@ -168,84 +167,5 @@ export function FolderTree({
         })}
       </div>
     </div>
-  );
-}
-
-export function TagList({
-  active,
-  onSelect,
-}: {
-  active: string | null;
-  onSelect: (tag: string | null) => void;
-}) {
-  const [text, setText] = useState("");
-  const query = useQuery({
-    queryKey: ["tags"],
-    queryFn: () => invoke("list_tags"),
-  });
-  const tags = useMemo(
-    () =>
-      (query.data ?? []).filter((tag) =>
-        tag.name
-          .normalize("NFKC")
-          .toLocaleLowerCase()
-          .includes(text.normalize("NFKC").toLocaleLowerCase()),
-      ),
-    [query.data, text],
-  );
-  const ref = useRef<HTMLDivElement>(null);
-  const rows = useVirtualizer({
-    count: tags.length,
-    getScrollElement: () => ref.current,
-    estimateSize: () => 32,
-    overscan: 4,
-  });
-  return (
-    <section className="tag-navigation">
-      <span className="eyebrow">タグ</span>
-      <input
-        aria-label="タグを絞り込む"
-        placeholder="タグを絞り込む"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      {active && (
-        <button onClick={() => onSelect(null)}>タグ条件を解除 ×</button>
-      )}
-      {query.isError && (
-        <button onClick={() => void query.refetch()}>
-          タグの読込失敗 — 再試行
-        </button>
-      )}
-      {query.isPending && <small>読み込み中…</small>}
-      {!query.isPending && !query.isError && !tags.length && (
-        <small>該当するタグはありません</small>
-      )}
-      <div ref={ref} className="navigation-scroll tags-scroll">
-        <div style={{ height: rows.getTotalSize(), position: "relative" }}>
-          {rows.getVirtualItems().map((row) => {
-            const tag = tags[row.index];
-            return (
-              <DropButton
-                target={{ kind: "tag", value: tag.name }}
-                key={tag.name}
-                title={tag.name}
-                className={active === tag.name ? "active tag-row" : "tag-row"}
-                onClick={() => onSelect(tag.name)}
-                style={{
-                  position: "absolute",
-                  top: row.start,
-                  height: row.size,
-                  width: "100%",
-                }}
-              >
-                <span># {tag.name}</span>
-                <small>{tag.count.toLocaleString()}</small>
-              </DropButton>
-            );
-          })}
-        </div>
-      </div>
-    </section>
   );
 }

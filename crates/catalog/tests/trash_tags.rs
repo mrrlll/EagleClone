@@ -216,3 +216,114 @@ async fn random_order_is_stable_per_seed_and_pages_cover_everything() -> Result<
     assert_ne!(first, unique);
     Ok(())
 }
+
+#[tokio::test]
+async fn tag_groups_follow_renames_merges_and_deletes() -> Result<()> {
+    use catalog::tag_groups::TagGroup;
+    let dir = tempfile::tempdir()?;
+    let cat = Catalog::open(dir.path()).await?;
+    for (id, tags) in [("1", "red,blue"), ("2", "red")] {
+        sqlx::query("INSERT INTO assets(id,path,name,tags,search) VALUES(?,?,?,?,?)")
+            .bind(id)
+            .bind(format!("C:/f/{id}.png"))
+            .bind(format!("{id}.png"))
+            .bind(tags)
+            .bind(tags)
+            .execute(&cat.db)
+            .await?;
+    }
+    let colors = cat
+        .save_tag_group(TagGroup {
+            id: "".into(),
+            name: "  色  ".into(),
+            color: Some("#e5484d".into()),
+            tags: vec![],
+        })
+        .await?;
+    assert_eq!(colors.name, "色");
+    let other = cat
+        .save_tag_group(TagGroup {
+            id: "".into(),
+            name: "その他".into(),
+            color: None,
+            tags: vec![],
+        })
+        .await?;
+    assert!(cat
+        .save_tag_group(TagGroup {
+            id: "".into(),
+            name: "x".into(),
+            color: Some("red".into()),
+            tags: vec![],
+        })
+        .await
+        .is_err());
+    cat.assign_tag_group(colors.id.clone(), vec!["red".into(), "blue".into()], false)
+        .await?;
+    cat.assign_tag_group(other.id.clone(), vec!["red".into()], false)
+        .await?;
+    let groups = cat.tag_groups().await?;
+    let tags_of = |groups: &[TagGroup], id: &str| {
+        groups.iter().find(|g| g.id == id).unwrap().tags.clone()
+    };
+    assert_eq!(tags_of(&groups, &colors.id), ["blue", "red"]);
+    // Renaming keeps membership; merging onto a member does not duplicate it.
+    cat.rename_tag("red".into(), "crimson".into()).await?;
+    let groups = cat.tag_groups().await?;
+    assert_eq!(tags_of(&groups, &colors.id), ["blue", "crimson"]);
+    assert_eq!(tags_of(&groups, &other.id), ["crimson"]);
+    cat.rename_tag("crimson".into(), "blue".into()).await?;
+    let groups = cat.tag_groups().await?;
+    assert_eq!(tags_of(&groups, &colors.id), ["blue"]);
+    assert_eq!(tags_of(&groups, &other.id), ["blue"]);
+    // Removing from one group leaves the other; deleting the tag clears both.
+    cat.assign_tag_group(other.id.clone(), vec!["blue".into()], true)
+        .await?;
+    assert!(tags_of(&cat.tag_groups().await?, &other.id).is_empty());
+    cat.delete_tag("blue".into()).await?;
+    assert!(tags_of(&cat.tag_groups().await?, &colors.id).is_empty());
+    // Deleting a group never touches the files' tags.
+    cat.assign_tag_group(colors.id.clone(), vec!["blue".into()], false)
+        .await?;
+    sqlx::query("UPDATE assets SET tags='blue' WHERE id='2'")
+        .execute(&cat.db)
+        .await?;
+    cat.delete_tag_group(colors.id.clone()).await?;
+    assert_eq!(cat.tag_groups().await?.len(), 1);
+    assert_eq!(cat.asset("2").await?.tags, "blue");
+    Ok(())
+}
+
+#[tokio::test]
+async fn recently_used_lists_opened_files_newest_first() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cat = Catalog::open(dir.path()).await?;
+    for id in ["a", "b", "c"] {
+        sqlx::query("INSERT INTO assets(id,path,name,search) VALUES(?,?,?,?)")
+            .bind(id)
+            .bind(format!("C:/f/{id}.png"))
+            .bind(format!("{id}.png"))
+            .bind(id)
+            .execute(&cat.db)
+            .await?;
+    }
+    cat.mark_used("b").await?;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    cat.mark_used("a").await?;
+    cat.mark_used("missing").await?;
+    let page = cat
+        .search(SearchRequest {
+            filter: Filter::All {
+                rules: vec![Filter::Used {}],
+            },
+            sort: Sort::Used,
+            descending: true,
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(
+        page.items.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    Ok(())
+}

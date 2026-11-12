@@ -32,6 +32,8 @@ const paths = {
   sliders: "M2 5h5 M11 5h6 M2 13h9 M15 13h2 M7 2v6 M11 10v6",
   settings: "M3 4h12 M3 9h12 M3 14h12 M6 2v4 M12 7v4 M7 12v4",
   star: "m9 1.5 2.3 4.8 5.3.8-3.8 3.7.9 5.2L9 13.5l-4.7 2.5.9-5.2L1.4 7.1l5.3-.8z",
+  clock: "M16 9A7 7 0 1 1 2 9a7 7 0 0 1 14 0 M9 5v4l3 2",
+  shuffle: "M2 5h3l7 8h4 M2 13h3l2-2.3 M10.5 7.3 12 5h4 M14 3l2 2-2 2 M14 11l2 2-2 2",
 } as const;
 
 export function Icon({

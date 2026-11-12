@@ -81,6 +81,18 @@ impl Catalog {
                 .execute(&mut *tx)
                 .await?;
         }
+        // Group membership follows the tag: renamed (merged) or removed.
+        if let Some(to) = to {
+            sqlx::query("INSERT OR IGNORE INTO tag_group_members(group_id,tag) SELECT group_id,? FROM tag_group_members WHERE tag=?")
+                .bind(to)
+                .bind(from)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("DELETE FROM tag_group_members WHERE tag=?")
+            .bind(from)
+            .execute(&mut *tx)
+            .await?;
         if let Some(to) = to {
             let saved = sqlx::query("SELECT id,filter FROM collections WHERE filter IS NOT NULL")
                 .fetch_all(&mut *tx)

@@ -7,6 +7,7 @@ export type LibraryView =
   | "all"
   | "uncategorized"
   | "untagged"
+  | "recent"
   | "random"
   | "tags"
   | "missing"
@@ -18,6 +19,7 @@ export const viewFilters: Partial<Record<LibraryView, Filter>> = {
   untagged: { kind: "tags", op: "empty", values: [] },
   missing: { kind: "missing", value: true },
   trash: { kind: "trash" },
+  recent: { kind: "used" },
 };
 
 /** Where the user is browsing. Search text and advanced filters are separate. */
@@ -54,6 +56,7 @@ export function locationTitle(location: LibraryLocation) {
   if (location.libraryView === "uncategorized") return "未分類";
   if (location.libraryView === "untagged") return "タグなし";
   if (location.libraryView === "missing") return "リンク切れ";
+  if (location.libraryView === "recent") return "最近使用";
   if (location.libraryView === "random") return "ランダム";
   if (location.libraryView === "tags") return "すべてのタグ";
   if (location.libraryView === "trash") return "ゴミ箱";

@@ -320,6 +320,27 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         sqlx::raw_sql("CREATE INDEX IF NOT EXISTS asset_deleted ON assets(deleted_ms) WHERE deleted_ms IS NOT NULL; PRAGMA user_version=15;").execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(db)
+        .await?;
+    if version < 16 {
+        // "最近使用" (last opened) and tag groups. Group members are tag names,
+        // since tags themselves are stored as text on each file.
+        backup(db, dir, true).await?;
+        let mut tx = db.begin().await?;
+        let used = sqlx::query("PRAGMA table_info(assets)")
+            .fetch_all(&mut *tx)
+            .await?
+            .iter()
+            .any(|r| r.get::<String, _>("name") == "used_ms");
+        if !used {
+            sqlx::query("ALTER TABLE assets ADD COLUMN used_ms REAL")
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::raw_sql("CREATE INDEX IF NOT EXISTS asset_used ON assets(used_ms) WHERE used_ms IS NOT NULL; CREATE TABLE IF NOT EXISTS tag_groups(id TEXT PRIMARY KEY,name TEXT NOT NULL,color TEXT,position INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS tag_group_members(group_id TEXT NOT NULL REFERENCES tag_groups(id) ON DELETE CASCADE,tag TEXT NOT NULL,PRIMARY KEY(group_id,tag)); CREATE INDEX IF NOT EXISTS tag_group_member_tag ON tag_group_members(tag); PRAGMA user_version=16;").execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

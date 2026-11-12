@@ -7,7 +7,11 @@ import {
   useMemo,
   useCallback,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -29,7 +33,8 @@ import {
 import { AudioPlayer } from "../AudioPlayer";
 import { DuplicateResults } from "../DuplicateResults";
 import { Subfolders } from "../Subfolders";
-import { emptyFilter } from "../Filters";
+import { FilterBar } from "../filters/FilterBar";
+import { rowProblem, toFilter, type Row } from "../smart/rules";
 import { Preview } from "../Preview";
 import {
   useSelectionStore,
@@ -101,14 +106,24 @@ export function App() {
   );
   const closeContext = useCallback(() => setContext(null), []);
   const sourceAnchor = useRef<SourceAnchor | null>(null);
-  const [advanced, setAdvanced] = useState(emptyFilter);
+  // Filter-bar conditions. Incomplete ones (still being edited) do not filter.
+  const [filterBarOpen, setFilterBarOpen] = useState(false);
+  const [filterRows, setFilterRows] = useState<Row[]>([]);
+  const activeFilterRows = useMemo(
+    () => filterRows.filter((row) => !rowProblem(row)),
+    [filterRows],
+  );
+  const advanced = useMemo(
+    () => toFilter({ type: "group", match: "all", items: activeFilterRows }),
+    [activeFilterRows],
+  );
   const preferences = usePreferences();
   const { sort, descending, size } = preferences;
   const setSize = (size: number) => preferences.set({ size });
   const selectionState = useSelectionStore();
   const [duplicates, setDuplicates] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const resetPage = useCallback(() => setPage(0), []);
+  // A changed location or query restarts the list from its first page by key.
+  const resetPage = useCallback(() => {}, []);
   const library = useLibraryLocation(resetPage);
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
@@ -130,10 +145,8 @@ export function App() {
     setPreviewOpen(false);
     library.openFolder(path, recursive);
   }
-  const [previewEdge, setPreviewEdge] = useState<{
-    page: number;
-    last: boolean;
-  } | null>(null);
+  /** Index the preview is waiting for while the next page loads. */
+  const [previewEdge, setPreviewEdge] = useState<number | null>(null);
   const [gridTarget, setGridTarget] = useState<{
     index: number;
     toggle: boolean;
@@ -149,10 +162,7 @@ export function App() {
   const [dragName, setDragName] = useState("");
   const canvas = useRef<AssetCanvasHandle>(null);
   useEffect(() => {
-    const t = setTimeout(() => {
-      setSearch(text);
-      setPage(0);
-    }, 180);
+    const t = setTimeout(() => setSearch(text), 180);
     return () => clearTimeout(t);
   }, [text]);
   const filter: Filter = {
@@ -282,12 +292,21 @@ export function App() {
       .then(() => qc.invalidateQueries({ queryKey: ["assets"] }))
       .catch((error) => setError(String(error)));
   }
-  const assets = useQuery({
-    queryKey: ["assets", filter, page, sort, descending],
-    queryFn: () =>
+  // The list grows as the user scrolls; each page is the next 256 matches.
+  const assets = useInfiniteQuery({
+    queryKey: ["assets", filter, sort, descending],
+    queryFn: ({ pageParam }) =>
       invoke("search_assets", {
-        request: { filter, offset: page * 256, sort, descending },
+        request: { filter, offset: pageParam, sort, descending },
       }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce(
+        (count, page) => count + page.items.length,
+        0,
+      );
+      return last.items.length && loaded < last.total ? loaded : undefined;
+    },
   });
   const sources = useQuery({
     queryKey: ["sources"],
@@ -331,7 +350,14 @@ export function App() {
       cleanup?.();
     };
   }, []);
-  const items = assets.data?.items ?? [];
+  const items = useMemo(
+    () => assets.data?.pages.flatMap((page) => page.items) ?? [],
+    [assets.data],
+  );
+  const total = assets.data?.pages[0]?.total ?? 0;
+  const loadMore = useCallback(() => {
+    if (assets.hasNextPage && !assets.isFetching) void assets.fetchNextPage();
+  }, [assets.hasNextPage, assets.isFetching, assets.fetchNextPage]);
   useEffect(() => {
     if (!selected) return;
     const fresh = items.find((a) => a.id === selected.id);
@@ -369,33 +395,27 @@ export function App() {
     index: number,
     modifiers: { toggle: boolean; range: boolean; focusOnly: boolean },
   ) {
-    if (index < 0 || index >= (assets.data?.total ?? 0)) return;
-    if (Math.floor(index / 256) !== page) {
+    if (index < 0 || index >= total) return;
+    const asset = items[index];
+    if (!asset) {
+      // Beyond what has been loaded: keep loading until the target arrives.
       setGridTarget({ index, ...modifiers });
-      setPage(Math.floor(index / 256));
+      loadMore();
       return;
     }
-    const asset = items[index % 256];
-    if (!asset) return;
     if (modifiers.focusOnly) setSelected(asset);
     else selectAsset(asset, index, modifiers);
-    canvas.current?.focusItem(index % 256, asset.id);
+    canvas.current?.focusItem(index, asset.id);
   }
   useEffect(() => {
     if (!gridTarget) return;
-    if (assets.isError) {
+    if (assets.isError || gridTarget.index >= total) {
       setGridTarget(null);
-      return;
-    }
-    if (
-      assets.isSuccess &&
-      Math.floor(gridTarget.index / 256) === page &&
-      items.length
-    ) {
+    } else if (items[gridTarget.index]) {
       focusGrid(gridTarget.index, gridTarget);
       setGridTarget(null);
-    }
-  }, [gridTarget, page, assets.data, assets.isError]);
+    } else loadMore();
+  }, [gridTarget, items, total, assets.isError, assets.isFetching]);
   function gridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (dragActive.current) return;
     if (e.nativeEvent.isComposing) return;
@@ -413,7 +433,7 @@ export function App() {
     if (toggle && !e.shiftKey && e.code === "Space" && selected) {
       e.preventDefault();
       e.stopPropagation();
-      selectAsset(selected, page * 256 + selectedIndex, { toggle: true });
+      selectAsset(selected, selectedIndex, { toggle: true });
       return;
     }
     const steps: Record<string, number> = {
@@ -424,21 +444,14 @@ export function App() {
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       const delta = e.key === "ArrowUp" ? -1 : 1;
       target =
-        page * 256 +
-        (selectedIndex < 0
+        selectedIndex < 0
           ? 0
           : (canvas.current?.verticalNeighbor(selectedIndex, delta) ??
-            selectedIndex + delta));
+            selectedIndex + delta);
     } else if (e.key in steps)
-      target =
-        selectedIndex < 0
-          ? page * 256
-          : page * 256 + selectedIndex + steps[e.key];
-    else if (e.key === "Home") target = toggle ? 0 : page * 256;
-    else if (e.key === "End")
-      target = toggle
-        ? (assets.data?.total ?? 1) - 1
-        : page * 256 + items.length - 1;
+      target = selectedIndex < 0 ? 0 : selectedIndex + steps[e.key];
+    else if (e.key === "Home") target = 0;
+    else if (e.key === "End") target = toggle ? total - 1 : items.length - 1;
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -451,30 +464,34 @@ export function App() {
   function navigatePreview(delta: number) {
     const next = selectedIndex + delta;
     if (next >= 0 && next < items.length) {
-      if (selectedCount <= 1) selectAsset(items[next], page * 256 + next);
+      if (selectedCount <= 1) selectAsset(items[next], next);
       else setSelected(items[next]);
-      return;
-    }
-    const target = page + delta;
-    if (target >= 0 && target * 256 < (assets.data?.total ?? 0)) {
-      setPreviewEdge({ page: target, last: delta < 0 });
-      setPage(target);
+    } else if (next >= items.length && next < total) {
+      // The next file is on a page that has not been loaded yet.
+      setPreviewEdge(next);
+      loadMore();
     }
   }
   useEffect(() => {
-    if (!previewEdge) return;
+    if (previewEdge === null) return;
     if (assets.isError) {
       setPreviewEdge(null);
       setPreviewOpen(false);
       return;
     }
-    if (page === previewEdge.page && assets.isSuccess && items.length) {
-      const index = previewEdge.last ? items.length - 1 : 0;
-      if (selectedCount <= 1) selectAsset(items[index], page * 256 + index);
-      else setSelected(items[index]);
+    const asset = items[previewEdge];
+    if (asset) {
+      if (selectedCount <= 1) selectAsset(asset, previewEdge);
+      else setSelected(asset);
       setPreviewEdge(null);
-    }
-  }, [previewEdge, page, assets.data, assets.isError]);
+    } else if (!assets.hasNextPage && !assets.isFetching) setPreviewEdge(null);
+  }, [
+    previewEdge,
+    items,
+    assets.isError,
+    assets.hasNextPage,
+    assets.isFetching,
+  ]);
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if (
@@ -643,12 +660,13 @@ export function App() {
             onCloseReader={() => setPreviewOpen(false)}
             title={locationTitle(library.location)}
             titleHint={collection?.name ?? source ?? tag ?? "すべて"}
-            total={assets.data?.total}
+            total={assets.data ? total : undefined}
             history={library.history}
             busy={busy}
-            advanced={advanced}
+            filterBarOpen={filterBarOpen}
+            activeFilters={activeFilterRows.length}
+            onToggleFilterBar={() => setFilterBarOpen((open) => !open)}
             searchText={text}
-            onAdvanced={setAdvanced}
             onSearchText={setText}
             onRegisterFiles={() => void choose(false)}
             onSelectAll={() => useSelectionStore.getState().all(scope, request)}
@@ -656,8 +674,16 @@ export function App() {
               void whileBusy(() => invoke("find_duplicates"))
             }
             onRescan={() => void rescan()}
-            onQueryChanged={resetPage}
           />
+          {filterBarOpen && !inlinePreview && (
+            <FilterBar
+              rows={filterRows}
+              onChange={setFilterRows}
+              onSaveAsSmartFolder={() =>
+                useSmartFolderDialog.getState().open({ initial: advanced })
+              }
+            />
+          )}
           <div className="folder-view" hidden={!!inlinePreview}>
             {(busy || dropMessage) && (
               <div className="toolbar-notice" role="status">
@@ -675,7 +701,7 @@ export function App() {
                     asset,
                     Math.max(
                       0,
-                      items.findIndex((item) => item.id === id) + page * 256,
+                      items.findIndex((item) => item.id === id),
                     ),
                   );
                   setPreviewOpen(true);
@@ -709,7 +735,7 @@ export function App() {
             )}
             {source && (
               <div className="folder-content-heading">
-                内容 <small>({assets.data?.total ?? 0})</small>
+                内容 <small>({total})</small>
               </div>
             )}
             <AssetCanvas
@@ -720,10 +746,11 @@ export function App() {
                   sort: next,
                   descending: sort === next ? !descending : false,
                 });
-                setPage(0);
               }}
               ref={canvas}
               items={items}
+              resetKey={scope}
+              onEndReached={loadMore}
               view={preferences.view}
               size={size}
               onSizeChange={setSize}
@@ -749,14 +776,14 @@ export function App() {
                 <AssetTile
                   key={a.id}
                   asset={a}
-                  index={page * 256 + index}
+                  index={index}
                   column={column}
-                  selected={selectedAt(a.id, page * 256 + index)}
+                  selected={selectedAt(a.id, index)}
                   disabled={pendingSelection}
                   view={preferences.view}
                   size={size}
                   imageHeight={imageHeight}
-                  total={assets.data?.total ?? items.length}
+                  total={total || items.length}
                   onSelect={selectAsset}
                   onPreview={previewAsset}
                   onThumbnailError={retryThumbnail}
@@ -764,24 +791,6 @@ export function App() {
                 />
               )}
             />
-            <footer>
-              <span>
-                {page + 1} /{" "}
-                {Math.max(1, Math.ceil((assets.data?.total ?? 0) / 256))} ページ
-              </span>
-              <button
-                disabled={page === 0}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                前へ
-              </button>
-              <button
-                disabled={(page + 1) * 256 >= (assets.data?.total ?? 0)}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                次へ
-              </button>
-            </footer>
           </div>
           {inlinePreview && (
             <Suspense
@@ -826,11 +835,11 @@ export function App() {
           open={previewOpen}
           onClose={() => setPreviewOpen(false)}
           onNavigate={navigatePreview}
-          canPrevious={!previewEdge && (page > 0 || selectedIndex > 0)}
+          canPrevious={previewEdge === null && selectedIndex > 0}
           canNext={
-            !previewEdge &&
-            (selectedIndex < items.length - 1 ||
-              (page + 1) * 256 < (assets.data?.total ?? 0))
+            previewEdge === null &&
+            selectedIndex >= 0 &&
+            selectedIndex < total - 1
           }
         />
         <Inspector

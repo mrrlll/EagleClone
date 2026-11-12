@@ -38,6 +38,10 @@ interface Props {
   sort?: import("../generated/Sort").Sort;
   descending?: boolean;
   onSort?: (sort: import("../generated/Sort").Sort) => void;
+  /** A new value means a new result list, so scrolling starts from the top. */
+  resetKey?: string;
+  /** Called when the visible rows come close to the end of the loaded items. */
+  onEndReached?: () => void;
 }
 
 // Scroll state belongs to the canvas. A virtual row change must not rerender
@@ -56,6 +60,8 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       sort,
       descending,
       onSort,
+      resetKey,
+      onEndReached,
     },
     ref,
   ) {
@@ -160,6 +166,17 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       [rows, columns, masonry],
     );
     const virtualRows = rows.getVirtualItems();
+    useEffect(() => {
+      parent.current?.scrollTo({ top: 0 });
+    }, [resetKey]);
+    // Ask for the next page a few rows before the end, so scrolling rarely waits.
+    const lastVisible = virtualRows.at(-1)?.index ?? -1;
+    const rowCount = rows.options.count;
+    const endReached = useRef(onEndReached);
+    endReached.current = onEndReached;
+    useEffect(() => {
+      if (items.length && lastVisible >= rowCount - 4) endReached.current?.();
+    }, [lastVisible, rowCount, items.length]);
     const masonryCells =
       masonry && virtualRows.length
         ? masonry.cells.filter(

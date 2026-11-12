@@ -26,11 +26,12 @@
 .library-header button:hover:not(:disabled),
 .library-header summary:hover,
 .library-header details[open] > summary,
-.library-header summary.has-filters {
+.library-header button[aria-pressed="true"],
+.library-header .has-filters {
   background: var(--bg-control);
   color: var(--fg);
 }
-.library-header summary.has-filters {
+.library-header .has-filters {
   color: var(--accent-hover);
 }
 .library-header .icon {

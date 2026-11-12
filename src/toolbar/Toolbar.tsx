@@ -1,12 +1,8 @@
 import { Icon } from "../Icon";
-import { FilterEditor, emptyFilter } from "../Filters";
 import { usePreferences } from "../store";
-import { useSmartFolderDialog } from "../smart/dialogStore";
 import "./toolbar.css";
 import type { Asset } from "../generated/Asset";
 import type { Sort } from "../generated/Sort";
-
-type FilterGroup = typeof emptyFilter;
 
 const sortLabels: Record<Sort, string> = {
   name: "名前",
@@ -27,15 +23,15 @@ export function Toolbar({
   total,
   history,
   busy,
-  advanced,
+  filterBarOpen,
+  activeFilters,
+  onToggleFilterBar,
   searchText,
-  onAdvanced,
   onSearchText,
   onRegisterFiles,
   onSelectAll,
   onFindDuplicates,
   onRescan,
-  onQueryChanged,
 }: {
   /** The PDF or font shown in the centre pane, which replaces the library controls. */
   reader: Asset | null;
@@ -49,19 +45,18 @@ export function Toolbar({
     go: (delta: number) => void;
   };
   busy: boolean;
-  advanced: FilterGroup;
+  filterBarOpen: boolean;
+  /** Number of complete conditions in the filter bar. */
+  activeFilters: number;
+  onToggleFilterBar: () => void;
   searchText: string;
-  onAdvanced: (filter: FilterGroup) => void;
   onSearchText: (text: string) => void;
   onRegisterFiles: () => void;
   onSelectAll: () => void;
   onFindDuplicates: () => void;
   onRescan: () => void;
-  /** Sorting or filtering changed, so the caller should return to the first page. */
-  onQueryChanged: () => void;
 }) {
   const preferences = usePreferences();
-  const saveAsSmartFolder = useSmartFolderDialog((state) => state.open);
   const { sort, descending, size } = preferences;
   if (reader)
     return (
@@ -198,7 +193,6 @@ export function Toolbar({
                 value={sort}
                 onChange={(e) => {
                   preferences.set({ sort: e.target.value as Sort });
-                  onQueryChanged();
                 }}
               >
                 {Object.entries(sortLabels).map(([key, label]) => (
@@ -212,7 +206,6 @@ export function Toolbar({
                 aria-label={descending ? "降順" : "昇順"}
                 onClick={() => {
                   preferences.set({ descending: !descending });
-                  onQueryChanged();
                 }}
               >
                 {descending ? "↓" : "↑"}
@@ -220,46 +213,15 @@ export function Toolbar({
             </div>
           </div>
         </details>
-        <details className="filter-menu">
-          <summary
-            aria-label="絞り込み"
-            title="絞り込み"
-            className={advanced.rules.length ? "has-filters" : ""}
-          >
-            <Icon name="filter" />
-          </summary>
-          <div className="filter-menu-content" data-tauri-drag-region="false">
-            <div className="filter-menu-heading">
-              <strong>絞り込み</strong>
-              <button
-                disabled={!advanced.rules.length}
-                onClick={() => {
-                  onAdvanced(emptyFilter);
-                  onQueryChanged();
-                }}
-              >
-                リセット
-              </button>
-            </div>
-            <FilterEditor
-              value={advanced}
-              onChange={(value) => {
-                onAdvanced(value);
-                onQueryChanged();
-              }}
-            />
-            <button
-              className="save-smart-folder"
-              disabled={!advanced.rules.length}
-              onClick={(event) => {
-                event.currentTarget.closest("details")!.open = false;
-                saveAsSmartFolder({ initial: advanced });
-              }}
-            >
-              スマートフォルダとして保存…
-            </button>
-          </div>
-        </details>
+        <button
+          aria-label="絞り込み"
+          title="フィルター"
+          aria-pressed={filterBarOpen}
+          className={activeFilters ? "has-filters" : ""}
+          onClick={onToggleFilterBar}
+        >
+          <Icon name="filter" />
+        </button>
       </div>
       <div className="library-search" data-tauri-drag-region="false">
         <Icon name="search" />

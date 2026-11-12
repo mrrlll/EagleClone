@@ -287,7 +287,7 @@ try {
       (await browser.$(".location-title strong").getText()) === "色と形",
   );
   await browser.$('[aria-label="絞り込み"]').click();
-  await browser.$(".filter-menu-content").waitForDisplayed();
+  await browser.$(".filter-bar").waitForDisplayed();
   await browser.$('[aria-label="絞り込み"]').click();
   const layout = await browser.execute(() => {
     const header = document

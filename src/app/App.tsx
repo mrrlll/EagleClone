@@ -45,6 +45,8 @@ import { recordRender } from "../measurement";
 import { Sidebar } from "../sidebar/Sidebar";
 import { Toolbar } from "../toolbar/Toolbar";
 import { Inspector } from "../inspector/Inspector";
+import { SmartFolderDialog } from "../smart/SmartFolderDialog";
+import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
 import { useDismissMenus } from "./useDismissMenus";
 import { locationTitle, useLibraryLocation } from "./useLibraryLocation";
@@ -86,6 +88,7 @@ export function App() {
       stop?.();
     };
   }, [qc]);
+  const smartFolder = useSmartFolderDialog();
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [context, setContext] = useState<ContextTarget | null>(null);
@@ -614,7 +617,6 @@ export function App() {
           total={assets.data?.total}
           roots={sources.data ?? []}
           busy={busy}
-          filter={filter}
           selection={selection}
           selectedCount={selectedCount}
           onShowView={library.showView}
@@ -860,6 +862,15 @@ export function App() {
         fileAction={contextFileAction}
         onFileAction={setContextFileAction}
       />
+      {smartFolder.request && (
+        <SmartFolderDialog
+          key={smartFolder.request.collection?.id ?? "new"}
+          collection={smartFolder.request.collection}
+          initial={smartFolder.request.initial}
+          onClose={smartFolder.close}
+          onSaved={library.openCollection}
+        />
+      )}
       <DragOverlay dropAnimation={null}>
         <div className="organizer-drag-overlay">
           {selectedCount > 1

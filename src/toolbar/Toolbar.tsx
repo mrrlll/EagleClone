@@ -1,6 +1,7 @@
 import { Icon } from "../Icon";
 import { FilterEditor, emptyFilter } from "../Filters";
 import { usePreferences } from "../store";
+import { useSmartFolderDialog } from "../smart/dialogStore";
 import type { Asset } from "../generated/Asset";
 import type { Sort } from "../generated/Sort";
 
@@ -59,6 +60,7 @@ export function Toolbar({
   onQueryChanged: () => void;
 }) {
   const preferences = usePreferences();
+  const saveAsSmartFolder = useSmartFolderDialog((state) => state.open);
   const { sort, descending, size } = preferences;
   if (reader)
     return (
@@ -232,6 +234,16 @@ export function Toolbar({
                 onQueryChanged();
               }}
             />
+            <button
+              className="save-smart-folder"
+              disabled={!advanced.rules.length}
+              onClick={(event) => {
+                event.currentTarget.closest("details")!.open = false;
+                saveAsSmartFolder({ initial: advanced });
+              }}
+            >
+              スマートフォルダとして保存…
+            </button>
           </div>
         </details>
       </div>

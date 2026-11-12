@@ -1,0 +1,79 @@
+import { useQuery } from "@tanstack/react-query";
+import { invoke } from "../ipc";
+import { Icon } from "../Icon";
+import { FolderSymbol } from "../folderAppearance";
+import type { Collection } from "../generated/Collection";
+import { useSmartFolderDialog } from "./dialogStore";
+import "./smart-folder.css";
+
+/** Sidebar section listing saved searches. Ordinary folders live in CollectionPanel. */
+export function SmartFolderPanel({
+  active,
+  onSelect,
+  onContextMenu,
+}: {
+  active: string | null;
+  onSelect: (collection: Collection) => void;
+  onContextMenu: (event: React.MouseEvent, collection: Collection) => void;
+}) {
+  const open = useSmartFolderDialog((state) => state.open);
+  const collections = useQuery({
+    queryKey: ["collections"],
+    queryFn: () => invoke("collections"),
+  });
+  const counts = useCollectionCounts();
+  const smart = (collections.data ?? []).filter((c) => c.filter);
+  return (
+    <section className="smart-folders" aria-label="スマートフォルダ">
+      <div className="section-heading">
+        <span className="eyebrow">スマートフォルダ</span>
+        <button
+          aria-label="スマートフォルダを作成"
+          title="スマートフォルダを作成"
+          onClick={() => open()}
+        >
+          <Icon name="plus" />
+        </button>
+      </div>
+      {smart.length === 0 && !collections.isPending && (
+        <p className="smart-folder-empty">条件に合うファイルを自動で集めます</p>
+      )}
+      {smart.map((c) => (
+        <div key={c.id} className="collection-row">
+          <span className="collection-toggle-spacer" />
+          <button
+            className={`collection-name${active === c.id ? " active" : ""}`}
+            title={c.name}
+            onClick={() => onSelect(c)}
+            onDoubleClick={() => open({ collection: c })}
+            onContextMenu={(event) => onContextMenu(event, c)}
+          >
+            <FolderSymbol id={`collection:${c.id}`} fallback="settings" />
+            <span className="collection-title">{c.name}</span>
+            <small className="folder-count">
+              {counts.get(c.id)?.toLocaleString()}
+            </small>
+          </button>
+          <button
+            className="collection-row-action"
+            title="条件を編集"
+            aria-label={`${c.name}の条件を編集`}
+            onClick={() => open({ collection: c })}
+          >
+            <Icon name="sliders" />
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** File counts per folder. Keyed under "assets" so any change to files refreshes it. */
+export function useCollectionCounts() {
+  const query = useQuery({
+    queryKey: ["assets", "collectionCounts"],
+    queryFn: () => invoke("collection_counts"),
+    staleTime: 5_000,
+  });
+  return new Map((query.data ?? []).map((entry) => [entry.id, entry.count]));
+}

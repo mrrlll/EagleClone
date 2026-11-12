@@ -313,7 +313,11 @@ async fn freeze_range(
     }
     result
 }
-use catalog::{collections::Collection, duplicates::DuplicateGroup, search::SearchRequest};
+use catalog::{
+    collections::{Collection, CollectionCount},
+    duplicates::DuplicateGroup,
+    search::{Filter, SearchRequest},
+};
 use catalog::{Catalog, Page, SharedCatalog, Source};
 use std::sync::Arc;
 use tauri::{Manager, State};
@@ -463,6 +467,16 @@ async fn search_assets(
 #[tauri::command]
 async fn collections(cat: State<'_, SharedCatalog>) -> Result<Vec<Collection>, AppError> {
     cat.collections().await.map_err(command_error)
+}
+#[tauri::command]
+async fn collection_counts(
+    cat: State<'_, SharedCatalog>,
+) -> Result<Vec<CollectionCount>, AppError> {
+    cat.collection_counts().await.map_err(command_error)
+}
+#[tauri::command]
+async fn count_assets(cat: State<'_, SharedCatalog>, filter: Filter) -> Result<i64, AppError> {
+    cat.count(&filter).await.map_err(command_error)
 }
 #[tauri::command]
 async fn asset_collections(
@@ -797,6 +811,8 @@ fn main() {
             query_assets,
             search_assets,
             collections,
+            collection_counts,
+            count_assets,
             asset_collections,
             save_collection,
             assign_collection,

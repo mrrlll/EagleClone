@@ -4,16 +4,15 @@ import { Icon } from "./Icon";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import type { Collection } from "./generated/Collection";
-import type { Filter } from "./generated/Filter";
 import type { Selection } from "./generated/Selection";
 import { DropButton } from "./Dragging";
 import { CollectionEditor } from "./CollectionEditor";
 import { collectionPath } from "./collectionModel";
+import { useCollectionCounts } from "./smart/SmartFolderPanel";
 
 export function CollectionPanel({
   active,
   onSelect,
-  currentFilter,
   selection,
   selectedCount,
   onError,
@@ -21,7 +20,6 @@ export function CollectionPanel({
 }: {
   active: string | null;
   onSelect: (c: Collection | null) => void;
-  currentFilter: Filter;
   selection: Selection;
   selectedCount: number;
   onError: (e: string) => void;
@@ -30,7 +28,6 @@ export function CollectionPanel({
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [parent, setParent] = useState("");
-  const [smart, setSmart] = useState(false);
   const [editing, setEditing] = useState<Collection | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const query = useQuery({
@@ -44,7 +41,7 @@ export function CollectionPanel({
           id: "",
           name,
           parent_id: parent || null,
-          filter: smart ? currentFilter : null,
+          filter: null,
         },
       });
       setName("");
@@ -67,9 +64,10 @@ export function CollectionPanel({
       onError(String(e));
     }
   }
+  const counts = useCollectionCounts();
   function render(parentId: string | null, depth = 0): React.ReactNode {
     return query.data
-      ?.filter((c) => c.parent_id === parentId)
+      ?.filter((c) => c.parent_id === parentId && !c.filter)
       .map((c) => (
         <div key={c.id}>
           <div className="collection-row" style={{ paddingLeft: depth * 12 }}>
@@ -111,6 +109,9 @@ export function CollectionPanel({
                 fallback={c.filter ? "settings" : "collection"}
               />
               <span className="collection-title">{c.name}</span>
+              <small className="folder-count">
+                {counts.get(c.id)?.toLocaleString()}
+              </small>
             </DropButton>
             {selectedCount > 0 && !c.filter && (
               <button
@@ -168,14 +169,6 @@ export function CollectionPanel({
                 </option>
               ))}
           </select>
-          <label>
-            <input
-              type="checkbox"
-              checked={smart}
-              onChange={(e) => setSmart(e.target.checked)}
-            />
-            現在の検索条件を保存
-          </label>
           <button>作成</button>
         </form>
       </details>

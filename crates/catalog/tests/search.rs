@@ -352,3 +352,184 @@ async fn directory_filter_returns_only_immediate_files() -> Result<()> {
     assert_eq!(result.items[0].id,"direct");
     Ok(())
 }
+
+#[tokio::test]
+async fn smart_folder_rules_cover_text_sets_kinds_shapes_dates_and_negation() -> Result<()> {
+    use catalog::search::{DateField, SetOp, Shape, TextOp};
+    use catalog::MediaKind;
+    let dir = tempfile::tempdir()?;
+    let cat = Catalog::open(dir.path()).await?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as f64;
+    let day = 86_400_000.0;
+    // id, name, tags, note, format, width, height, added, duration
+    let rows: [(&str, &str, &str, &str, &str, i64, i64, f64, Option<f64>); 5] = [
+        ("a", "Poster_100%", "red,poster", "", "png", 400, 400, now - day, None),
+        ("b", "poster draft", "red", "要確認", "jpg", 800, 400, now - 10.0 * day, None),
+        ("c", "Clip", "", "", "mp4", 1920, 1080, now - 40.0 * day, Some(90_000.0)),
+        ("d", "Theme", "blue,poster", "", "mp3", 0, 0, now - 2.0 * day, Some(200_000.0)),
+        ("e", "Tall", "", "memo", "webp", 300, 900, now - 3.0 * day, None),
+    ];
+    for (id, name, tags, note, format, width, height, added, duration) in rows {
+        sqlx::query("INSERT INTO assets(id,path,name,tags,note,format,width,height,indexed_ms,modified_ms,duration_ms,search) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(id).bind(format!("C:/f/{id}.{format}")).bind(name).bind(tags).bind(note).bind(format)
+            .bind(width).bind(height).bind(added).bind(added).bind(duration).bind(name.to_lowercase())
+            .execute(&cat.db).await?;
+    }
+    let folder = cat
+        .save_collection(Collection {
+            id: "".into(),
+            name: "親".into(),
+            parent_id: None,
+            filter: None,
+        })
+        .await?;
+    let child = cat
+        .save_collection(Collection {
+            id: "".into(),
+            name: "子".into(),
+            parent_id: Some(folder.id.clone()),
+            filter: None,
+        })
+        .await?;
+    cat.assign_collection(child.id.clone(), vec!["a".into()], false)
+        .await?;
+    cat.assign_collection(folder.id.clone(), vec!["b".into()], false)
+        .await?;
+    async fn ids(cat: &Catalog, filter: Filter) -> Result<Vec<String>> {
+        let mut ids = cat.matching_ids(&filter).await?;
+        ids.sort();
+        assert_eq!(cat.count(&filter).await?, ids.len() as i64);
+        Ok(ids)
+    }
+    let text = |op, value: &str| Filter::Name {
+        op,
+        value: value.into(),
+    };
+    assert_eq!(ids(&cat, text(TextOp::Contains, "POSTER")).await?, ["a", "b"]);
+    assert_eq!(ids(&cat, text(TextOp::NotContains, "poster")).await?, ["c", "d", "e"]);
+    assert_eq!(ids(&cat, text(TextOp::StartsWith, "poster ")).await?, ["b"]);
+    assert_eq!(ids(&cat, text(TextOp::EndsWith, "100%")).await?, ["a"]);
+    // LIKE wildcards in the value are literal.
+    assert_eq!(ids(&cat, text(TextOp::Contains, "_100%")).await?, ["a"]);
+    assert!(ids(&cat, text(TextOp::Contains, "r_d")).await?.is_empty());
+    assert_eq!(ids(&cat, text(TextOp::Equals, "clip")).await?, ["c"]);
+    let note = |op| Filter::Note {
+        op,
+        value: "".into(),
+    };
+    assert_eq!(ids(&cat, note(TextOp::NotEmpty)).await?, ["b", "e"]);
+    assert_eq!(ids(&cat, note(TextOp::Empty)).await?, ["a", "c", "d"]);
+    let tags = |op, values: &[&str]| Filter::Tags {
+        op,
+        values: values.iter().map(|v| v.to_string()).collect(),
+    };
+    assert_eq!(ids(&cat, tags(SetOp::Any, &["red", "blue"])).await?, ["a", "b", "d"]);
+    assert_eq!(ids(&cat, tags(SetOp::All, &["red", "poster"])).await?, ["a"]);
+    assert_eq!(ids(&cat, tags(SetOp::None, &["red"])).await?, ["c", "d", "e"]);
+    assert_eq!(ids(&cat, tags(SetOp::Empty, &[])).await?, ["c", "e"]);
+    assert_eq!(ids(&cat, tags(SetOp::NotEmpty, &[])).await?, ["a", "b", "d"]);
+    assert!(cat.count(&tags(SetOp::Any, &[])).await.is_err());
+    let folders = |op, ids: Vec<String>| Filter::Folders { op, ids };
+    assert_eq!(ids(&cat, folders(SetOp::Any, vec![folder.id.clone()])).await?, ["a", "b"]);
+    assert_eq!(ids(&cat, folders(SetOp::Any, vec![child.id.clone()])).await?, ["a"]);
+    assert_eq!(ids(&cat, folders(SetOp::None, vec![child.id.clone()])).await?, ["b", "c", "d", "e"]);
+    assert_eq!(ids(&cat, folders(SetOp::Empty, vec![])).await?, ["c", "d", "e"]);
+    assert_eq!(
+        ids(
+            &cat,
+            Filter::Formats {
+                op: SetOp::Any,
+                values: vec!["JPEG".into(), ".png".into()]
+            }
+        )
+        .await?,
+        ["a", "b"]
+    );
+    let kinds = |values| Filter::Kinds { values };
+    assert_eq!(ids(&cat, kinds(vec![MediaKind::Image])).await?, ["a", "b", "e"]);
+    assert_eq!(ids(&cat, kinds(vec![MediaKind::Video, MediaKind::Audio])).await?, ["c", "d"]);
+    let shape = |value| Filter::Shape { value };
+    assert_eq!(ids(&cat, shape(Shape::Square)).await?, ["a"]);
+    assert_eq!(ids(&cat, shape(Shape::Landscape)).await?, ["b", "c"]);
+    assert_eq!(ids(&cat, shape(Shape::Portrait)).await?, ["e"]);
+    assert_eq!(ids(&cat, shape(Shape::Panorama)).await?, ["b", "e"]);
+    assert_eq!(
+        ids(
+            &cat,
+            Filter::Recent {
+                field: DateField::Added,
+                days: 7.0
+            }
+        )
+        .await?,
+        ["a", "d", "e"]
+    );
+    assert_eq!(
+        ids(
+            &cat,
+            Filter::Added {
+                after: now - 20.0 * day,
+                before: now - 5.0 * day
+            }
+        )
+        .await?,
+        ["b"]
+    );
+    assert_eq!(
+        ids(
+            &cat,
+            Filter::Duration {
+                min: 60_000.0,
+                max: 120_000.0
+            }
+        )
+        .await?,
+        ["c"]
+    );
+    // Negating a rule that is NULL for a file (no height, no duration) still excludes nothing by accident.
+    let not = |rule| Filter::Not {
+        rule: Box::new(rule),
+    };
+    assert_eq!(ids(&cat, not(shape(Shape::Landscape))).await?, ["a", "d", "e"]);
+    assert_eq!(
+        ids(
+            &cat,
+            Filter::All {
+                rules: vec![
+                    tags(SetOp::Any, &["poster"]),
+                    not(kinds(vec![MediaKind::Audio])),
+                    Filter::Recent {
+                        field: DateField::Added,
+                        days: 7.0
+                    },
+                ]
+            }
+        )
+        .await?,
+        ["a"]
+    );
+    // A smart folder saved with the new rules round-trips and is counted.
+    let smart = cat
+        .save_collection(Collection {
+            id: "".into(),
+            name: "最近のポスター".into(),
+            parent_id: None,
+            filter: Some(Filter::All {
+                rules: vec![tags(SetOp::Any, &["poster"]), not(tags(SetOp::Any, &["blue"]))],
+            }),
+        })
+        .await?;
+    let counts = cat.collection_counts().await?;
+    let count = |id: &str| counts.iter().find(|c| c.id == id).map(|c| c.count);
+    assert_eq!(count(&smart.id), Some(1));
+    assert_eq!(count(&folder.id), Some(2));
+    assert_eq!(count(&child.id), Some(1));
+    // Rules saved before these conditions existed still parse.
+    let legacy: Filter = serde_json::from_str(
+        r#"{"kind":"all","rules":[{"kind":"tag","value":"red"},{"kind":"rating","min":0,"max":5}]}"#,
+    )?;
+    assert_eq!(ids(&cat, legacy).await?, ["a", "b"]);
+    Ok(())
+}

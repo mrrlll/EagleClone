@@ -8,6 +8,7 @@ import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { FileOperations } from "./Operations";
 import { BulkEdit } from "./BulkEdit";
 import { CollectionEditor } from "./CollectionEditor";
+import { useSmartFolderDialog } from "./smart/dialogStore";
 import { collectionPath } from "./collectionModel";
 import type { Asset } from "./generated/Asset";
 import type { Selection } from "./generated/Selection";
@@ -419,6 +420,54 @@ export function ContextActions({
             ],
           ]
         : []),
+    ];
+  } else if (target?.kind === "collection" && target.collection.filter) {
+    const c = target.collection;
+    title = c.name;
+    groups = [
+      [
+        {
+          id: "open",
+          label: "スマートフォルダを開く",
+          icon: "collection",
+          run: () => onCollection(c),
+        },
+        {
+          id: "edit",
+          label: "名前と条件を編集…",
+          icon: "edit",
+          run: () => useSmartFolderDialog.getState().open({ collection: c }),
+        },
+        {
+          id: "duplicate",
+          label: "複製",
+          icon: "copy",
+          run: async () => {
+            await invoke("save_collection", {
+              collection: { ...c, id: "", name: c.name + " のコピー" },
+            });
+            await refresh();
+          },
+        },
+      ],
+      [
+        {
+          id: "appearance",
+          label: "フォルダアイコン・カラー…",
+          icon: "folder",
+          run: () => setAppearance("collection:" + c.id),
+        },
+        {
+          id: "delete",
+          label: "スマートフォルダの削除…",
+          icon: "trash",
+          danger: true,
+          run: () => {
+            setDeleteIntent(true);
+            setEditing(c);
+          },
+        },
+      ],
     ];
   } else if (target?.kind === "collection") {
     const c = target.collection;

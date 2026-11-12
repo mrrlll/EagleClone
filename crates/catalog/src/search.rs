@@ -23,6 +23,58 @@ pub enum Filter {
     Collection { id: String },
     Color { hex: String, tolerance: f64 },
     Missing { value: bool },
+    /// Inverts one rule, so any condition can be used as an exclusion.
+    Not { rule: Box<Filter> },
+    Name { op: TextOp, value: String },
+    Note { op: TextOp, value: String },
+    /// Matches against the comma-separated tag list of each file.
+    Tags { op: SetOp, values: Vec<String> },
+    /// Membership in ordinary folders (collections), including their subfolders.
+    Folders { op: SetOp, ids: Vec<String> },
+    Formats { op: SetOp, values: Vec<String> },
+    Kinds { values: Vec<crate::MediaKind> },
+    Shape { value: Shape },
+    /// When the file was added to the library, in Unix milliseconds.
+    Added { after: f64, before: f64 },
+    /// A window ending now, re-evaluated on every search.
+    Recent { field: DateField, days: f64 },
+    /// Playback length in milliseconds.
+    Duration { min: f64, max: f64 },
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TextOp {
+    Contains,
+    NotContains,
+    Equals,
+    StartsWith,
+    EndsWith,
+    Empty,
+    NotEmpty,
+}
+/// `Empty` and `NotEmpty` ignore the listed values.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SetOp {
+    Any,
+    All,
+    None,
+    Empty,
+    NotEmpty,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    Landscape,
+    Portrait,
+    Square,
+    Panorama,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum DateField {
+    Added,
+    Modified,
 }
 impl Default for Filter {
     fn default() -> Self {
@@ -109,12 +161,117 @@ fn predicate_with_color(
                 .push(")>0");
         }
         Filter::Format { value } => {
-            q.push("a.format=").push_bind(
-                value
-                    .to_lowercase()
-                    .replace("jpeg", "jpg")
-                    .replace("tiff", "tif"),
+            q.push("a.format=").push_bind(format_name(value));
+        }
+        Filter::Not { rule } => {
+            q.push("NOT COALESCE(");
+            predicate_with_color(q, rule, depth + 1, color_exists)?;
+            q.push(",0)");
+        }
+        Filter::Name { op, value } => text_condition(q, "a.name", *op, value)?,
+        Filter::Note { op, value } => text_condition(q, "a.note", *op, value)?,
+        Filter::Tags { op, values } => {
+            for value in values {
+                ensure!(!value.contains(','), "タグにカンマは使えません");
+            }
+            set_condition(q, *op, values, "a.tags<>''", |q, value| {
+                q.push("instr(',' || a.tags || ',',")
+                    .push_bind(format!(",{},", value.trim()))
+                    .push(")>0");
+            })?;
+        }
+        Filter::Folders { op, ids } => {
+            set_condition(
+                q,
+                *op,
+                ids,
+                "EXISTS(SELECT 1 FROM collection_assets ca WHERE ca.asset_id=a.id)",
+                |q, id| {
+                    q.push("a.id IN (WITH RECURSIVE tree(id) AS (SELECT id FROM collections WHERE id=")
+                        .push_bind(id.clone())
+                        .push(" UNION ALL SELECT c.id FROM collections c JOIN tree ON c.parent_id=tree.id) SELECT asset_id FROM collection_assets WHERE collection_id IN (SELECT id FROM tree))");
+                },
+            )?;
+        }
+        Filter::Formats { op, values } => {
+            set_condition(q, *op, values, "a.format<>''", |q, value| {
+                q.push("a.format=").push_bind(format_name(value));
+            })?;
+        }
+        Filter::Kinds { values } => {
+            ensure!(!values.is_empty(), "種類を1つ以上選んでください");
+            let fonts: &[&str] = &["ttf", "otf"];
+            q.push("(");
+            for (i, kind) in values.iter().enumerate() {
+                if i > 0 {
+                    q.push(" OR ");
+                }
+                // The kind is derived from the extension, as in `asset_from_row`.
+                let (extensions, negate) = match kind {
+                    crate::MediaKind::Video => (crate::video::EXTENSIONS.to_vec(), false),
+                    crate::MediaKind::Audio => (crate::audio::EXTENSIONS.to_vec(), false),
+                    crate::MediaKind::Font => (fonts.to_vec(), false),
+                    crate::MediaKind::Image => (
+                        [crate::video::EXTENSIONS, crate::audio::EXTENSIONS, fonts].concat(),
+                        true,
+                    ),
+                };
+                q.push(if negate {
+                    "a.format NOT IN ("
+                } else {
+                    "a.format IN ("
+                });
+                for (j, extension) in extensions.into_iter().enumerate() {
+                    if j > 0 {
+                        q.push(",");
+                    }
+                    q.push_bind(extension);
+                }
+                q.push(")");
+            }
+            q.push(")");
+        }
+        Filter::Shape { value } => {
+            let ratio = "(1.0*a.width/NULLIF(a.height,0))";
+            q.push(match value {
+                Shape::Square => format!("{ratio} BETWEEN 0.95 AND 1.05"),
+                Shape::Landscape => format!("{ratio}>1.05"),
+                Shape::Portrait => format!("{ratio}<0.95"),
+                Shape::Panorama => format!("({ratio}>=2.0 OR {ratio}<=0.5)"),
+            });
+        }
+        Filter::Added { after, before }
+        | Filter::Duration {
+            min: after,
+            max: before,
+        } => {
+            ensure!(
+                after.is_finite() && before.is_finite() && *after >= 0.0 && after <= before,
+                "数値範囲が正しくありません"
             );
+            q.push(if matches!(f, Filter::Added { .. }) {
+                "a.indexed_ms"
+            } else {
+                "a.duration_ms"
+            })
+            .push(" BETWEEN ")
+            .push_bind(*after)
+            .push(" AND ")
+            .push_bind(*before);
+        }
+        Filter::Recent { field, days } => {
+            ensure!(
+                days.is_finite() && (0.0..=36500.0).contains(days),
+                "日数が正しくありません"
+            );
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis() as f64;
+            q.push(match field {
+                DateField::Added => "a.indexed_ms>=",
+                DateField::Modified => "a.modified_ms>=",
+            })
+            .push_bind(now - days * 86_400_000.0);
         }
         Filter::Source { path } => {
             q.push("instr(a.path,")
@@ -176,6 +333,85 @@ fn predicate_with_color(
                 "a.id IN (SELECT DISTINCT c.asset_id FROM asset_colors c INDEXED BY asset_color_asset_lab WHERE "
             });
             color_condition(q, hex, *tolerance)?;
+            q.push(")");
+        }
+    }
+    Ok(())
+}
+fn format_name(value: &str) -> String {
+    value
+        .trim()
+        .trim_start_matches('.')
+        .to_lowercase()
+        .replace("jpeg", "jpg")
+        .replace("tiff", "tif")
+}
+fn text_condition(
+    q: &mut QueryBuilder<'_, Sqlite>,
+    column: &str,
+    op: TextOp,
+    value: &str,
+) -> Result<()> {
+    ensure!(value.len() <= 4096, "検索文字列が長すぎます");
+    // LIKE folds ASCII case only, which is also how names are sorted.
+    let escaped = value
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_");
+    let (pattern, negate) = match op {
+        TextOp::Empty => {
+            q.push(column).push("=''");
+            return Ok(());
+        }
+        TextOp::NotEmpty => {
+            q.push(column).push("<>''");
+            return Ok(());
+        }
+        TextOp::Contains => (format!("%{escaped}%"), false),
+        TextOp::NotContains => (format!("%{escaped}%"), true),
+        TextOp::Equals => (escaped, false),
+        TextOp::StartsWith => (format!("{escaped}%"), false),
+        TextOp::EndsWith => (format!("%{escaped}"), false),
+    };
+    q.push(column)
+        .push(if negate { " NOT LIKE " } else { " LIKE " })
+        .push_bind(pattern)
+        .push(" ESCAPE '!'");
+    Ok(())
+}
+/// Combines one condition per value. `present` is the SQL for "has any value at all".
+fn set_condition<T>(
+    q: &mut QueryBuilder<'_, Sqlite>,
+    op: SetOp,
+    values: &[T],
+    present: &str,
+    mut each: impl FnMut(&mut QueryBuilder<'_, Sqlite>, &T),
+) -> Result<()> {
+    ensure!(values.len() <= 100, "検索条件が多すぎます");
+    match op {
+        SetOp::Empty => {
+            q.push("NOT ").push(present);
+        }
+        SetOp::NotEmpty => {
+            q.push(present);
+        }
+        SetOp::Any | SetOp::All | SetOp::None => {
+            ensure!(!values.is_empty(), "条件の値を1つ以上選んでください");
+            q.push(if matches!(op, SetOp::None) {
+                "NOT ("
+            } else {
+                "("
+            });
+            for (i, value) in values.iter().enumerate() {
+                if i > 0 {
+                    q.push(if matches!(op, SetOp::All) {
+                        " AND "
+                    } else {
+                        " OR "
+                    });
+                }
+                each(q, value);
+            }
             q.push(")");
         }
     }
@@ -350,6 +586,12 @@ impl Catalog {
             .collect();
         tx.commit().await?;
         Ok(Page { items, total })
+    }
+    /// Number of files matching a filter, for previews and sidebar counts.
+    pub async fn count(&self, filter: &Filter) -> Result<i64> {
+        let mut query = QueryBuilder::new("SELECT count(*) FROM assets a WHERE ");
+        predicate(&mut query, filter, 0)?;
+        Ok(query.build_query_scalar().fetch_one(&self.db).await?)
     }
     pub async fn matching_ids(&self, filter: &Filter) -> Result<Vec<String>> {
         let mut query = QueryBuilder::new("SELECT a.id FROM assets a WHERE ");

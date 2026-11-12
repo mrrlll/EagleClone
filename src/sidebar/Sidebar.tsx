@@ -1,6 +1,7 @@
 import { Icon } from "../Icon";
 import { FolderTree, TagList } from "../Navigation";
 import { CollectionPanel } from "../Collections";
+import { SmartFolderPanel } from "../smart/SmartFolderPanel";
 import { JobsPanel } from "../Jobs";
 import { ClipboardCapture } from "../ClipboardCapture";
 import { ScreenshotCapture } from "../ScreenshotCapture";
@@ -8,7 +9,6 @@ import { CollectorPanel } from "../Collector";
 import { CacheSettings } from "../CacheSettings";
 import type { FolderControls } from "../ContextActions";
 import type { Collection } from "../generated/Collection";
-import type { Filter } from "../generated/Filter";
 import type { Selection } from "../generated/Selection";
 import type { Source } from "../generated/Source";
 import {
@@ -22,7 +22,6 @@ export function Sidebar({
   total,
   roots,
   busy,
-  filter,
   selection,
   selectedCount,
   onShowView,
@@ -41,7 +40,6 @@ export function Sidebar({
   total: number | undefined;
   roots: Source[];
   busy: boolean;
-  filter: Filter;
   selection: Selection;
   selectedCount: number;
   onShowView: (view: LibraryView) => void;
@@ -129,11 +127,15 @@ export function Sidebar({
         <Icon name="plus" />
         フォルダを追加
       </button>
+      <SmartFolderPanel
+        active={location.collection?.id ?? null}
+        onSelect={onOpenCollection}
+        onContextMenu={onCollectionContext}
+      />
       <CollectionPanel
         active={location.collection?.id ?? null}
         onSelect={onOpenCollection}
         onContextMenu={onCollectionContext}
-        currentFilter={filter}
         selection={selection}
         selectedCount={selectedCount}
         onError={onError}

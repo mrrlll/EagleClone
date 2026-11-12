@@ -1,0 +1,233 @@
+/* Smart-folder editor and sidebar section. Colours and sizes come from tokens.css. */
+.smart-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 31;
+  width: min(760px, calc(100vw - 48px));
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4) var(--space-5);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-m);
+}
+.smart-dialog h2 {
+  margin: 0 0 var(--space-3);
+  font-size: 15px;
+  font-weight: 600;
+}
+.smart-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-3);
+}
+.smart-name {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-muted);
+}
+.smart-rules {
+  overflow: auto;
+  min-height: 120px;
+  padding: var(--space-3);
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+}
+.rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.rule-group.nested {
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--accent);
+  background: var(--bg-panel);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+}
+.rule-match {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-muted);
+}
+.rule-match .rule-icon {
+  margin-left: auto;
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: 148px 148px minmax(0, 1fr) 26px 26px;
+  align-items: start;
+  gap: var(--space-2);
+}
+.rule-row > select,
+.rule-row > .rule-field {
+  min-width: 0;
+  height: var(--row-height);
+}
+.rule-row > span.rule-field {
+  grid-column: span 2;
+  display: flex;
+  align-items: center;
+  color: var(--fg-muted);
+}
+.rule-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-height);
+  min-width: 0;
+}
+.rule-value
+  > input:not([type="color"]):not([type="date"]):not([type="number"]) {
+  flex: 1;
+  min-width: 0;
+}
+.rule-value > input[type="number"] {
+  width: 96px;
+}
+.rule-value > input[type="color"] {
+  width: 40px;
+  height: var(--row-height);
+  padding: 2px;
+}
+.rule-value > select,
+.rule-value > input {
+  height: var(--row-height);
+}
+.rule-note {
+  color: var(--fg-muted);
+}
+.smart-dialog .rule-icon {
+  width: 26px;
+  height: var(--row-height);
+  padding: 0;
+  border-radius: 50%;
+  line-height: 1;
+}
+.rule-toggles {
+  display: flex;
+  gap: var(--space-1);
+}
+.smart-dialog .rule-toggles button[aria-pressed="true"] {
+  background: var(--selection-bg);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+}
+.rule-add {
+  display: flex;
+  gap: var(--space-2);
+}
+.smart-dialog .rule-add button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+  padding: var(--space-1) var(--space-2);
+}
+.smart-dialog .rule-add button:hover {
+  background: var(--bg-control);
+}
+.token-input {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--row-height);
+  padding: 2px var(--space-1);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+}
+.token-input:focus-within {
+  outline: 1px solid var(--accent);
+}
+.token-input > input,
+.token-input > select {
+  flex: 1;
+  min-width: 96px;
+  height: 22px;
+  padding: 0 var(--space-1);
+  border: 0;
+  outline: 0;
+  background: transparent;
+}
+.token {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 1px 2px 1px var(--space-2);
+  background: var(--bg-control);
+  border-radius: var(--radius-s);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.token > button {
+  padding: 0 var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+}
+.smart-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.smart-count {
+  flex: 1;
+  color: var(--fg-muted);
+}
+.smart-dialog button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+  min-width: 72px;
+}
+.smart-dialog button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+/* Sidebar section */
+.sidebar .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sidebar .section-heading > button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+}
+.sidebar .section-heading > button:hover {
+  background: var(--bg-control);
+  color: var(--fg);
+}
+.sidebar .smart-folder-empty {
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  color: var(--fg-faint);
+  font-size: var(--text-s);
+}
+.sidebar .collection-name .folder-count {
+  margin-left: auto;
+  padding-left: var(--space-2);
+  color: var(--fg-faint);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+}

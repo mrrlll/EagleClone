@@ -12,6 +12,13 @@ pub struct Collection {
     pub filter: Option<Filter>,
 }
 
+/// How many files a folder shows.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct CollectionCount {
+    pub id: String,
+    pub count: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +125,21 @@ impl Catalog {
                 })
             })
             .collect()
+    }
+    /// Counts for every folder. Ordinary folders include their subfolders; a
+    /// smart folder whose saved rules no longer validate counts as zero.
+    pub async fn collection_counts(&self) -> Result<Vec<CollectionCount>> {
+        let mut counts = vec![];
+        for collection in self.collections().await? {
+            let filter = collection.filter.unwrap_or(Filter::Collection {
+                id: collection.id.clone(),
+            });
+            counts.push(CollectionCount {
+                id: collection.id,
+                count: self.count(&filter).await.unwrap_or(0),
+            });
+        }
+        Ok(counts)
     }
     pub async fn save_collection(&self, mut collection: Collection) -> Result<Collection> {
         let _guard = self.mutation_gate.write().await;

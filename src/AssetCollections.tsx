@@ -44,11 +44,11 @@ export function AssetCollections({
     }
   }
   return (
-    <section className="asset-memberships" aria-label="所属コレクション">
+    <section className="asset-memberships" aria-label="所属フォルダ">
       <div className="membership-heading">
         <span>フォルダ</span>
         <details className="membership-picker">
-          <summary aria-label="コレクションに追加" title="フォルダに追加">
+          <summary aria-label="フォルダに追加" title="フォルダに追加">
             <Icon name="plus" />
           </summary>
           <div className="membership-options">

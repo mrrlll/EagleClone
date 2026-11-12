@@ -52,7 +52,7 @@ function GroupEditor({
   return (
     <div className={onRemove ? "rule-group nested" : "rule-group"}>
       <div className="rule-match">
-        <span>次の</span>
+        <span>以下</span>
         <select
           aria-label="条件の結合"
           value={group.match}
@@ -63,18 +63,40 @@ function GroupEditor({
           <option value="all">すべて</option>
           <option value="any">いずれか</option>
         </select>
-        <span>の条件に一致</span>
-        {onRemove && (
+        <span>の条件を</span>
+        <select
+          aria-label="一致の向き"
+          value={group.negate ? "exclude" : "include"}
+          onChange={(e) =>
+            onChange({ ...group, negate: e.target.value === "exclude" })
+          }
+        >
+          <option value="include">満たす</option>
+          <option value="exclude">満たさない</option>
+        </select>
+        <span className="rule-match-actions">
           <button
             type="button"
             className="rule-icon"
-            aria-label="条件グループを削除"
-            title="グループを削除"
-            onClick={onRemove}
+            aria-label={onRemove ? "条件グループを削除" : "条件をすべて削除"}
+            title={onRemove ? "グループを削除" : "条件をすべて削除"}
+            disabled={!onRemove && !group.items.length}
+            onClick={onRemove ?? (() => onChange({ ...group, items: [] }))}
           >
             −
           </button>
-        )}
+          <button
+            type="button"
+            className="rule-icon"
+            aria-label="条件を追加"
+            title="条件を追加"
+            onClick={() =>
+              onChange({ ...group, items: [...group.items, newRow("name")] })
+            }
+          >
+            +
+          </button>
+        </span>
       </div>
       {group.items.map((item, index) =>
         item.type === "group" ? (
@@ -146,20 +168,12 @@ function GroupEditor({
               title="条件を追加"
               onClick={() => insert(index, newRow("name"))}
             >
-              ＋
+              +
             </button>
           </div>
         ),
       )}
       <div className="rule-add">
-        <button
-          type="button"
-          onClick={() =>
-            onChange({ ...group, items: [...group.items, newRow("name")] })
-          }
-        >
-          ＋ 条件を追加
-        </button>
         {!onRemove && (
           <button
             type="button"
@@ -176,7 +190,7 @@ function GroupEditor({
               })
             }
           >
-            ＋ 条件グループを追加
+            + 条件グループを追加
           </button>
         )}
       </div>
@@ -278,6 +292,13 @@ export function SmartFolderDialog({
           <Dialog.Title>
             {collection ? "スマートフォルダを編集" : "新しいスマートフォルダ"}
           </Dialog.Title>
+          <Dialog.Close
+            className="dialog-x"
+            aria-label="閉じる"
+            disabled={busy}
+          >
+            ×
+          </Dialog.Close>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -285,7 +306,7 @@ export function SmartFolderDialog({
             }}
           >
             <label className="smart-name">
-              名前
+              スマートフォルダ名
               <input
                 autoFocus
                 required
@@ -295,6 +316,9 @@ export function SmartFolderDialog({
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
+            <p className="smart-description">
+              スマートフォルダは、条件に一致するファイルを自動で集めます。条件はあとから変更できます。
+            </p>
             <div
               className="smart-rules"
               onKeyDown={(e) => {
@@ -323,17 +347,17 @@ export function SmartFolderDialog({
                     ? `条件を確認してください: ${String(count.error)}`
                     : count.data == null || settled !== filter
                       ? "件数を確認しています…"
-                      : `${count.data.toLocaleString()} 件が一致`}
+                      : `一致するファイル ${count.data.toLocaleString()} 件`}
               </span>
-              <button type="button" disabled={busy} onClick={onClose}>
-                キャンセル
-              </button>
               <button
                 type="submit"
                 className="primary"
                 disabled={busy || !!problem || !name.trim()}
               >
-                {busy ? "保存中…" : collection ? "保存" : "作成"}
+                {busy ? "保存中…" : collection ? "保存" : "フォルダの作成"}
+              </button>
+              <button type="button" disabled={busy} onClick={onClose}>
+                キャンセル
               </button>
             </footer>
           </form>

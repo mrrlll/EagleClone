@@ -159,3 +159,7 @@
   border-top: 1px solid var(--border);
   color: var(--fg-muted);
 }
+/* Multi-selection fields are separated by space rather than hairlines. */
+.inspector .multi-field-label {
+  margin-top: var(--space-4);
+}

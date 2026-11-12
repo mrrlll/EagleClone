@@ -90,7 +90,7 @@ try {
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
   const create = await browser.$(".collection-create");
   await create.$("summary").click();
-  await create.$('[aria-label="コレクション名"]').setValue("References board");
+  await create.$('[aria-label="フォルダ名"]').setValue("References board");
   await create.$("button=作成").click();
   await browser.$(".sidebar-views .nav-row").click();
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);

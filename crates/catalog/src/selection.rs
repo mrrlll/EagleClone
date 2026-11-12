@@ -385,7 +385,7 @@ impl Catalog {
             .await?;
         ensure!(
             row.get::<Option<String>, _>("filter").is_none(),
-            "スマートコレクションの内容は条件で決まります"
+            "スマートフォルダの内容は条件で決まります"
         );
         let ids = self.resolve_selection(&selection).await?;
         let mut tx = self.db.begin().await?;

@@ -17,6 +17,9 @@
   --bg-input: #131416; /* search box, dialog inputs */
   --bg-field: #19191c; /* inspector fields */
   --bg-popover: #1f2023;
+  --bg-dialog: #17181b; /* sampled from eagle-smart-folder-dialog.png */
+  --bg-select: #232427;
+  --border-dialog: #2c2d30;
   --bg-overlay: #000a;
 
   /* Borders. */

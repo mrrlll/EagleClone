@@ -98,8 +98,8 @@ export function CollectionEditor({
         >
           <Dialog.Title>
             {collection.filter
-              ? "スマートコレクションを編集"
-              : "コレクションを編集"}
+              ? "スマートフォルダを編集"
+              : "フォルダを編集"}
           </Dialog.Title>
           <Dialog.Description>
             名前と階層を変更できます。分類の変更で元ファイルは移動しません。
@@ -122,7 +122,7 @@ export function CollectionEditor({
                 />
               </label>
               <label>
-                親コレクション
+                親フォルダ
                 <select
                   value={parent}
                   onChange={(e) => setParent(e.target.value)}
@@ -155,14 +155,14 @@ export function CollectionEditor({
           </form>
           <div className="collection-delete">
             {hasChildren ? (
-              <small>子コレクションを別の親へ移すと削除できます。</small>
+              <small>サブフォルダを別の親へ移すと削除できます。</small>
             ) : confirmDelete ? (
               <>
                 <p>
-                  このコレクションと所属の記録を削除します。画像・タグ・メモはライブラリに残ります。
+                  このフォルダと所属の記録を削除します。画像・タグ・メモはライブラリに残ります。
                 </p>
                 <button disabled={busy} onClick={() => void remove()}>
-                  コレクションを削除
+                  フォルダを削除
                 </button>
                 <button disabled={busy} onClick={() => setConfirmDelete(false)}>
                   戻る
@@ -170,7 +170,7 @@ export function CollectionEditor({
               </>
             ) : (
               <button disabled={busy} onClick={() => setConfirmDelete(true)}>
-                コレクションを削除…
+                フォルダを削除…
               </button>
             )}
           </div>

@@ -124,7 +124,7 @@ export function CollectionPanel({
             )}
             <button
               className="collection-row-action"
-              title="コレクションを編集"
+              title="フォルダを編集"
               aria-label={`${c.name}を編集`}
               onClick={() => setEditing(c)}
             >
@@ -154,14 +154,14 @@ export function CollectionPanel({
           }}
         >
           <input
-            aria-label="コレクション名"
-            placeholder="コレクション名"
+            aria-label="フォルダ名"
+            placeholder="フォルダ名"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
           <select
-            aria-label="親コレクション"
+            aria-label="親フォルダ"
             value={parent}
             onChange={(e) => setParent(e.target.value)}
           >

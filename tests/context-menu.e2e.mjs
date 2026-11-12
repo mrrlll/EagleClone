@@ -90,7 +90,7 @@ try {
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
   const create = await browser.$(".collection-create");
   await create.$("summary").click();
-  await create.$('[aria-label="コレクション名"]').setValue("References board");
+  await create.$('[aria-label="フォルダ名"]').setValue("References board");
   await create.$("button=作成").click();
   await browser.$(".sidebar-views .nav-row").click();
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
@@ -124,7 +124,7 @@ try {
   assert.equal((await ipc("get_asset", { id: assets[1].id })).rating, 3);
   assert.equal((await ipc("get_asset", { id: assets[2].id })).rating, 0);
   await tile(assets[0].id).click({ button: "right" });
-  await menu().$("button*=コレクションに追加").click();
+  await menu().$("button*=フォルダに追加").click();
   await menu().$("button*=References board").click();
   await browser.waitUntil(async () =>
     (await ipc("asset_collections", { assetId: assets[1].id })).some(

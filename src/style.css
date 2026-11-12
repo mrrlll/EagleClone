@@ -379,35 +379,7 @@
   display: block;
   margin-top: 8px;
 }
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: #080b12b8;
-  z-index: 30;
-}
-.operation-dialog {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(760px, 90vw);
-  max-height: 85vh;
-  overflow: auto;
-  padding: 28px;
-  background: var(--bg-control);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  z-index: 31;
-  box-shadow: 0 20px 100px #0009;
-}
-.operation-dialog h2 {
-  font-size: 20px;
-  margin: 0 0 12px;
-}
-.operation-dialog > p {
-  color: var(--fg-secondary);
-  line-height: 1.8;
-}
+
 .operation-items {
   max-height: 45vh;
   overflow: auto;
@@ -425,14 +397,7 @@
 .operation-message {
   color: #edb2b9;
 }
-.dialog-actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 18px;
-}
-.dialog-close {
-  margin-top: 18px;
-}
+
 .jobs {
   position: relative;
   flex-shrink: 0;

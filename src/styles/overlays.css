@@ -1,0 +1,273 @@
+/*
+ * Dialogs and the right-click menu. Dialog proportions follow
+ * docs/reference/eagle-smart-folder-dialog.png: a dark body, a titled header
+ * separated by a hairline, 32px controls, and actions at the bottom right.
+ */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: #0009;
+}
+.operation-dialog,
+.smart-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 31;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 0 var(--space-5) var(--space-5);
+  background: var(--bg-dialog);
+  border: 1px solid var(--border-dialog);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+  color: var(--fg);
+  font-size: var(--text-l);
+}
+.operation-dialog > h2,
+.smart-dialog > h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 calc(-1 * var(--space-5)) var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--bg-dialog);
+  border-bottom: 1px solid var(--border-dialog);
+  font-size: 14px;
+  font-weight: var(--weight-label);
+}
+.operation-dialog > p,
+.smart-dialog .smart-description {
+  margin: 0 0 var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  line-height: 1.7;
+}
+.operation-dialog label,
+.smart-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 var(--space-3);
+  color: var(--fg);
+  font-weight: var(--weight-label);
+}
+.operation-dialog label:has(> input[type="checkbox"], > input[type="radio"]) {
+  flex-direction: row;
+  align-items: center;
+  font-weight: 400;
+}
+
+/* Controls inside any dialog. */
+:is(.operation-dialog, .smart-dialog)
+  :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), textarea) {
+  min-height: 32px;
+  padding: 6px 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-dialog);
+  border-radius: var(--radius-m);
+  font-size: var(--text-l);
+  font-weight: 400;
+}
+:is(.operation-dialog, .smart-dialog) select {
+  height: 30px;
+  padding: 0 var(--space-2);
+  background: var(--bg-select);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-m);
+  font-weight: var(--weight-label);
+}
+:is(.operation-dialog, .smart-dialog) :is(input, textarea, select):focus {
+  outline: 0;
+  border-color: var(--accent-hover);
+}
+:is(.operation-dialog, .smart-dialog) button {
+  min-height: 32px;
+  padding: 0 14px;
+  background: var(--bg-select);
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--fg);
+  font-weight: var(--weight-label);
+}
+:is(.operation-dialog, .smart-dialog) button:hover:not(:disabled) {
+  background: var(--bg-control-hover);
+}
+:is(.operation-dialog, .smart-dialog) :is(button[type="submit"], button.primary) {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+:is(.operation-dialog, .smart-dialog)
+  :is(button[type="submit"], button.primary):hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+:is(.operation-dialog, .smart-dialog) button:disabled {
+  opacity: 0.45;
+}
+
+/* Action rows sit at the bottom right, primary first as in Eagle. */
+.dialog-actions,
+.context-dialog-actions,
+.collection-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+.dialog-close {
+  display: block;
+  margin: var(--space-5) 0 0 auto;
+}
+.context-name-dialog input {
+  width: 100%;
+}
+.collection-editor .collection-delete {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-dialog);
+  color: var(--fg-muted);
+}
+.collection-editor .collection-delete p {
+  margin: 0 0 var(--space-3);
+  line-height: 1.7;
+}
+.collection-editor .collection-delete button {
+  margin-right: var(--space-2);
+}
+.collection-editor .collection-delete button:first-of-type {
+  color: var(--danger);
+}
+
+/* Right-click menu. */
+.catalog-context-menu {
+  position: fixed;
+  z-index: 80;
+  width: 260px;
+  max-height: calc(100vh - 12px);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+  color: var(--fg);
+  font-size: var(--text-l);
+}
+.context-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-2);
+  background: var(--bg-input);
+  border-radius: var(--radius-m);
+  color: var(--fg-muted);
+}
+.context-search .icon {
+  width: 14px;
+  height: 14px;
+}
+.context-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: var(--text-m);
+}
+.context-target {
+  padding: 2px var(--space-2) var(--space-1);
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.context-items {
+  min-height: 0;
+  overflow: auto;
+}
+.context-group + .context-group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+.context-group > button,
+.context-back {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--fg);
+  font-size: var(--text-l);
+  text-align: left;
+}
+.context-group > button > span:not(.context-icon-space) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.context-group > button > .icon,
+.context-back > .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--fg-secondary);
+}
+.context-group > button > .icon:last-child:not(:first-child) {
+  width: 11px;
+  color: var(--fg-muted);
+}
+.context-icon-space {
+  flex: 0 0 15px;
+}
+.context-group > button small {
+  margin-left: auto;
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+  white-space: nowrap;
+}
+/* Eagle highlights the hovered item in the accent colour. */
+.context-group > button:hover:not(:disabled),
+.context-group > button:focus-visible,
+.context-back:hover {
+  background: var(--accent);
+  outline: 0;
+  color: var(--fg-on-accent);
+}
+.context-group > button:hover:not(:disabled) :is(.icon, small),
+.context-group > button:focus-visible :is(.icon, small) {
+  color: var(--fg-on-accent);
+}
+.context-group > button:disabled {
+  opacity: 0.35;
+}
+.context-group > .context-danger {
+  color: var(--danger);
+}
+.context-group > .context-danger:hover:not(:disabled) {
+  background: var(--danger);
+}
+.context-back {
+  margin-bottom: var(--space-1);
+  color: var(--fg-secondary);
+  font-size: var(--text-m);
+}
+.context-empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+}

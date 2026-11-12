@@ -175,9 +175,9 @@ try {
   );
   await dialog.$('[placeholder="スマートフォルダ名"]').setValue("縦長");
   await browser.waitUntil(
-    async () => (await dialog.$(".smart-count").getText()) === "2 件が一致",
+    async () => (await dialog.$(".smart-count").getText()) === "一致するファイル 2 件",
   );
-  await dialog.$("button=作成").click();
+  await dialog.$("button=フォルダの作成").click();
   await dialog.waitForExist({ reverse: true });
   await browser.waitUntil(async () =>
     (

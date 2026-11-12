@@ -145,7 +145,7 @@ impl Catalog {
         let _guard = self.mutation_gate.write().await;
         ensure!(
             !collection.name.trim().is_empty(),
-            "コレクション名を入力してください"
+            "フォルダ名を入力してください"
         );
         collection.name = collection.name.trim().to_string();
         if collection.id.is_empty() {
@@ -158,16 +158,16 @@ impl Catalog {
             while let Some(id) = cursor {
                 ensure!(
                     id != collection.id && visited.insert(id.clone()),
-                    "コレクション階層が循環しています"
+                    "フォルダ階層が循環しています"
                 );
                 let row = sqlx::query("SELECT parent_id,filter FROM collections WHERE id=?")
                     .bind(id)
                     .fetch_optional(&self.db)
                     .await?
-                    .ok_or_else(|| anyhow::anyhow!("親コレクションがありません"))?;
+                    .ok_or_else(|| anyhow::anyhow!("親フォルダがありません"))?;
                 ensure!(
                     row.get::<Option<String>, _>("filter").is_none(),
-                    "スマートコレクションの下には作成できません"
+                    "スマートフォルダの下には作成できません"
                 );
                 cursor = row.get("parent_id");
             }
@@ -180,7 +180,7 @@ impl Catalog {
                     .await?;
             ensure!(
                 children == 0,
-                "子コレクションがあるためスマートコレクションに変更できません"
+                "サブフォルダがあるためスマートフォルダに変更できません"
             );
             self.search(crate::search::SearchRequest {
                 filter: filter.clone(),
@@ -212,7 +212,7 @@ impl Catalog {
             .bind(&id)
             .fetch_one(&self.db)
             .await?;
-        ensure!(count == 0, "子コレクションを移動または削除してください");
+        ensure!(count == 0, "サブフォルダを移動または削除してください");
         let mut tx = self.db.begin().await?;
         sqlx::query("DELETE FROM collection_assets WHERE collection_id=?")
             .bind(&id)

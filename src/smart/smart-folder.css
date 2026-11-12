@@ -1,46 +1,35 @@
-/* Smart-folder editor and sidebar section. Colours and sizes come from tokens.css. */
+/* Smart-folder editor. The dialog frame comes from styles/overlays.css. */
 .smart-dialog {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 31;
-  width: min(760px, calc(100vw - 48px));
-  max-height: calc(100vh - 80px);
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-4) var(--space-5);
-  background: var(--bg-popover);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-popover);
-  font-size: var(--text-m);
-}
-.smart-dialog h2 {
-  margin: 0 0 var(--space-3);
-  font-size: 15px;
-  font-weight: 600;
+  width: min(640px, calc(100vw - 48px));
 }
 .smart-dialog form {
   display: flex;
   flex-direction: column;
-  min-height: 0;
   gap: var(--space-3);
 }
-.smart-name {
-  display: grid;
-  grid-template-columns: 48px 1fr;
-  align-items: center;
-  gap: var(--space-2);
+.smart-dialog .dialog-x {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  background: transparent;
   color: var(--fg-muted);
+  font-size: 18px;
+  font-weight: 400;
+}
+.smart-dialog .smart-name {
+  margin: 0;
+}
+.smart-dialog .smart-description {
+  margin: calc(-1 * var(--space-1)) 0 var(--space-2);
 }
 .smart-rules {
-  overflow: auto;
-  min-height: 120px;
-  padding: var(--space-3);
-  background: var(--bg-app);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
+  min-height: 96px;
+  padding: var(--space-3) 0 var(--space-4);
+  border-top: 1px solid var(--border-dialog);
 }
 .rule-group {
   display: flex;
@@ -59,12 +48,19 @@
   gap: var(--space-2);
   color: var(--fg-muted);
 }
-.rule-match .rule-icon {
+.rule-match-actions {
+  display: flex;
+  gap: var(--space-1);
   margin-left: auto;
+}
+.rule-group > .rule-row,
+.rule-group > .rule-group,
+.rule-group > .rule-add {
+  margin-left: var(--space-5);
 }
 .rule-row {
   display: grid;
-  grid-template-columns: 148px 148px minmax(0, 1fr) 26px 26px;
+  grid-template-columns: 136px 136px minmax(0, 1fr) 28px 28px;
   align-items: start;
   gap: var(--space-2);
 }
@@ -108,10 +104,15 @@
   color: var(--fg-muted);
 }
 .smart-dialog .rule-icon {
-  width: 26px;
-  height: var(--row-height);
+  width: 28px;
+  min-height: 28px;
+  height: 28px;
   padding: 0;
-  border-radius: 50%;
+  background: var(--bg-select);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  font-size: 16px;
+  font-weight: 400;
   line-height: 1;
 }
 .rule-toggles {
@@ -197,4 +198,20 @@
 }
 .smart-dialog button.primary:hover:not(:disabled) {
   background: var(--accent-hover);
+}
+/* The chip field's own input stays borderless inside dialogs. */
+.smart-dialog .token-input > :is(input, select) {
+  min-height: 22px;
+  height: 22px;
+  padding: 0 var(--space-1);
+  background: transparent;
+  border: 0;
+  font-weight: 400;
+}
+.smart-dialog .token-input {
+  background: var(--bg-input);
+  border-color: var(--border-dialog);
+}
+.smart-dialog .rule-row > select {
+  height: 28px;
 }

@@ -508,7 +508,7 @@ impl Catalog {
                     target,
                     state: OperationState::Planned,
                     message: merge_target.as_ref().map(|_| {
-                        "登録済みの再リンク先のタグ・メモ・コレクションを統合します".into()
+                        "登録済みの再リンク先のタグ・メモ・フォルダを統合します".into()
                     }),
                 },
                 source_snapshot: snapshot,

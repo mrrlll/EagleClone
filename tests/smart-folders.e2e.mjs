@@ -106,11 +106,11 @@ try {
   const dialog = await browser.$(".smart-dialog");
   await dialog.waitForDisplayed();
   assert.equal(await countText(), "文字を入力してください");
-  assert.equal(await dialog.$("button=作成").isEnabled(), false);
+  assert.equal(await dialog.$("button=フォルダの作成").isEnabled(), false);
   await dialog.$('[placeholder="スマートフォルダ名"]').setValue("横長ポスター");
   await dialog.$('[aria-label="条件の文字"]').setValue("POSTER");
-  await waitCount("3 件が一致");
-  await dialog.$("button=＋ 条件を追加").click();
+  await waitCount("一致するファイル 3 件");
+  await dialog.$(".rule-match [aria-label=\"条件を追加\"]").click();
   const second = (await dialog.$$(".rule-row"))[1];
   await second
     .$('[aria-label="条件の項目"]')
@@ -121,9 +121,9 @@ try {
   await second
     .$('[aria-label="条件の形状"]')
     .selectByAttribute("value", "portrait");
-  await waitCount("2 件が一致");
+  await waitCount("一致するファイル 2 件");
   await browser.saveScreenshot(join(run, "dialog.png"));
-  await dialog.$("button=作成").click();
+  await dialog.$("button=フォルダの作成").click();
   await dialog.waitForExist({ reverse: true });
   await browser.waitUntil(
     async () =>
@@ -167,16 +167,16 @@ try {
   await dialog.$('[aria-label="条件のタグ"]').setValue("poster");
   await browser.keys("Enter");
   assert.equal(await tokenText(), "poster×");
-  await waitCount("3 件が一致");
-  await dialog.$("button=＋ 条件を追加").click();
+  await waitCount("一致するファイル 3 件");
+  await dialog.$(".rule-match [aria-label=\"条件を追加\"]").click();
   const rating = (await dialog.$$(".rule-row"))[1];
   await rating
     .$('[aria-label="条件の項目"]')
     .selectByAttribute("value", "rating");
   await rating.$('[aria-label="評価"]').selectByAttribute("value", "5");
-  await waitCount("1 件が一致");
+  await waitCount("一致するファイル 1 件");
   await dialog.$('[aria-label="条件の結合"]').selectByAttribute("value", "any");
-  await waitCount("4 件が一致");
+  await waitCount("一致するファイル 4 件");
   await dialog.$("button=保存").click();
   await dialog.waitForExist({ reverse: true });
   await browser.waitUntil(async () => (await tileNames()).length === 4, {
@@ -234,7 +234,7 @@ try {
   assert.equal((await dialog.$$(".rule-row")).length, 2);
   assert.equal(await tokenText(), "sketch×");
   assert.match(await dialog.$(".rule-note").getText(), /縦横比 1.5〜3/);
-  await waitCount("1 件が一致");
+  await waitCount("一致するファイル 1 件");
   await dialog.$("button=保存").click();
   await dialog.waitForExist({ reverse: true });
   await browser.waitUntil(

@@ -599,7 +599,7 @@ export function App() {
       await qc.invalidateQueries();
       setDropMessage(
         target.kind === "collection"
-          ? "コレクションに追加しました"
+          ? "フォルダに追加しました"
           : `タグ「${target.value}」を追加しました`,
       );
     } catch (error) {
@@ -751,6 +751,7 @@ export function App() {
               items={items}
               resetKey={scope}
               onEndReached={loadMore}
+              canLoadMore={!!assets.hasNextPage && !assets.isFetching}
               view={preferences.view}
               size={size}
               onSizeChange={setSize}

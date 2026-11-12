@@ -142,9 +142,9 @@ async function waitTiles(count) {
 async function createCollection(name, parent = "") {
   const details = await browser.$(".collection-create");
   if (!(await details.getAttribute("open"))) await details.$("summary").click();
-  await details.$('[aria-label="コレクション名"]').setValue(name);
+  await details.$('[aria-label="フォルダ名"]').setValue(name);
   await details
-    .$('[aria-label="親コレクション"]')
+    .$('[aria-label="親フォルダ"]')
     .selectByAttribute("value", parent);
   await details.$("button=作成").click();
   await browser.waitUntil(async () =>
@@ -321,7 +321,7 @@ try {
   await browser.$(".sidebar-views .nav-row").click();
   await waitTiles(8);
   await browser.$(".tile").click();
-  await browser.$('[aria-label="コレクションに追加"]').click();
+  await browser.$('[aria-label="フォルダに追加"]').click();
   assert.equal(
     (
       await browser.$$(

@@ -177,7 +177,7 @@ export function ContextActions({
       [
         {
           id: "assign",
-          label: "コレクションに追加…",
+          label: "フォルダに追加…",
           icon: "collection",
           items: (collections.data ?? [])
             .filter((c) => !c.filter)
@@ -200,7 +200,7 @@ export function ContextActions({
           ? [
               {
                 id: "unassign",
-                label: "このコレクションから外す",
+                label: "このフォルダから外す",
                 icon: "collection" as const,
                 run: async () => {
                   await invoke("assign_selection", {
@@ -476,20 +476,20 @@ export function ContextActions({
       [
         {
           id: "open",
-          label: "コレクションを開く",
+          label: "フォルダを開く",
           icon: "collection",
           run: () => onCollection(c),
         },
         {
           id: "new",
-          label: "新しいサブコレクション…",
+          label: "新しいサブフォルダ…",
           icon: "plus",
           run: () =>
             setName({
-              title: "新しいサブコレクション",
-              value: "新しいコレクション",
+              title: "新しいサブフォルダ",
+              value: "新しいフォルダ",
               description:
-                "分類用の仮想コレクションを作成します。原本は移動しません。",
+                "分類用の仮想フォルダを作成します。原本は移動しません。",
               submit: async (name) => {
                 const result = await invoke("save_collection", {
                   collection: { id: "", name, parent_id: c.id, filter: null },
@@ -518,7 +518,7 @@ export function ContextActions({
         },
         {
           id: "delete",
-          label: "コレクションの削除…",
+          label: "フォルダの削除…",
           icon: "trash",
           danger: true,
           run: () => {

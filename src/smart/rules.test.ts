@@ -87,6 +87,32 @@ describe("smart folder rules", () => {
     expect(describeLegacy(filter.rules[0])).toContain("Studio");
   });
 
+  it("keeps a whole group negated, at the top and nested", () => {
+    const nested: Filter = {
+      kind: "all",
+      rules: [
+        { kind: "tags", op: "any", values: ["a"] },
+        {
+          kind: "not",
+          rule: { kind: "all", rules: [{ kind: "rating", min: 5, max: 5 }] },
+        },
+      ],
+    };
+    expect(roundTrip(nested)).toEqual(nested);
+    const top: Filter = {
+      kind: "not",
+      rule: {
+        kind: "any",
+        rules: [
+          { kind: "tags", op: "any", values: ["a"] },
+          { kind: "rating", min: 5, max: 5 },
+        ],
+      },
+    };
+    expect(roundTrip(top)).toEqual(top);
+    expect(toRows(top)).toMatchObject({ match: "any", negate: true });
+  });
+
   it("uses display units for size and duration", () => {
     const rows = toRows({
       kind: "all",

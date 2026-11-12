@@ -42,6 +42,8 @@ interface Props {
   resetKey?: string;
   /** Called when the visible rows come close to the end of the loaded items. */
   onEndReached?: () => void;
+  /** Whether a further page can be requested now. Checked again whenever it changes. */
+  canLoadMore?: boolean;
 }
 
 // Scroll state belongs to the canvas. A virtual row change must not rerender
@@ -62,6 +64,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       onSort,
       resetKey,
       onEndReached,
+      canLoadMore = false,
     },
     ref,
   ) {
@@ -175,8 +178,11 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
     const endReached = useRef(onEndReached);
     endReached.current = onEndReached;
     useEffect(() => {
-      if (items.length && lastVisible >= rowCount - 4) endReached.current?.();
-    }, [lastVisible, rowCount, items.length]);
+      // Re-checked when loading becomes possible again, e.g. after a
+      // background refresh finishes while the list sits at the bottom.
+      if (canLoadMore && items.length && lastVisible >= rowCount - 4)
+        endReached.current?.();
+    }, [lastVisible, rowCount, items.length, canLoadMore]);
     const masonryCells =
       masonry && virtualRows.length
         ? masonry.cells.filter(

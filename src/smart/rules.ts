@@ -47,6 +47,8 @@ export interface Row {
 export interface Group {
   type: "group";
   match: "all" | "any";
+  /** "満たさない": the group selects files that do not match its conditions. */
+  negate?: boolean;
   items: (Row | Group)[];
 }
 
@@ -305,12 +307,13 @@ function rowFilter(row: Row): Filter {
 }
 
 export function toFilter(group: Group): Filter {
-  return {
+  const filter: Filter = {
     kind: group.match,
     rules: group.items.map((item) =>
       item.type === "group" ? toFilter(item) : rowFilter(item),
     ),
   };
+  return group.negate ? { kind: "not", rule: filter } : filter;
 }
 
 function numericRow(field: NumericField, min: number, max: number): Row {
@@ -384,6 +387,8 @@ function filterRow(filter: Filter): Row | Group | null {
       return row("missing", { op: filter.value ? "missing" : "available" });
     case "not": {
       const inner = filter.rule;
+      if (inner.kind === "all" || inner.kind === "any")
+        return { ...toRows(inner), negate: true };
       if (inner.kind === "kinds")
         return row("kinds", { op: "none", list: inner.values });
       if (inner.kind === "shape")
@@ -399,6 +404,11 @@ function filterRow(filter: Filter): Row | Group | null {
 
 export function toRows(filter: Filter | null | undefined): Group {
   if (!filter) return emptyGroup();
+  if (
+    filter.kind === "not" &&
+    (filter.rule.kind === "all" || filter.rule.kind === "any")
+  )
+    return { ...toRows(filter.rule), negate: true };
   if (filter.kind !== "all" && filter.kind !== "any") {
     const only = filterRow(filter);
     return { ...emptyGroup(), items: only ? [only] : [] };
@@ -409,6 +419,7 @@ export function toRows(filter: Filter | null | undefined): Group {
     // A nested group with the same meaning as its parent is just more rows.
     .flatMap((item) =>
       item.type === "group" &&
+      !item.negate &&
       (item.match === filter.kind || item.items.length === 1)
         ? item.items
         : [item],

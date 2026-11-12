@@ -3,11 +3,11 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  background: #24282d;
+  background: var(--bg-control);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  color: #d4d6db;
+  color: var(--fg);
   outline: 0;
 }
 .pdf-title {
@@ -15,7 +15,7 @@
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  border-bottom: 1px solid #34383d;
+  border-bottom: 1px solid var(--border);
 }
 .pdf-title h2 {
   flex: 1;
@@ -35,7 +35,7 @@
   align-items: center;
   gap: 6px;
   padding: 7px 12px;
-  background: #202428;
+  background: var(--bg-sidebar);
   flex-wrap: wrap;
 }
 .pdf-toolbar button,
@@ -58,7 +58,7 @@
 }
 .pdf-divider {
   height: 20px;
-  border-left: 1px solid #41474f;
+  border-left: 1px solid var(--border-strong);
   margin: 0 5px;
 }
 .pdf-body {
@@ -75,24 +75,24 @@
   position: absolute;
   inset: 0;
   overflow: auto;
-  background: #171b20;
+  background: var(--bg-app);
 }
 .pdfViewer {
   padding: 14px 0;
-  --page-border: 1px solid #4a5058;
+  --page-border: 1px solid var(--border-strong);
 }
 .pdf-outline {
   width: 230px;
   flex: 0 0 230px;
   overflow: auto;
   padding: 12px 8px;
-  background: #202428;
-  border-right: 1px solid #34383d;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
 }
 .pdf-outline h3 {
   font-size: 11px;
   font-weight: 500;
-  color: #9aa5af;
+  color: var(--fg-muted);
   margin: 0 8px 12px;
 }
 .pdf-outline ul {
@@ -137,11 +137,11 @@
   line-height: 1.5;
 }
 .outline-row:hover {
-  background: #30383f;
+  background: var(--bg-control-hover);
   border-radius: 3px;
 }
 .outline-empty {
-  color: #8e99a3;
+  color: var(--fg-muted);
   font-size: 11px;
   line-height: 1.8;
   margin: 0 8px;
@@ -161,7 +161,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  color: #969faa;
+  color: var(--fg-muted);
   pointer-events: none;
 }
 .pdf-reader .textLayer {
@@ -172,7 +172,7 @@
 }
 
 .pdf-reader .pdf-toolbar {
-  border-bottom: 1px solid #343b42;
+  border-bottom: 1px solid var(--border);
   padding: 6px 8px;
   gap: 4px;
 }

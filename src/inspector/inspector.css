@@ -1,0 +1,161 @@
+/* Inspector. Layout follows the right pane in docs/reference. */
+.inspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  font-size: var(--text-m);
+}
+.inspector-heading {
+  flex: 0 0 var(--toolbar-height);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.inspector-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 0 var(--space-4) var(--space-4);
+}
+.inspector .hint {
+  margin-top: 30vh;
+  color: var(--fg-faint);
+  line-height: 1.8;
+  text-align: center;
+}
+.metadata-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.inspector-preview {
+  display: grid;
+  place-items: center;
+  height: 180px;
+  margin-bottom: var(--space-2);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: zoom-in;
+}
+.inspector-preview:hover:not(:disabled) {
+  background: transparent;
+}
+.inspector-preview img {
+  max-width: 100%;
+  max-height: 180px;
+  border-radius: var(--radius-m);
+  box-shadow: 0 2px 10px #0006;
+}
+
+/* Name, note and other free-text fields. */
+.inspector .inspector-field,
+.inspector .token-input,
+.inspector .metadata-fields :is(input, select, textarea) {
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-field);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-m);
+  font-size: var(--text-l);
+}
+.inspector input.inspector-field {
+  font-weight: var(--weight-label);
+}
+.inspector textarea.inspector-field {
+  resize: vertical;
+  line-height: 1.5;
+}
+.inspector .token-input {
+  padding: 3px var(--space-1);
+}
+.inspector .token-input > input {
+  font-size: var(--text-m);
+}
+.inspector-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+/* Sections are separated by a hairline, each with a small muted title. */
+.inspector-section,
+.inspector .asset-memberships,
+.inspector .capture-sources {
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.inspector-section > h3,
+.inspector .membership-heading,
+.inspector .multi-field-label {
+  margin: 0 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.inspector-info {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 6px var(--space-2);
+  margin: 0;
+  align-items: center;
+}
+.inspector-info dt {
+  font-weight: var(--weight-label);
+}
+.inspector-info dd {
+  margin: 0;
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.inspector-path {
+  margin: var(--space-3) 0 0;
+  color: var(--fg-faint);
+  font-size: var(--text-s);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Rating stars, also used by the multi-selection panel. */
+.rating-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.rating-field button {
+  display: grid;
+  padding: 1px;
+  background: transparent;
+  border: 0;
+  color: var(--fg-faint);
+}
+.rating-field button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg-secondary);
+}
+.rating-field .icon {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+.rating-field button[aria-pressed="true"] {
+  color: var(--star);
+}
+.rating-field small {
+  margin-left: auto;
+}
+
+/* Original-file actions stay at the bottom, collapsed. */
+.inspector .original-actions {
+  flex: 0 0 auto;
+  max-height: 50%;
+  overflow: auto;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+}

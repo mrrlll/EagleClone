@@ -2,6 +2,7 @@ import { Icon } from "../Icon";
 import { FilterEditor, emptyFilter } from "../Filters";
 import { usePreferences } from "../store";
 import { useSmartFolderDialog } from "../smart/dialogStore";
+import "./toolbar.css";
 import type { Asset } from "../generated/Asset";
 import type { Sort } from "../generated/Sort";
 
@@ -102,11 +103,18 @@ export function Toolbar({
         <strong>{title}</strong>
         <small>{total?.toLocaleString() ?? "—"}</small>
       </div>
+      <span className="toolbar-spacer" />
       <div
         className="thumbnail-control"
         data-tauri-drag-region="false"
         title="サムネイルサイズ"
       >
+        <button
+          aria-label="サムネイルを小さく"
+          onClick={() => preferences.set({ size: Math.max(100, size - 20) })}
+        >
+          −
+        </button>
         <input
           aria-label="サムネイルサイズ"
           type="range"
@@ -115,6 +123,12 @@ export function Toolbar({
           value={size}
           onChange={(e) => preferences.set({ size: Number(e.target.value) })}
         />
+        <button
+          aria-label="サムネイルを大きく"
+          onClick={() => preferences.set({ size: Math.min(280, size + 20) })}
+        >
+          +
+        </button>
       </div>
       <span className="toolbar-spacer" />
       <div className="header-actions" data-tauri-drag-region="false">

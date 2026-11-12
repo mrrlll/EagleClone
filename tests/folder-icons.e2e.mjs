@@ -92,7 +92,7 @@ try {
   await create.$("summary").click();
   await create.$('[aria-label="コレクション名"]').setValue("References board");
   await create.$("button=作成").click();
-  await browser.$("button*=すべてのファイル").click();
+  await browser.$(".sidebar-views .nav-row").click();
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
   const assets = (
       await ipc("query_assets", { text: "", offset: 0, source: null })

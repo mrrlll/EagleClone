@@ -49,7 +49,11 @@ import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
 import { useDismissMenus } from "./useDismissMenus";
-import { locationTitle, useLibraryLocation } from "./useLibraryLocation";
+import {
+  locationTitle,
+  useLibraryLocation,
+  viewFilters,
+} from "./useLibraryLocation";
 import type { Asset } from "../generated/Asset";
 import type { Filter } from "../generated/Filter";
 import type { OperationPlan } from "../generated/OperationPlan";
@@ -156,11 +160,7 @@ export function App() {
     rules: [
       { kind: "text", value: search },
       advanced,
-      ...(libraryView === "untagged"
-        ? [{ kind: "tag", value: "" } as Filter]
-        : libraryView === "missing"
-          ? [{ kind: "missing", value: true } as Filter]
-          : []),
+      ...(viewFilters[libraryView] ? [viewFilters[libraryView]] : []),
       ...(tag ? [{ kind: "tag", value: tag } as Filter] : []),
       ...(source
         ? [
@@ -614,7 +614,6 @@ export function App() {
       >
         <Sidebar
           location={library.location}
-          total={assets.data?.total}
           roots={sources.data ?? []}
           busy={busy}
           selection={selection}
@@ -643,7 +642,7 @@ export function App() {
             reader={inlinePreview}
             onCloseReader={() => setPreviewOpen(false)}
             title={locationTitle(library.location)}
-            titleHint={collection?.name ?? source ?? tag ?? "すべてのファイル"}
+            titleHint={collection?.name ?? source ?? tag ?? "すべて"}
             total={assets.data?.total}
             history={library.history}
             busy={busy}

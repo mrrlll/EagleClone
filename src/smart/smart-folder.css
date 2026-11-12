@@ -198,36 +198,3 @@
 .smart-dialog button.primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
-
-/* Sidebar section */
-.sidebar .section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.sidebar .section-heading > button {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  color: var(--fg-muted);
-}
-.sidebar .section-heading > button:hover {
-  background: var(--bg-control);
-  color: var(--fg);
-}
-.sidebar .smart-folder-empty {
-  padding: var(--space-1) var(--space-2) var(--space-2);
-  color: var(--fg-faint);
-  font-size: var(--text-s);
-}
-.sidebar .collection-name .folder-count {
-  margin-left: auto;
-  padding-left: var(--space-2);
-  color: var(--fg-faint);
-  font-size: var(--text-s);
-  font-variant-numeric: tabular-nums;
-}

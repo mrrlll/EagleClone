@@ -1,8 +1,16 @@
 import { useCallback, useState } from "react";
 import type { Collection } from "../generated/Collection";
+import type { Filter } from "../generated/Filter";
 import { useLocationHistory } from "../useLocationHistory";
 
-export type LibraryView = "all" | "untagged" | "missing";
+export type LibraryView = "all" | "uncategorized" | "untagged" | "missing";
+
+/** The extra rule each fixed sidebar view adds to the search. */
+export const viewFilters: Partial<Record<LibraryView, Filter>> = {
+  uncategorized: { kind: "folders", op: "empty", ids: [] },
+  untagged: { kind: "tags", op: "empty", values: [] },
+  missing: { kind: "missing", value: true },
+};
 
 /** Where the user is browsing. Search text and advanced filters are separate. */
 export interface LibraryLocation {
@@ -35,9 +43,10 @@ export function locationTitle(location: LibraryLocation) {
   if (location.source)
     return location.source.split(/[\\/]/).at(-1) ?? location.source;
   if (location.tag) return "# " + location.tag;
+  if (location.libraryView === "uncategorized") return "未分類";
   if (location.libraryView === "untagged") return "タグなし";
   if (location.libraryView === "missing") return "リンク切れ";
-  return "すべてのファイル";
+  return "すべて";
 }
 
 /** `onNavigate` runs on every location change so callers can reset paging. */

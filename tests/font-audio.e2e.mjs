@@ -260,7 +260,7 @@ try {
   assert.ok((await browser.$(".font-information").getText()).includes("Arial"));
   await browser.keys("Escape");
   await browser.$(".font-reader").waitForExist({ reverse: true });
-  await browser.$("button*=すべてのファイル").click();
+  await browser.$(".sidebar-views .nav-row").click();
   assert.equal(
     await browser.execute(
       () => document.querySelector(".audio-player audio").paused,

@@ -1,0 +1,218 @@
+/* Thumbnails and list rows. See docs/reference/eagle-grid-multiselect.webp and eagle-list.png. */
+.canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  outline: 0;
+}
+
+/* Grid and tile views: a bare image with a centred caption. */
+.tile {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--fg);
+  text-align: center;
+}
+.tile:hover:not(:disabled) {
+  background: transparent;
+}
+.tile:focus-visible {
+  outline: 0;
+}
+.tile[data-dragging="true"] {
+  opacity: 0.45;
+}
+.aspect-tile {
+  width: 100%;
+  height: 100%;
+}
+.picture {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-s);
+}
+.picture img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-s);
+}
+.picture > span:only-child {
+  color: var(--fg-faint);
+  font-size: 28px;
+}
+.tile:hover .picture img {
+  filter: brightness(1.08);
+}
+.tile.selected .picture img,
+.tile:focus-visible .picture img {
+  outline: 2px solid var(--selection-border);
+  outline-offset: 1px;
+}
+.picture .hover-animation {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.picture:has(.hover-animation[data-loaded="true"]) > .thumbnail-still {
+  visibility: hidden;
+}
+.asset-title {
+  display: block;
+  min-width: 0;
+  margin-top: var(--space-2);
+  overflow: hidden;
+}
+.filename {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  border-radius: 3px;
+  font-size: var(--text-l);
+  font-weight: var(--weight-label);
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+.tile.selected .filename {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+.asset-dimensions {
+  display: block;
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  line-height: 16px;
+}
+.video-kind {
+  margin-right: var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+
+/* Shown only for formats worth calling out (not JPG or PNG). */
+.format-label {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #000a;
+  color: var(--fg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  pointer-events: none;
+}
+
+/* List view: 40px striped rows under a sticky header. */
+.canvas.list-canvas {
+  padding: 0 var(--space-1) var(--space-2);
+}
+.asset-list-header,
+.tile.asset-list {
+  display: grid;
+  grid-template-columns: var(--list-columns);
+  column-gap: var(--space-3);
+  align-items: center;
+  min-width: 650px;
+}
+.list-canvas > div[style] {
+  min-width: 650px;
+}
+.asset-list-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 30px;
+  padding: 0 var(--space-2);
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.asset-list-header > button {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+}
+.asset-list-header > button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg);
+}
+.asset-list-header > button:nth-child(2) {
+  text-align: left;
+}
+.asset-list-header > span {
+  text-align: right;
+}
+.tile.asset-list {
+  height: var(--list-row-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-m);
+  background: var(--bg-app);
+  text-align: left;
+}
+.tile.asset-list.list-stripe {
+  background: var(--bg-sidebar);
+}
+.tile.asset-list:hover:not(:disabled) {
+  background: var(--bg-control);
+}
+.tile.asset-list.selected {
+  background: var(--bg-control-hover);
+}
+.asset-list .picture {
+  width: calc(var(--list-thumbnail, 32px) + 12px);
+  min-width: calc(var(--list-thumbnail, 32px) + 12px);
+}
+.asset-list .picture img {
+  max-height: var(--list-thumbnail, 32px);
+  max-width: calc(var(--list-thumbnail, 32px) + 12px);
+  border-radius: 3px;
+  outline: 0 !important;
+}
+.asset-list .format-label,
+.asset-list .video-kind {
+  display: none;
+}
+.asset-list .asset-title {
+  margin: 0;
+}
+.asset-list .asset-dimensions {
+  line-height: inherit;
+}
+.asset-list .filename,
+.tile.asset-list.selected .filename {
+  padding: 0;
+  background: transparent;
+}
+.asset-list .asset-dimensions,
+.list-extension,
+.list-size,
+.list-added {
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

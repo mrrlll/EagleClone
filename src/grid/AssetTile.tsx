@@ -5,6 +5,10 @@ import { DraggableTile } from "../Dragging";
 import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
 import type { ViewMode } from "./masonry";
+import "./grid.css";
+
+/** Everyday formats are not labelled, so the badge marks only the unusual ones. */
+const unlabelled = new Set(["JPG", "JPEG", "PNG"]);
 
 interface Props {
   asset: Asset;
@@ -87,19 +91,7 @@ export const AssetTile = memo(function AssetTile({
               : (imageHeight ?? size),
         }}
       >
-        <span
-          className="tile-check"
-          title="選択を切り替える"
-          aria-hidden="true"
-          onDoubleClick={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onSelect(asset, index, { toggle: true });
-          }}
-        >
-          {selected ? "✓" : ""}
-        </span>
-        {format && (
+        {format && !unlabelled.has(format) && (
           <span className="format-label" aria-label={`ファイル形式 ${format}`}>
             {format}
           </span>

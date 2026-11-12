@@ -1,49 +1,51 @@
 /*
- * Design tokens. New and rewritten styles use only these; raw colour or size
- * literals belong here, not in component CSS.
+ * Design tokens. Styles use only these; raw colour or size literals belong
+ * here, not in component CSS.
  *
- * The values currently match the pre-redesign look so that adopting a token is
- * not a visual change. They are tuned against Eagle reference screenshots in
- * the layout phase.
+ * Values are sampled from the Eagle reference screenshots in docs/reference
+ * (dark theme, 100% scale).
  */
 :root {
   color-scheme: dark;
 
-  /* Surfaces, darkest to lightest. */
-  --bg-app: #191c1f;
-  --bg-sidebar: #232329;
-  --bg-panel: #202428;
-  --bg-control: #292d32;
-  --bg-control-hover: #363b41;
-  --bg-input: #1c2024;
-  --bg-popover: #24282d;
-  --bg-overlay: #0009;
+  /* Surfaces. */
+  --bg-app: #18191c; /* centre pane, list rows */
+  --bg-sidebar: #1f2023; /* sidebar, inspector, alternate list rows */
+  --bg-panel: #1f2023;
+  --bg-control: #2b2c2f; /* buttons, chips */
+  --bg-control-hover: #353639; /* hover, and the selected sidebar row */
+  --bg-input: #131416; /* search box, dialog inputs */
+  --bg-field: #19191c; /* inspector fields */
+  --bg-popover: #1f2023;
+  --bg-overlay: #000a;
 
   /* Borders. */
-  --border: #34383d;
-  --border-strong: #454b52;
+  --border: #303134;
+  --border-subtle: #2b2c2e;
+  --border-strong: #444547;
 
   /* Text. */
-  --fg: #d4d6db;
-  --fg-muted: #858b94;
-  --fg-faint: #747b84;
+  --fg: #f8f9fb;
+  --fg-secondary: #cacbce;
+  --fg-muted: #a1a2a5;
+  --fg-faint: #6f7074;
   --fg-on-accent: #fff;
 
   /* Accent and state. */
-  --accent: #4b9edc;
-  --accent-hover: #65b0e4;
-  --selection-bg: #203b53;
-  --selection-border: var(--accent);
-  --danger: #c42b3d;
+  --accent: #2f8ae9;
+  --accent-hover: #3297ff;
+  --selection-bg: #2f8ae933;
+  --selection-border: #3297ff;
+  --danger: #e5484d;
   --warning-bg: #423a27;
   --warning-fg: #eee3bf;
   --success: #50bd85;
-  --star: #f2ddb2;
+  --star: #f5c84b;
 
   /* Shape. */
   --radius-s: 4px;
   --radius-m: 6px;
-  --radius-l: 8px;
+  --radius-l: 10px;
 
   /* Spacing scale. */
   --space-1: 4px;
@@ -52,19 +54,22 @@
   --space-4: 16px;
   --space-5: 24px;
 
-  /* Type. */
-  --font-ui: "Segoe UI Variable", "Segoe UI", "Yu Gothic UI", sans-serif;
+  /* Type. Eagle sets UI labels in a semibold 13px face. */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Meiryo",
+    sans-serif;
   --text-s: 11px;
   --text-m: 12px;
   --text-l: 13px;
+  --weight-label: 600;
 
   /* Fixed heights. */
-  --row-height: 28px;
-  --toolbar-height: 44px;
+  --row-height: 27px;
+  --toolbar-height: 50px;
+  --list-row-height: 40px;
 
-  --shadow-popover: 0 8px 24px #0008;
+  --shadow-popover: 0 12px 40px #000a;
 
-  /* Names used by the existing stylesheets. Remove once those are rewritten. */
+  /* Names used by the older stylesheets. Remove once those are rewritten. */
   --surface: var(--bg-app);
   --sidebar: var(--bg-sidebar);
   --inspector: var(--bg-panel);

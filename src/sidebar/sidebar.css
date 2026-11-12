@@ -1,0 +1,346 @@
+/* Sidebar. Sizes follow docs/reference/eagle-list.png: 27px rows, 13px semibold labels. */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  font-size: var(--text-l);
+}
+.sidebar button {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--fg);
+  text-align: left;
+}
+.sidebar button:hover:not(:disabled) {
+  background: var(--bg-control);
+}
+.sidebar .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--fg-secondary);
+}
+
+/* Top strip: window drag area with the library actions. */
+.sidebar-topbar {
+  flex: 0 0 var(--toolbar-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+}
+.sidebar-topbar button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.sidebar .library-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-3);
+  font-size: var(--text-l);
+  font-weight: var(--weight-label);
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--accent);
+}
+.sidebar .brand-mark .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--fg-on-accent);
+}
+
+/* One row style for fixed views, folders, smart folders, sources and tags. */
+.sidebar .nav-row,
+.sidebar .collection-name,
+.sidebar .folder-name,
+.sidebar .tag-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--row-height);
+  padding: 0 var(--space-2);
+  font-weight: var(--weight-label);
+  white-space: nowrap;
+}
+.sidebar .nav-row.active,
+.sidebar .collection-name.active,
+.sidebar .folder-name.active,
+.sidebar .tag-row.active {
+  background: var(--bg-control-hover);
+}
+.sidebar-views {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-3) var(--space-2);
+}
+.sidebar .nav-count,
+.sidebar .folder-count,
+.sidebar .tag-row small {
+  margin-left: auto;
+  padding-left: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+  font-weight: var(--weight-label);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+/* Section headings: "スマートフォルダ", "フォルダ (3)". */
+.sidebar .eyebrow {
+  display: block;
+  margin: 0;
+  letter-spacing: 0;
+  padding: var(--space-3) var(--space-1) var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.sidebar .section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.sidebar .section-heading > button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  opacity: 0;
+}
+.sidebar .section-heading:hover > button,
+.sidebar .section-heading > button:focus-visible {
+  opacity: 1;
+}
+.sidebar .section-heading > button .icon {
+  width: 14px;
+  height: 14px;
+}
+.sidebar .smart-folder-empty {
+  margin: 0;
+  padding: 0 var(--space-1) var(--space-1);
+  color: var(--fg-faint);
+  font-size: var(--text-s);
+  line-height: 1.5;
+}
+
+/* Folder and smart-folder rows. */
+.collection-row,
+.folder-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.sidebar .collection-toggle,
+.sidebar .folder-toggle,
+.collection-toggle-spacer {
+  flex: 0 0 16px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: var(--row-height);
+  padding: 0;
+}
+.sidebar .collection-toggle .icon,
+.sidebar .folder-toggle .icon {
+  width: 10px;
+  height: 10px;
+  color: var(--fg-muted);
+}
+.sidebar .collection-name,
+.sidebar .folder-name {
+  flex: 1;
+}
+.collection-title,
+.sidebar .folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Row actions appear over the count on hover, so counts stay flush right. */
+.collection-row {
+  position: relative;
+}
+.sidebar .collection-row-action {
+  position: absolute;
+  right: 2px;
+  top: 3px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  opacity: 0;
+  color: var(--fg-secondary);
+}
+.sidebar .collection-row-action:nth-last-child(2) {
+  right: 24px;
+}
+.sidebar .collection-row-action .icon {
+  width: 14px;
+  height: 14px;
+}
+.collection-row:hover > .collection-row-action,
+.collection-row:focus-within > .collection-row-action {
+  opacity: 1;
+}
+.collection-row:hover .folder-count,
+.collection-row:focus-within .folder-count {
+  visibility: hidden;
+}
+.folder-emoji {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  font-family: "Segoe UI Emoji", sans-serif;
+  font-size: 14px;
+  line-height: 1;
+}
+.folder-art .folder-emoji {
+  width: auto;
+  font-size: 60px;
+}
+
+/* New-folder form, shown under the folder list. */
+.collection-create {
+  padding: 0 var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+}
+.collection-create > summary {
+  height: var(--row-height);
+  display: flex;
+  align-items: center;
+  list-style: none;
+}
+.collection-create > summary:hover {
+  color: var(--fg);
+}
+.collection-create form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-2);
+}
+.sidebar .collection-create form button {
+  background: var(--bg-control);
+  text-align: center;
+  height: var(--row-height);
+}
+
+/* Virtualised lists need their own bounded scroll box. */
+.navigation-scroll {
+  max-height: 270px;
+  min-height: var(--row-height);
+  overflow: hidden auto;
+}
+.tags-scroll {
+  max-height: 216px;
+}
+.sidebar .navigation-message {
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+.tag-navigation > input {
+  width: 100%;
+  height: var(--row-height);
+  margin-bottom: var(--space-1);
+  background: var(--bg-field);
+  border-color: var(--border-subtle);
+  font-size: var(--text-m);
+}
+.tag-navigation > small,
+.tag-navigation > button {
+  display: block;
+  padding: var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+
+/* Footer: background jobs and the tools menu. */
+.sidebar .foot {
+  position: relative;
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.sidebar .jobs {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  font-size: var(--text-s);
+}
+.sidebar .jobs > summary {
+  padding: var(--space-1);
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sidebar .job-list {
+  max-height: 35vh;
+  overflow: auto;
+}
+.sidebar .job {
+  padding: var(--space-1);
+}
+.sidebar .job progress {
+  width: 100%;
+}
+.sidebar .job button {
+  background: var(--bg-control);
+  padding: 2px var(--space-2);
+}
+.library-tools > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-m);
+  background: var(--bg-field);
+  border: 1px solid var(--border-subtle);
+  color: var(--fg-secondary);
+  font-weight: var(--weight-label);
+  list-style: none;
+}
+.library-tools > summary:hover {
+  color: var(--fg);
+}
+.library-tools-content {
+  position: absolute;
+  z-index: 20;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: calc(100% - var(--space-1));
+  padding: var(--space-1);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+}
+.sidebar .library-tools-content button {
+  display: block;
+  width: 100%;
+  padding: var(--space-2);
+}

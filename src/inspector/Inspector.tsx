@@ -10,6 +10,8 @@ import type { Asset } from "../generated/Asset";
 import type { Collection } from "../generated/Collection";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
+import "./inspector.css";
+import "../smart/smart-folder.css";
 
 export function Inspector({
   asset,
@@ -39,7 +41,6 @@ export function Inspector({
   return (
     <aside className="inspector">
       <div className="inspector-heading" data-tauri-drag-region="deep">
-        <span>インスペクター</span>
         <WindowControls onError={onError} />
       </div>
       <div className="inspector-content" key={contentKey}>
@@ -50,9 +51,13 @@ export function Inspector({
             onSave={async (edited) => {
               try {
                 await invoke("update_metadata", { ...edited });
-                onAssetChanged(await invoke("get_asset", { id: edited.id }));
-                await qc.invalidateQueries({ queryKey: ["assets"] });
-                await qc.invalidateQueries({ queryKey: ["tags"] });
+                // The selection may already have moved on, so refresh by query
+                // instead of pushing this file back as the selected one.
+                await Promise.all(
+                  ["assets", "tags", "singleAsset"].map((key) =>
+                    qc.invalidateQueries({ queryKey: [key] }),
+                  ),
+                );
                 return true;
               } catch (e) {
                 onError(String(e));

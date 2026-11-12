@@ -46,9 +46,9 @@ export function AssetCollections({
   return (
     <section className="asset-memberships" aria-label="所属コレクション">
       <div className="membership-heading">
-        <span>コレクション</span>
+        <span>フォルダ</span>
         <details className="membership-picker">
-          <summary aria-label="コレクションに追加" title="コレクションに追加">
+          <summary aria-label="コレクションに追加" title="フォルダに追加">
             <Icon name="plus" />
           </summary>
           <div className="membership-options">
@@ -70,7 +70,7 @@ export function AssetCollections({
               <small>
                 {all.data?.some((c) => !c.filter)
                   ? "すべてに追加済みです"
-                  : "左のサイドバーでコレクションを作成できます"}
+                  : "左のサイドバーでフォルダを作成できます"}
               </small>
             )}
           </div>
@@ -90,7 +90,7 @@ export function AssetCollections({
             <button
               disabled={busy}
               aria-label={`${c.name}から外す`}
-              title="このコレクションから外す"
+              title="このフォルダから外す"
               onClick={() => void assign(c.id, true)}
             >
               ×

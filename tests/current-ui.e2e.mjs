@@ -186,10 +186,15 @@ try {
     .$('.inspector input[placeholder="タグをカンマで区切る"]')
     .setValue("色彩, スタディ");
   await browser.$(".inspector textarea").setValue("配色と形の検討");
-  await browser.$("button=変更を保存").click();
-  await browser.waitUntil(
-    async () => (await ipc("get_asset", { id: selectedId })).rating === 4,
-  );
+  // The inspector saves on its own shortly after the last edit.
+  await browser.waitUntil(async () => {
+    const saved = await ipc("get_asset", { id: selectedId });
+    return (
+      saved.rating === 4 &&
+      saved.tags === "色彩,スタディ" &&
+      saved.note === "配色と形の検討"
+    );
+  });
   report.checks.push("register, masonry, rating, Japanese tags and note");
   await browser.$(".tile").doubleClick();
   await browser.$(".image-popup").waitForDisplayed();
@@ -203,6 +208,7 @@ try {
         (await browser.$$(".tile")).length === 1 &&
         (await browser.$(".tile .filename").getText()) === name,
     );
+    await browser.pause(300); // let the one-tile layout settle before hovering
     await browser.$(".tile .picture").moveTo();
     await browser.$('.hover-animation[data-loaded="true"]').waitForDisplayed();
     const first = await browser.$(".hover-animation").getAttribute("src");
@@ -211,6 +217,7 @@ try {
     );
     await browser.$(".library-header").moveTo();
     await browser.$(".hover-animation").waitForExist({ reverse: true });
+    await browser.pause(300); // let the one-tile layout settle before hovering
     await browser.$(".tile .picture").moveTo();
     await browser.$('.hover-animation[data-loaded="true"]').waitForDisplayed();
     assert.notEqual(
@@ -258,7 +265,7 @@ try {
     .waitForDisplayed();
   await browser.$('[aria-label="前の場所に戻る"]').click();
   await browser.$(".subfolder-card").waitForDisplayed();
-  await browser.$("button*=すべてのファイル").click();
+  await browser.$(".sidebar-views .nav-row").click();
   await waitTiles(8);
   report.checks.push(
     "Explorer folder cards, direct children only, sidebar tree sync and location return",
@@ -306,17 +313,21 @@ try {
     "Panes must meet without a gutter",
   );
   report.checks.push("thumbnail format labels and no gaps between panes");
-  assert.equal(layout.height, 40);
+  assert.equal(layout.height, 50);
   assert.ok(layout.fits);
   report.checks.push(
     "single-row toolbar, view/filter menus and real back/forward location navigation",
   );
-  await browser.$("button*=すべてのファイル").click();
+  await browser.$(".sidebar-views .nav-row").click();
   await waitTiles(8);
   await browser.$(".tile").click();
   await browser.$('[aria-label="コレクションに追加"]').click();
   assert.equal(
-    (await browser.$$(".inspector form")).length,
+    (
+      await browser.$$(
+        ".inspector .metadata-editor, .inspector .multi-inspector form",
+      )
+    ).length,
     1,
     "Inspector must not retain a previous editor after collection navigation",
   );
@@ -459,7 +470,7 @@ try {
   await browser.$(".tile").waitForDisplayed();
   await browser.$(".tile").doubleClick();
   await browser.$(".pdf-reader").waitForDisplayed();
-  await browser.$("button*=すべてのファイル").click();
+  await browser.$(".sidebar-views .nav-row").click();
   await browser.$(".pdf-reader").waitForExist({ reverse: true });
   await browser.$(".tile").doubleClick();
   await browser.$(".pdf-reader").waitForDisplayed();
@@ -489,11 +500,23 @@ try {
   await browser.releaseActions();
   await waitTiles(8);
   await browser.$(".tile").click();
-  assert.equal((await browser.$$(".inspector form")).length, 1);
+  assert.equal(
+    (
+      await browser.$$(
+        ".inspector .metadata-editor, .inspector .multi-inspector form",
+      )
+    ).length,
+    1,
+  );
   for (let i = 0; i < 8; i++) {
     await (await browser.$$(".tile"))[i].click();
     await browser.waitUntil(
-      async () => (await browser.$$(".inspector form")).length === 1,
+      async () =>
+        (
+          await browser.$$(
+            ".inspector .metadata-editor, .inspector .multi-inspector form",
+          )
+        ).length === 1,
     );
     assert.equal((await browser.$$(".inspector-content")).length, 1);
   }
@@ -533,7 +556,14 @@ try {
   await browser.waitUntil(
     async () => (await browser.$$(".multi-inspector")).length === 0,
   );
-  assert.equal((await browser.$$(".inspector form")).length, 1);
+  assert.equal(
+    (
+      await browser.$$(
+        ".inspector .metadata-editor, .inspector .multi-inspector form",
+      )
+    ).length,
+    1,
+  );
   report.checks.push(
     "single inspector after repeated selection; three thumbnails and bulk rating/tags only for selected files",
   );
@@ -571,6 +601,12 @@ try {
   report.status = "failed";
   report.error = String(error);
   if (browser)
+    report.canvas = await browser
+      .execute(() =>
+        document.querySelector(".canvas")?.innerHTML.slice(0, 4000),
+      )
+      .catch(() => undefined);
+  if (browser)
     await browser.saveScreenshot(join(run, "failure.png")).catch(() => {});
   throw error;
 } finally {
@@ -579,4 +615,3 @@ try {
   if (browser) await browser.deleteSession().catch(() => {});
   driver.kill();
 }
-

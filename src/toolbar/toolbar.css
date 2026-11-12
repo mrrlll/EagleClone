@@ -1,0 +1,222 @@
+/* Toolbar. Layout follows docs/reference: 50px tall, zoom slider in the middle, search on the right. */
+.library-header {
+  flex: 0 0 var(--toolbar-height);
+  height: var(--toolbar-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-3) 0 var(--space-4);
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.library-header button,
+.library-header summary {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--fg-secondary);
+  list-style: none;
+}
+.library-header button:hover:not(:disabled),
+.library-header summary:hover,
+.library-header details[open] > summary,
+.library-header summary.has-filters {
+  background: var(--bg-control);
+  color: var(--fg);
+}
+.library-header summary.has-filters {
+  color: var(--accent-hover);
+}
+.library-header .icon {
+  width: 16px;
+  height: 16px;
+}
+.location-history {
+  display: flex;
+  gap: 2px;
+}
+.location-title {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 48px;
+  margin-left: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.location-title strong,
+.pdf-location-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-l);
+  font-weight: var(--weight-label);
+}
+.location-title small {
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+.pdf-location-title {
+  flex: 1;
+  white-space: nowrap;
+}
+.toolbar-spacer {
+  flex: 1;
+}
+
+/* Thumbnail size: − slider + */
+.thumbnail-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--fg-muted);
+}
+.thumbnail-control input[type="range"] {
+  width: 88px;
+  height: 16px;
+  appearance: none;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+}
+.thumbnail-control input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+.thumbnail-control input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--fg);
+}
+.library-header .thumbnail-control button {
+  width: 20px;
+  height: 20px;
+  color: var(--fg-muted);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.header-actions details {
+  position: relative;
+}
+.library-search {
+  flex: 0 1 180px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 96px;
+  height: 32px;
+  padding: 0 var(--space-3);
+  background: var(--bg-input);
+  border-radius: var(--radius-l);
+  color: var(--fg-muted);
+}
+.library-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: var(--text-l);
+}
+.library-search:focus-within {
+  outline: 1px solid var(--accent-hover);
+}
+
+/* Drop-down panels opened from the toolbar. */
+.library-menu-content,
+.view-menu-content,
+.filter-menu-content {
+  position: absolute;
+  z-index: 25;
+  top: 34px;
+  right: 0;
+  padding: var(--space-3);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+}
+.library-menu-content {
+  display: flex;
+  flex-direction: column;
+  width: 190px;
+  padding: var(--space-1);
+}
+.view-menu-content {
+  width: 220px;
+}
+.filter-menu-content {
+  width: min(480px, calc(100vw - 60px));
+  max-height: 70vh;
+  overflow: auto;
+}
+.library-header .library-menu-content button,
+.library-header .filter-menu-content button,
+.library-header .sort-direction {
+  display: block;
+  width: auto;
+  height: var(--row-height);
+  padding: 0 var(--space-2);
+  color: var(--fg);
+  text-align: left;
+}
+.library-header .filter-menu-content button,
+.library-header .sort-direction {
+  background: var(--bg-control);
+}
+.library-header .filter-menu-content .save-smart-folder {
+  margin-top: var(--space-2);
+  color: var(--accent-hover);
+  background: transparent;
+}
+.menu-caption {
+  display: block;
+  margin-bottom: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+.view-switch {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+.library-header .view-switch button {
+  flex: 1;
+  background: var(--bg-control);
+}
+.library-header .view-switch button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+.sort-controls {
+  display: flex;
+  gap: var(--space-1);
+}
+.sort-controls select {
+  flex: 1;
+  min-width: 0;
+}
+.filter-menu-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}

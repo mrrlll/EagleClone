@@ -137,11 +137,16 @@ export function CollectionPanel({
   }
   return (
     <>
-      <span className="eyebrow">コレクション</span>
+      <span className="eyebrow">
+        フォルダ
+        {query.data?.some((c) => !c.filter)
+          ? ` (${query.data.filter((c) => !c.filter).length})`
+          : ""}
+      </span>
       {query.error && <p role="alert">{String(query.error)}</p>}
       {render(null)}
       <details className="collection-create">
-        <summary>＋ コレクションを作成</summary>
+        <summary>+ 新しいフォルダ</summary>
         <form
           onSubmit={(e) => {
             e.preventDefault();

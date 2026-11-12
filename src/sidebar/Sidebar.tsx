@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { invoke } from "../ipc";
 import { Icon } from "../Icon";
 import { FolderTree, TagList } from "../Navigation";
 import { CollectionPanel } from "../Collections";
@@ -9,17 +11,49 @@ import { CollectorPanel } from "../Collector";
 import { CacheSettings } from "../CacheSettings";
 import type { FolderControls } from "../ContextActions";
 import type { Collection } from "../generated/Collection";
+import type { Filter } from "../generated/Filter";
 import type { Selection } from "../generated/Selection";
 import type { Source } from "../generated/Source";
 import {
   isHome,
+  viewFilters,
   type LibraryLocation,
   type LibraryView,
 } from "../app/useLibraryLocation";
+import "./sidebar.css";
+
+const views: [
+  LibraryView,
+  "library" | "collection" | "tag" | "missing",
+  string,
+][] = [
+  ["all", "library", "すべて"],
+  ["uncategorized", "collection", "未分類"],
+  ["untagged", "tag", "タグなし"],
+  ["missing", "missing", "リンク切れ"],
+];
+
+/** Library-wide counts for the fixed rows. Keyed under "assets" so edits refresh them. */
+function useViewCounts() {
+  const query = useQuery({
+    queryKey: ["assets", "viewCounts"],
+    queryFn: async () => {
+      const counts = await Promise.all(
+        views.map(([view]) =>
+          invoke("count_assets", {
+            filter: viewFilters[view] ?? ({ kind: "all", rules: [] } as Filter),
+          }),
+        ),
+      );
+      return Object.fromEntries(views.map(([view], i) => [view, counts[i]]));
+    },
+    staleTime: 5_000,
+  });
+  return query.data ?? {};
+}
 
 export function Sidebar({
   location,
-  total,
   roots,
   busy,
   selection,
@@ -37,7 +71,6 @@ export function Sidebar({
   onError,
 }: {
   location: LibraryLocation;
-  total: number | undefined;
   roots: Source[];
   busy: boolean;
   selection: Selection;
@@ -62,18 +95,14 @@ export function Sidebar({
   onInteract: () => void;
   onError: (message: string) => void;
 }) {
-  const views: [LibraryView, "library" | "tag" | "missing", string][] = [
-    ["all", "library", "すべてのファイル"],
-    ["untagged", "tag", "タグなし"],
-    ["missing", "missing", "リンク切れ"],
-  ];
+  const counts = useViewCounts();
   return (
     <aside className="sidebar" onClickCapture={onInteract}>
       <div className="sidebar-topbar" data-tauri-drag-region="deep">
-        <span>ライブラリ</span>
+        <span className="toolbar-spacer" />
         <button
           aria-label="参照フォルダを追加"
-          title="フォルダを追加"
+          title="参照元のフォルダを追加"
           onClick={onAddFolder}
         >
           <Icon name="plus" />
@@ -87,60 +116,76 @@ export function Sidebar({
           <Icon name="refresh" />
         </button>
       </div>
-      <h1>
+      <h1 className="library-name">
         <span className="brand-mark">
           <Icon name="library" />
         </span>
         EagleClone
       </h1>
-      {views.map(([view, icon, label]) => (
-        <button
-          key={view}
-          className={
-            (view === "all" ? isHome(location) : location.libraryView === view)
-              ? "active"
-              : ""
-          }
-          onClick={() => onShowView(view)}
-        >
-          <Icon name={icon} />
-          {label}
-          {view === "all" && (
+      <nav className="sidebar-views" aria-label="ライブラリ">
+        {views.map(([view, icon, label]) => (
+          <button
+            key={view}
+            className={
+              (
+                view === "all"
+                  ? isHome(location)
+                  : location.libraryView === view
+              )
+                ? "nav-row active"
+                : "nav-row"
+            }
+            onClick={() => onShowView(view)}
+          >
+            <Icon name={icon} />
+            <span>{label}</span>
             <small className="nav-count">
-              {!location.source && !location.collection && !location.tag
-                ? total?.toLocaleString()
-                : ""}
+              {counts[view] ? counts[view].toLocaleString() : ""}
             </small>
+          </button>
+        ))}
+      </nav>
+      <div className="sidebar-scroll">
+        <SmartFolderPanel
+          active={location.collection?.id ?? null}
+          onSelect={onOpenCollection}
+          onContextMenu={onCollectionContext}
+        />
+        <CollectionPanel
+          active={location.collection?.id ?? null}
+          onSelect={onOpenCollection}
+          onContextMenu={onCollectionContext}
+          selection={selection}
+          selectedCount={selectedCount}
+          onError={onError}
+        />
+        <section aria-label="参照元">
+          <div className="section-heading">
+            <span className="eyebrow folder-heading">
+              参照元{roots.length ? ` (${roots.length})` : ""}
+            </span>
+            <button
+              aria-label="参照元のフォルダを追加"
+              title="参照元のフォルダを追加"
+              onClick={onAddFolder}
+            >
+              <Icon name="plus" />
+            </button>
+          </div>
+          {roots.length === 0 && (
+            <p className="smart-folder-empty">
+              ディスク上のフォルダを登録すると、中のファイルを一覧できます
+            </p>
           )}
-        </button>
-      ))}
-      <span className="eyebrow folder-heading">
-        フォルダ <small>{roots.length}</small>
-      </span>
-      <FolderTree
-        roots={roots}
-        active={location.source}
-        onSelect={onOpenFolder}
-        onContextMenu={onFolderContext}
-      />
-      <button className="sidebar-add" onClick={onAddFolder}>
-        <Icon name="plus" />
-        フォルダを追加
-      </button>
-      <SmartFolderPanel
-        active={location.collection?.id ?? null}
-        onSelect={onOpenCollection}
-        onContextMenu={onCollectionContext}
-      />
-      <CollectionPanel
-        active={location.collection?.id ?? null}
-        onSelect={onOpenCollection}
-        onContextMenu={onCollectionContext}
-        selection={selection}
-        selectedCount={selectedCount}
-        onError={onError}
-      />
-      <TagList active={location.tag} onSelect={onTag} />
+          <FolderTree
+            roots={roots}
+            active={location.source}
+            onSelect={onOpenFolder}
+            onContextMenu={onFolderContext}
+          />
+        </section>
+        <TagList active={location.tag} onSelect={onTag} />
+      </div>
       <div className="foot">
         <JobsPanel onError={onError} onDuplicates={onDuplicates} />
         <details className="library-tools">

@@ -63,7 +63,13 @@ async fn trash_hides_restores_and_emptied_files_stay_out_after_rescan() -> Resul
     cat.assign_collection(folder.id.clone(), vec![a.clone(), b.clone()], false)
         .await?;
 
-    assert_eq!(cat.trash_selection(ids(&[&a, &b])).await?, 2);
+    let mut moved = cat.trash_selection(ids(&[&a, &b])).await?;
+    moved.sort();
+    let mut expected = vec![a.clone(), b.clone()];
+    expected.sort();
+    assert_eq!(moved, expected);
+    // Trashing again moves nothing, so an undo never restores unrelated files.
+    assert!(cat.trash_selection(ids(&[&a])).await?.is_empty());
     // Trashed files leave every view, count, tag list and folder count.
     assert_eq!(names(&cat, ALL).await?, ["c.png"]);
     assert_eq!(cat.count(&ALL).await?, 1);
@@ -339,5 +345,38 @@ async fn recently_used_lists_opened_files_newest_first() -> Result<()> {
         page.items.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
         ["a", "b"]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn random_orders_differ_across_seeds_even_for_a_few_files() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cat = Catalog::open(dir.path()).await?;
+    for i in 0..4 {
+        sqlx::query("INSERT INTO assets(id,path,name,search) VALUES(?,?,?,?)")
+            .bind(format!("id{i}"))
+            .bind(format!("C:/f/{i}.png"))
+            .bind(format!("{i}.png"))
+            .bind("x")
+            .execute(&cat.db)
+            .await?;
+    }
+    let mut orders = std::collections::HashSet::new();
+    for seed in 0..40 {
+        let ids: Vec<String> = cat
+            .search(SearchRequest {
+                sort: Sort::Random,
+                seed: seed * 7919,
+                ..Default::default()
+            })
+            .await?
+            .items
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        orders.insert(ids.join(","));
+    }
+    // A rotation-only shuffle could produce at most 4 orders of 4 files.
+    assert!(orders.len() > 8, "only {} distinct orders", orders.len());
     Ok(())
 }

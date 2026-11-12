@@ -530,10 +530,15 @@ pub(crate) fn sort_value(request: &SearchRequest, alias: &str) -> String {
         // A multiplicative hash of the row number: cheap, stable for one seed,
         // and different for each seed. The seed is an integer, never text.
         Sort::Used => format!("{alias}.used_ms"),
-        Sort::Random => format!(
-            "((({alias}.rowid+{})*2654435761)%4294967291)",
-            request.seed.rem_euclid(1 << 31)
-        ),
+        Sort::Random => {
+            // The seed is scrambled here, then used as a multiplier and an XOR
+            // mask modulo the prime 2^31-1, so each seed gives its own order
+            // (not a rotation of one cycle). Each step maps distinct rows to
+            // distinct values, and every product stays far below i64::MAX.
+            let (multiplier, mask) = random_keys(request.seed);
+            let spread = format!("(({alias}.rowid*{multiplier})%2147483647)");
+            format!("(((({spread}|{mask})-({spread}&{mask}))*48271)%2147483647)")
+        }
     }
 }
 pub(crate) fn order(q: &mut QueryBuilder<'_, Sqlite>, request: &SearchRequest) {
@@ -560,6 +565,21 @@ fn numeric_only(filter: &Filter, depth: usize) -> bool {
         Filter::Text { value } => normalized(value).is_empty(),
         _ => false,
     }
+}
+/// Two 31-bit keys derived from the user's seed with splitmix64. The
+/// multiplier is never 0, so it permutes rows rather than collapsing them.
+fn random_keys(seed: i64) -> (i64, i64) {
+    let mut state = seed as u64;
+    let mut next = || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let multiplier = (next() % 2_147_483_646) as i64 + 1;
+    let mask = (next() & 0x7FFF_FFFF) as i64;
+    (multiplier, mask)
 }
 fn sort_index(sort: &Sort) -> Option<&'static str> {
     Some(match sort {

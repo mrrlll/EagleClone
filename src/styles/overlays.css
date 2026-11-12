@@ -271,3 +271,104 @@
   color: var(--fg-muted);
   font-size: var(--text-m);
 }
+
+/* Confirmation, as in docs/reference/eagle-trash-empty-confirm.png. */
+.confirm-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 31;
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: var(--space-3);
+  width: min(320px, calc(100vw - 48px));
+  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-4);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-dialog);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+  color: var(--fg);
+  font-size: var(--text-m);
+}
+.confirm-mark {
+  flex: 0 0 28px;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border-radius: 50%;
+  background: #f5a623;
+  color: #1c1c1f;
+  font-size: 16px;
+  font-weight: 800;
+}
+.confirm-body {
+  flex: 1;
+  min-width: 0;
+}
+.confirm-dialog h2 {
+  margin: 2px 0 var(--space-1);
+  font-size: var(--text-l);
+  font-weight: var(--weight-label);
+}
+.confirm-dialog p {
+  margin: 0;
+  color: var(--fg-secondary);
+  line-height: 1.6;
+}
+.confirm-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.confirm-actions button {
+  min-height: 30px;
+  padding: 0 var(--space-4);
+  background: var(--bg-select);
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--fg);
+  font-weight: var(--weight-label);
+}
+.confirm-actions button.primary {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+.confirm-actions button:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+/* Self-clearing notice with an optional action. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-5);
+  z-index: 70;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: min(560px, calc(100vw - 48px));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-m);
+}
+.toast span {
+  flex: 1;
+  min-width: 0;
+}
+.toast button {
+  height: 26px;
+  padding: 0 var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--accent-hover);
+  font-weight: var(--weight-label);
+}
+.toast button:hover:not(:disabled) {
+  background: var(--bg-control);
+}

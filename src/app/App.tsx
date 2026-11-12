@@ -52,6 +52,8 @@ import { Toolbar } from "../toolbar/Toolbar";
 import { Inspector } from "../inspector/Inspector";
 import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
+import { Toast, type ToastMessage } from "./Toast";
+import { ContextMenu } from "../ContextMenu";
 import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
@@ -138,8 +140,8 @@ export function App() {
   const descending = random ? false : recent ? true : preferences.descending;
   const inTrash = libraryView === "trash";
   const tagManager = libraryView === "tags";
+  const reshuffle = () => setSeed(Math.floor(Math.random() * 2 ** 31));
   function showView(view: typeof libraryView) {
-    if (view === "random") setSeed(Math.floor(Math.random() * 2 ** 31));
     setPreviewOpen(false);
     library.showView(view);
   }
@@ -172,6 +174,13 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropMessage, setDropMessage] = useState("");
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
+  const notify = (text: string, action?: ToastMessage["action"]) =>
+    setToast({ id: Date.now(), text, action });
+  const [trashMenu, setTrashMenu] = useState<{ x: number; y: number } | null>(
+    null,
+  );
   // Opening a file in the preview or a reader counts as using it (最近使用).
   useEffect(() => {
     if (previewOpen && selected)
@@ -541,6 +550,11 @@ export function App() {
       }
       if (e.ctrlKey || e.metaKey) return;
       if (element.closest("button:not(.tile)")) return;
+      if (random && e.key.toLowerCase() === "r" && !e.altKey) {
+        e.preventDefault();
+        reshuffle();
+        return;
+      }
       if (e.key === "Delete" && hasSelection && !pendingSelection && !inTrash) {
         e.preventDefault();
         void trashAction("trash", selection);
@@ -553,38 +567,76 @@ export function App() {
     }
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
-  }, [selected, scope, previewOpen, selection, inTrash, pendingSelection]);
+  }, [
+    selected,
+    scope,
+    previewOpen,
+    selection,
+    inTrash,
+    pendingSelection,
+    random,
+  ]);
   /** Trash, restore or permanently remove files, then report the result. */
   async function trashAction(
     action: "trash" | "restore" | "purge",
     target: Selection,
   ) {
-    const run = async () => {
-      const changed = await invoke(
-        action === "trash"
-          ? "trash_selection"
-          : action === "restore"
-            ? "restore_selection"
-            : "purge_selection",
-        { selection: target },
-      );
+    const done = async () => {
       useSelectionStore.getState().clear();
       setSelected(null);
       await qc.invalidateQueries();
-      setDropMessage(
-        `${changed.toLocaleString()} 件を${action === "trash" ? "ゴミ箱に移動しました（ゴミ箱から元に戻せます）" : action === "restore" ? "元に戻しました" : "ライブラリから削除しました"}`,
-      );
     };
-    if (action !== "purge") return run().catch((e) => setError(String(e)));
+    const restore = async (selection: Selection) => {
+      const changed = await invoke("restore_selection", { selection });
+      await done();
+      notify(`${changed.toLocaleString()} 件を元に戻しました`);
+    };
+    if (action === "trash")
+      return invoke("trash_selection", { selection: target })
+        .then(async (moved) => {
+          await done();
+          if (moved.length)
+            notify(
+              `${moved.length.toLocaleString()} 件をゴミ箱に移動しました`,
+              {
+                label: "元に戻す",
+                // Exactly the files this action moved, never a re-run query.
+                run: () =>
+                  void restore({ kind: "ids", ids: moved }).catch((e) =>
+                    setError(String(e)),
+                  ),
+              },
+            );
+        })
+        .catch((e) => setError(String(e)));
+    if (action === "restore")
+      return restore(target).catch((e) => setError(String(e)));
     setConfirm({
-      title: "ライブラリから完全に削除",
+      title: "完全に削除",
       message:
-        "選択したファイルをゴミ箱から削除します。タグ・メモ・フォルダの情報は元に戻せません。元ファイルは削除されず、同じ場所を再走査しても再登録されません。",
+        "選択したアイテムは復元できなくなります。このまま削除しますか？元ファイルは削除されず、同じ場所を再走査しても再登録されません。",
       action: "完全に削除",
-      danger: true,
-      run,
+      run: async () => {
+        const changed = await invoke("purge_selection", { selection: target });
+        await done();
+        notify(`${changed.toLocaleString()} 件をライブラリから削除しました`);
+      },
     });
   }
+  /** Every file in the trash, for 「すべての項目を復元」. */
+  const wholeTrash: Selection = {
+    kind: "query",
+    request: {
+      filter: { kind: "all", rules: [{ kind: "trash" }] },
+      sort: "name",
+      descending: false,
+      offset: 0,
+      seed: 0,
+    },
+    ranges: null,
+    excluded: [],
+    included: [],
+  };
   async function choose(directory: boolean) {
     const result = await open({
       directory,
@@ -699,6 +751,10 @@ export function App() {
           selection={selection}
           selectedCount={selectedCount}
           onShowView={showView}
+          onTrashContextMenu={(event) => {
+            event.preventDefault();
+            setTrashMenu({ x: event.clientX, y: event.clientY });
+          }}
           onOpenFolder={openFolder}
           onOpenCollection={library.openCollection}
           onAddFolder={() => void choose(true)}
@@ -736,6 +792,7 @@ export function App() {
               void whileBusy(() => invoke("find_duplicates"))
             }
             onRescan={() => void rescan()}
+            onReshuffle={random ? reshuffle : undefined}
           />
           {filterBarOpen && !inlinePreview && !tagManager && (
             <FilterBar
@@ -754,34 +811,6 @@ export function App() {
             />
           )}
           <div className="folder-view" hidden={!!inlinePreview || tagManager}>
-            {inTrash && (
-              <div className="trash-banner">
-                <p>
-                  ゴミ箱のファイルは一覧や検索に表示されません。元ファイルは削除されません。
-                </p>
-                <button
-                  disabled={!total}
-                  onClick={() =>
-                    setConfirm({
-                      title: "ゴミ箱を空にする",
-                      message: `ゴミ箱の ${total.toLocaleString()} 件をライブラリから削除します。タグ・メモ・フォルダの情報は元に戻せません。元ファイルは削除されず、同じ場所を再走査しても再登録されません。`,
-                      action: "ゴミ箱を空にする",
-                      danger: true,
-                      run: async () => {
-                        const changed = await invoke("empty_trash");
-                        useSelectionStore.getState().clear();
-                        await qc.invalidateQueries();
-                        setDropMessage(
-                          `${changed.toLocaleString()} 件をライブラリから削除しました`,
-                        );
-                      },
-                    })
-                  }
-                >
-                  ゴミ箱を空にする
-                </button>
-              </div>
-            )}
             {(busy || dropMessage) && (
               <div className="toolbar-notice" role="status">
                 {busy ? "ファイルを登録しています…" : dropMessage}
@@ -972,6 +1001,59 @@ export function App() {
       />
       {confirm && (
         <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      )}
+      {toast && <Toast toast={toast} onDismiss={dismissToast} />}
+      {trashMenu && (
+        <ContextMenu
+          x={trashMenu.x}
+          y={trashMenu.y}
+          title="ゴミ箱"
+          onClose={() => setTrashMenu(null)}
+          onError={setError}
+          groups={[
+            [
+              {
+                id: "empty-trash",
+                label: "ゴミ箱を空にする",
+                icon: "trash",
+                run: () =>
+                  setConfirm({
+                    title: "ゴミ箱を空にする",
+                    message:
+                      "これらのアイテムを復元することはできなくなります。このままゴミ箱を空にしますか？元ファイルは削除されず、同じ場所を再走査しても再登録されません。",
+                    action: "ゴミ箱を空にする",
+                    run: async () => {
+                      const changed = await invoke("empty_trash");
+                      useSelectionStore.getState().clear();
+                      await qc.invalidateQueries();
+                      notify(
+                        changed
+                          ? `${changed.toLocaleString()} 件をライブラリから削除しました`
+                          : "ゴミ箱は空です",
+                      );
+                    },
+                  }),
+              },
+              {
+                id: "restore-all",
+                label: "すべての項目を復元",
+                icon: "back",
+                run: () =>
+                  void invoke("restore_selection", { selection: wholeTrash })
+                    .then(async (changed) => {
+                      useSelectionStore.getState().clear();
+                      await qc.invalidateQueries();
+                      notify(
+                        changed
+                          ? `${changed.toLocaleString()} 件を元に戻しました`
+                          : "ゴミ箱は空です",
+                      );
+                    })
+                    .catch((e) => setError(String(e))),
+              },
+            ],
+          ]}
+        />
       )}
       {smartFolder.request && (
         <SmartFolderDialog

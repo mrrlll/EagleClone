@@ -33,6 +33,7 @@ export function Toolbar({
   onSelectAll,
   onFindDuplicates,
   onRescan,
+  onReshuffle,
 }: {
   /** The PDF or font shown in the centre pane, which replaces the library controls. */
   reader: Asset | null;
@@ -56,6 +57,8 @@ export function Toolbar({
   onSelectAll: () => void;
   onFindDuplicates: () => void;
   onRescan: () => void;
+  /** Shown in the random view: shuffle again (R). */
+  onReshuffle?: () => void;
 }) {
   const preferences = usePreferences();
   const { sort, descending, size } = preferences;
@@ -128,6 +131,16 @@ export function Toolbar({
       </div>
       <span className="toolbar-spacer" />
       <div className="header-actions" data-tauri-drag-region="false">
+        {onReshuffle && (
+          <button
+            className="header-icon"
+            aria-label="更新"
+            title="更新 (R)"
+            onClick={onReshuffle}
+          >
+            <Icon name="refresh" />
+          </button>
+        )}
         <button
           className="header-icon"
           aria-label="ファイルを登録"

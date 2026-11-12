@@ -354,7 +354,7 @@ async fn update_selection(
 async fn trash_selection(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
-) -> Result<u32, AppError> {
+) -> Result<Vec<String>, AppError> {
     cat.trash_selection(selection).await.map_err(command_error)
 }
 #[tauri::command]

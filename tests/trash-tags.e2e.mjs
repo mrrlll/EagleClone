@@ -161,7 +161,22 @@ try {
   ];
   await waitTiles(everything, "initial list");
 
-  // Delete moves the selection into the trash; restoring brings it back.
+  // Delete moves the selection into the trash without asking; the notice
+  // offers 「元に戻す」, which brings back exactly that file.
+  await (await tile("Poster wide.svg")).click();
+  await browser.keys("Delete");
+  await waitTiles(
+    everything.filter((n) => n !== "Poster wide.svg"),
+    "after Delete",
+  );
+  const toast = await browser.$(".toast");
+  await toast.waitForDisplayed();
+  assert.match(await toast.getText(), /1 件をゴミ箱に移動しました/);
+  await toast.$("button=元に戻す").click();
+  await waitTiles(everything, "after undo");
+  await browser.waitUntil(async () => (await navCount("ゴミ箱")) === "");
+
+  // Delete again; this time restore from the trash view instead.
   await (await tile("Poster wide.svg")).click();
   await browser.keys("Delete");
   await waitTiles(
@@ -171,7 +186,6 @@ try {
   await browser.waitUntil(async () => (await navCount("ゴミ箱")) === "1");
   await (await navRow("ゴミ箱")).click();
   await waitTiles(["Poster wide.svg"], "trash view");
-  await browser.$(".trash-banner").waitForDisplayed();
   await (await tile("Poster wide.svg")).click({ button: "right" });
   await (await menuItem("元に戻す")).click();
   await waitTiles([], "trash after restore");
@@ -196,7 +210,13 @@ try {
   await (await menuItem("ライブラリから完全に削除…")).click();
   await confirm("完全に削除");
   await waitTiles(["Poster tall.svg"], "after purge");
-  await browser.$("button=ゴミ箱を空にする").click();
+  // Emptying lives in the sidebar ゴミ箱 row's right-click menu, as in Eagle.
+  await (await navRow("ゴミ箱")).click({ button: "right" });
+  await (await menuItem("ゴミ箱を空にする")).click();
+  assert.match(
+    await browser.$(".confirm-dialog").getText(),
+    /これらのアイテムを復元することはできなくなります/,
+  );
   await confirm("ゴミ箱を空にする");
   await waitTiles([], "after emptying");
   await ipc("rescan");
@@ -350,7 +370,33 @@ try {
     ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
     "random view",
   );
-  report.checks.push("random view lists every file");
+  // The order survives leaving and coming back; only 更新 (or R) reshuffles.
+  const order = () =>
+    browser.execute(() =>
+      [...document.querySelectorAll(".tile .filename")].map((e) =>
+        e.textContent.trim(),
+      ),
+    );
+  const before = (await order()).join("|");
+  await (await navRow("すべて")).click();
+  await waitTiles(
+    ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
+    "left random",
+  );
+  await (await navRow("ランダム")).click();
+  await browser.waitUntil(async () => (await order()).length === 4);
+  assert.equal((await order()).join("|"), before);
+  let reshuffled = false;
+  // Four files have 24 orders, so a few presses are enough to see a change.
+  for (let i = 0; i < 8 && !reshuffled; i++) {
+    await browser.$('[aria-label="更新"]').click();
+    await browser.pause(400);
+    reshuffled = (await order()).join("|") !== before;
+  }
+  assert.ok(reshuffled, "更新 never changed the random order");
+  report.checks.push(
+    "random keeps its order when revisited and reshuffles with 更新",
+  );
   await browser.saveScreenshot(join(run, "random.png"));
   report.status = "passed";
   console.log(JSON.stringify(report));

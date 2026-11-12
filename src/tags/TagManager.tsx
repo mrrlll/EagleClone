@@ -272,7 +272,6 @@ export function TagManager({
                           title: "タグを削除",
                           message: `「${tag.name}」を ${tag.count.toLocaleString()} 件のファイルから外します。ファイル自体は残ります。`,
                           action: "削除する",
-                          danger: true,
                           run: () =>
                             invoke("delete_tag", { name: tag.name }).then(
                               refresh,

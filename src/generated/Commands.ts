@@ -115,7 +115,7 @@ export type Commands = {
   sources: { args: Record<string, never>; result: Array<Source>; error: AppError };
   tag_favorites: { args: Record<string, never>; result: Array<string>; error: AppError };
   tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };
-  trash_selection: { args: { selection: Selection }; result: number; error: AppError };
+  trash_selection: { args: { selection: Selection }; result: Array<string>; error: AppError };
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };
   update_selection: { args: { selection: Selection; patch: MetadataPatch }; result: number; error: AppError };
 };

@@ -84,6 +84,7 @@ export function Sidebar({
   selection,
   selectedCount,
   onShowView,
+  onTrashContextMenu,
   onOpenFolder,
   onOpenCollection,
   onAddFolder,
@@ -100,6 +101,8 @@ export function Sidebar({
   selection: Selection;
   selectedCount: number;
   onShowView: (view: LibraryView) => void;
+  /** Right-click on the ゴミ箱 row: empty it or restore everything. */
+  onTrashContextMenu: (event: React.MouseEvent) => void;
   onOpenFolder: (path: string, recursive?: boolean) => void;
   onOpenCollection: (collection: Collection | null) => void;
   onAddFolder: () => void;
@@ -159,6 +162,7 @@ export function Sidebar({
                 : "nav-row"
             }
             onClick={() => onShowView(view)}
+            onContextMenu={view === "trash" ? onTrashContextMenu : undefined}
           >
             <Icon name={icon} />
             <span>{label}</span>

@@ -23,22 +23,24 @@ fn bind_ids(q: &mut QueryBuilder<'_, Sqlite>, ids: &[String]) {
 }
 
 impl Catalog {
-    /// Moves the selected files into the trash. Returns how many changed.
-    pub async fn trash_selection(&self, selection: Selection) -> Result<u32> {
+    /// Moves the selected files into the trash. Returns the ids that moved,
+    /// so the caller can offer an undo for exactly those files.
+    pub async fn trash_selection(&self, selection: Selection) -> Result<Vec<String>> {
         let _guard = self.mutation_gate.write().await;
         let ids = self.resolve_selection(&selection).await?;
         ensure!(!ids.is_empty(), "ファイルを選択してください");
         let now = now_ms();
-        let mut changed = 0;
+        let mut moved = Vec::with_capacity(ids.len());
         let mut tx = self.db.begin().await?;
         for chunk in ids.chunks(500) {
             let mut q = QueryBuilder::new("UPDATE assets SET deleted_ms=");
             q.push_bind(now).push(" WHERE deleted_ms IS NULL AND");
             bind_ids(&mut q, chunk);
-            changed += q.build().execute(&mut *tx).await?.rows_affected();
+            q.push(" RETURNING id");
+            moved.extend(q.build_query_scalar::<String>().fetch_all(&mut *tx).await?);
         }
         tx.commit().await?;
-        Ok(changed as u32)
+        Ok(moved)
     }
     /// Takes the selected files out of the trash.
     pub async fn restore_selection(&self, selection: Selection) -> Result<u32> {

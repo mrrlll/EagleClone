@@ -153,6 +153,21 @@ async fn open_collector_page(
         .open_url(url, None::<&str>)
         .map_err(command_error)
 }
+/// Opens a link from a Markdown document in the default browser.
+#[tauri::command]
+fn open_link(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")) {
+        return Err(AppError::new(
+            catalog::error::ErrorCode::InvalidInput,
+            "http・https・mailto のリンクだけを開けます",
+        ));
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(command_error)
+}
 #[tauri::command]
 async fn setup_browser_collector(
     cat: State<'_, SharedCatalog>,
@@ -500,6 +515,90 @@ async fn assign_tag_group(
     cat.assign_tag_group(id, tags, remove)
         .await
         .map_err(command_error)
+}
+#[tauri::command]
+async fn plugin_settings(
+    cat: State<'_, SharedCatalog>,
+) -> Result<catalog::plugins::PluginSettings, AppError> {
+    cat.plugin_settings().await.map_err(command_error)
+}
+#[tauri::command]
+async fn save_plugin_settings(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    settings: catalog::plugins::PluginSettings,
+) -> Result<(), AppError> {
+    // A plugin that was just turned on picks up files skipped while it was off.
+    if cat.save_plugin_settings(settings).await.map_err(command_error)? {
+        jobs.submit(JobRequest::Rescan).map_err(command_error)?;
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn read_text_file(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<catalog::text_files::TextFile, AppError> {
+    cat.read_text(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn write_text_file(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    text: String,
+    revision: Option<String>,
+) -> Result<String, AppError> {
+    cat.write_text(&id, text, revision)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn sheet_open(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<catalog::sheets::SheetBook, AppError> {
+    cat.sheet_open(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn sheet_cells(
+    cat: State<'_, SharedCatalog>,
+    session: String,
+    range: catalog::sheets::CellRange,
+) -> Result<Vec<catalog::sheets::SheetCell>, AppError> {
+    cat.sheet_cells(&session, range).await.map_err(command_error)
+}
+#[tauri::command]
+async fn sheet_set(
+    cat: State<'_, SharedCatalog>,
+    session: String,
+    sheet: u32,
+    edits: Vec<catalog::sheets::CellEdit>,
+) -> Result<Vec<catalog::sheets::SheetInfo>, AppError> {
+    cat.sheet_set(&session, sheet, edits)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn sheet_restructure(
+    cat: State<'_, SharedCatalog>,
+    session: String,
+    change: catalog::sheets::Structure,
+) -> Result<Vec<catalog::sheets::SheetInfo>, AppError> {
+    cat.sheet_restructure(&session, change)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn sheet_save(
+    cat: State<'_, SharedCatalog>,
+    session: String,
+    force: bool,
+) -> Result<String, AppError> {
+    cat.sheet_save(&session, force).await.map_err(command_error)
+}
+#[tauri::command]
+fn sheet_close(cat: State<'_, SharedCatalog>, session: String) {
+    cat.sheet_close(&session)
 }
 #[tauri::command]
 async fn cache_stats(
@@ -933,6 +1032,17 @@ fn main() {
             reorder_tag_groups,
             tag_favorites,
             set_tag_favorite,
+            plugin_settings,
+            save_plugin_settings,
+            open_link,
+            read_text_file,
+            write_text_file,
+            sheet_open,
+            sheet_cells,
+            sheet_set,
+            sheet_restructure,
+            sheet_save,
+            sheet_close,
             cache_stats,
             clear_cache,
             selection_summary,

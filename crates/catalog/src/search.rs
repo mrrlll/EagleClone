@@ -135,10 +135,12 @@ fn scoped(
     color_exists: bool,
 ) -> Result<()> {
     q.push(if mentions_trash(f) {
-        "a.purged=0 AND ("
+        "a.purged=0 AND "
     } else {
-        "a.deleted_ms IS NULL AND ("
+        "a.deleted_ms IS NULL AND "
     });
+    // Files of a plugin that is turned off stay registered but out of sight.
+    q.push("a.format NOT IN (SELECT format FROM hidden_formats) AND (");
     predicate_with_color(q, f, 0, color_exists)?;
     q.push(")");
     Ok(())
@@ -257,8 +259,17 @@ fn predicate_with_color(
                     crate::MediaKind::Video => (crate::video::EXTENSIONS.to_vec(), false),
                     crate::MediaKind::Audio => (crate::audio::EXTENSIONS.to_vec(), false),
                     crate::MediaKind::Font => (fonts.to_vec(), false),
+                    crate::MediaKind::Document => (crate::documents::TEXT.to_vec(), false),
+                    crate::MediaKind::Sheet => (crate::documents::SHEETS.to_vec(), false),
                     crate::MediaKind::Image => (
-                        [crate::video::EXTENSIONS, crate::audio::EXTENSIONS, fonts].concat(),
+                        [
+                            crate::video::EXTENSIONS,
+                            crate::audio::EXTENSIONS,
+                            fonts,
+                            crate::documents::TEXT,
+                            crate::documents::SHEETS,
+                        ]
+                        .concat(),
                         true,
                     ),
                 };
@@ -607,7 +618,7 @@ impl Catalog {
         // A standalone indexed search can count its candidates directly. In
         // particular, color counts must not perform 100k random asset lookups.
         let any_trashed: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM assets WHERE deleted_ms IS NOT NULL)",
+            "SELECT EXISTS(SELECT 1 FROM assets WHERE deleted_ms IS NOT NULL) OR EXISTS(SELECT 1 FROM assets WHERE format IN (SELECT format FROM hidden_formats))",
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -680,11 +691,7 @@ impl Catalog {
 }
 pub(crate) fn asset_from_row(r: &sqlx::sqlite::SqliteRow) -> Asset {
     let path: String = r.get("path");
-    let kind = if crate::audio::supported(std::path::Path::new(&path)){crate::MediaKind::Audio} else if crate::fonts::supported(std::path::Path::new(&path)){crate::MediaKind::Font} else if crate::video::supported(std::path::Path::new(&path)) {
-        crate::MediaKind::Video
-    } else {
-        crate::MediaKind::Image
-    };
+    let kind = crate::documents::kind_of(std::path::Path::new(&path));
     Asset {
         id: r.get("id"),
         path,

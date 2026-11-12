@@ -128,7 +128,11 @@ export const AssetTile = memo(function AssetTile({
           ? "リンク切れ"
           : asset.kind === "font"
             ? "フォント"
-            : asset.kind === "audio"
+            : asset.kind === "document"
+              ? "ドキュメント"
+              : asset.kind === "sheet"
+                ? "シート"
+                : asset.kind === "audio"
               ? `♫ ${asset.duration_ms == null ? "音声" : `${Math.floor(asset.duration_ms / 60000)}:${String(Math.floor(asset.duration_ms / 1000) % 60).padStart(2, "0")}`}`
               : `${asset.width} × ${asset.height}`}
       </small>

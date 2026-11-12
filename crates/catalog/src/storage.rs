@@ -361,6 +361,16 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS tag_favorites(tag TEXT PRIMARY KEY); PRAGMA user_version=17;").execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(db)
+        .await?;
+    if version < 18 {
+        // Formats of plugins that are turned off. Their files stay registered
+        // but are left out of every search; the sheet plugin starts off.
+        let mut tx = db.begin().await?;
+        sqlx::raw_sql("CREATE TABLE IF NOT EXISTS hidden_formats(format TEXT PRIMARY KEY); INSERT OR IGNORE INTO hidden_formats VALUES('csv'),('tsv'),('xlsx'),('xlsm'); CREATE INDEX IF NOT EXISTS asset_format ON assets(format); PRAGMA user_version=18;").execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

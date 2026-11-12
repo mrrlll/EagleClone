@@ -165,6 +165,8 @@ export const kindLabels: Record<MediaKind, string> = {
   video: "動画",
   audio: "音声",
   font: "フォント",
+  document: "ドキュメント",
+  sheet: "シート",
 };
 export const shapeLabels: Record<Shape, string> = {
   landscape: "横長",

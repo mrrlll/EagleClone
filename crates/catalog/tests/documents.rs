@@ -1,0 +1,279 @@
+use anyhow::Result;
+use catalog::{
+    error::{AppError, ErrorCode},
+    plugins::PluginSettings,
+    search::{Filter, SearchRequest},
+    sheets::{CellEdit, CellRange},
+    Catalog, MediaKind,
+};
+use std::path::Path;
+
+async fn names(cat: &Catalog, filter: Filter) -> Result<Vec<String>> {
+    let mut names: Vec<String> = cat
+        .search(SearchRequest {
+            filter,
+            ..Default::default()
+        })
+        .await?
+        .items
+        .into_iter()
+        .map(|a| a.name)
+        .collect();
+    names.sort();
+    Ok(names)
+}
+const ALL: Filter = Filter::All { rules: vec![] };
+async fn id(cat: &Catalog, name: &str) -> Result<String> {
+    Ok(cat
+        .search(SearchRequest::default())
+        .await?
+        .items
+        .into_iter()
+        .find(|a| a.name == name)
+        .unwrap()
+        .id)
+}
+fn write(dir: &Path, name: &str, bytes: impl AsRef<[u8]>) {
+    std::fs::write(dir.join(name), bytes).unwrap();
+}
+
+#[tokio::test]
+async fn documents_register_and_sheets_follow_the_plugin_switch() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let originals = dir.path().join("originals");
+    std::fs::create_dir(&originals)?;
+    write(&originals, "memo.md", "# 見出し\n\n- [ ] やること\n");
+    write(&originals, "note.txt", "ただのメモ");
+    write(&originals, "data.json", "{\"a\": 1}");
+    write(&originals, "table.csv", "a,b\n1,2\n");
+    std::fs::copy(
+        "tests/fixtures/excel-formulas.xlsx",
+        originals.join("book.xlsx"),
+    )?;
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    assert!(!cat.plugin_settings().await?.sheets);
+    cat.register(vec![originals.to_string_lossy().into()]).await?;
+    assert_eq!(
+        names(&cat, ALL).await?,
+        ["data.json", "memo.md", "note.txt"]
+    );
+    let page = cat.search(SearchRequest::default()).await?;
+    for asset in &page.items {
+        assert_eq!(asset.kind, MediaKind::Document);
+        assert!(Path::new(asset.thumbnail.as_deref().unwrap()).exists());
+    }
+    assert_eq!(
+        names(
+            &cat,
+            Filter::Kinds {
+                values: vec![MediaKind::Image]
+            }
+        )
+        .await?,
+        Vec::<String>::new()
+    );
+
+    // Turning the plugin on asks for a rescan, which registers the sheets.
+    assert!(cat.save_plugin_settings(PluginSettings { sheets: true }).await?);
+    cat.rescan().await?;
+    assert_eq!(
+        names(
+            &cat,
+            Filter::Kinds {
+                values: vec![MediaKind::Sheet]
+            }
+        )
+        .await?,
+        ["book.xlsx", "table.csv"]
+    );
+    assert_eq!(cat.count(&ALL).await?, 5);
+
+    // Off again: the sheets stay registered but out of sight, then come back.
+    assert!(!cat.save_plugin_settings(PluginSettings { sheets: false }).await?);
+    assert_eq!(names(&cat, ALL).await?.len(), 3);
+    assert_eq!(cat.count(&ALL).await?, 3);
+    assert!(cat.sheet_open(&id(&cat, "memo.md").await?).await.is_err());
+    cat.save_plugin_settings(PluginSettings { sheets: true }).await?;
+    assert_eq!(names(&cat, ALL).await?.len(), 5);
+
+    // The setting is kept with the library.
+    drop(cat);
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    assert!(cat.plugin_settings().await?.sheets);
+    Ok(())
+}
+
+#[tokio::test]
+async fn text_edits_are_written_back_unless_the_file_changed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let originals = dir.path().join("originals");
+    std::fs::create_dir(&originals)?;
+    let sjis = encoding_rs::SHIFT_JIS.encode("一行目\r\n二行目\r\n").0;
+    write(&originals, "memo.txt", &sjis);
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    cat.register(vec![originals.to_string_lossy().into()]).await?;
+    let id = id(&cat, "memo.txt").await?;
+    let file = cat.read_text(&id).await?;
+    assert_eq!(file.text, "一行目\n二行目\n");
+    assert!(file.crlf && !file.read_only);
+
+    let revision = cat
+        .write_text(&id, "一行目\n変更\n".into(), Some(file.revision.clone()))
+        .await?;
+    assert_eq!(
+        std::fs::read(originals.join("memo.txt"))?,
+        encoding_rs::SHIFT_JIS.encode("一行目\r\n変更\r\n").0.as_ref()
+    );
+    assert_ne!(revision, file.revision);
+    // An old revision is refused: the file changed since it was loaded.
+    let stale = cat
+        .write_text(&id, "古い内容".into(), Some(file.revision))
+        .await
+        .unwrap_err();
+    assert_eq!(AppError::from(stale).code, ErrorCode::Conflict);
+    // Overwriting on purpose works, and the size in the library follows.
+    cat.write_text(&id, "上書き".into(), None).await?;
+    let asset = cat.asset(&id).await?;
+    assert_eq!(asset.size, encoding_rs::SHIFT_JIS.encode("上書き").0.len() as i64);
+    // Still the same entry after a rescan.
+    cat.rescan().await?;
+    assert_eq!(names(&cat, ALL).await?, ["memo.txt"]);
+    assert_eq!(cat.read_text(&id).await?.text, "上書き");
+    Ok(())
+}
+
+#[tokio::test]
+async fn excel_formulas_match_excel_and_csv_edits_save() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let originals = dir.path().join("originals");
+    std::fs::create_dir(&originals)?;
+    std::fs::copy(
+        "tests/fixtures/excel-formulas.xlsx",
+        originals.join("book.xlsx"),
+    )?;
+    write(&originals, "sum.csv", "品名,数\nA,1\nB,2\n合計,=SUM(B2:B3)\n");
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    cat.save_plugin_settings(PluginSettings { sheets: true }).await?;
+    cat.register(vec![originals.to_string_lossy().into()]).await?;
+
+    let book = cat.sheet_open(&id(&cat, "book.xlsx").await?).await?;
+    assert!(!book.editable);
+    let sheets: Vec<_> = book.sheets.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(sheets, ["売上", "集計"]);
+    assert_eq!(book.sheets[0].merged.len(), 1);
+    let cells = cat
+        .sheet_cells(
+            &book.session,
+            CellRange {
+                sheet: 1,
+                top: 1,
+                left: 1,
+                bottom: 18,
+                right: 4,
+            },
+        )
+        .await?;
+    let text = |row: i32, column: i32| {
+        cells
+            .iter()
+            .find(|c| c.row == row && c.column == column)
+            .map(|c| c.text.clone())
+            .unwrap_or_default()
+    };
+    // Values Excel calculated for the same workbook (see the fixture script).
+    let expected = [
+        "3260",
+        "多い",
+        "900",
+        "300",
+        "238",
+        "2",
+        "2360",
+        "2026/11/12",
+        "2026/11/12",
+        "2026/12/31",
+        "33.93",
+        "りんご、みかん、ぶどう、もも",
+        "もも",
+        "7",
+        "エラー",
+        "21",
+        "3260",
+        "みかです",
+    ];
+    for (i, value) in expected.iter().enumerate() {
+        assert_eq!(text(i as i32 + 1, 1), *value, "A{}", i + 1);
+    }
+    assert_eq!(
+        (1..=4).map(|r| text(r, 3)).collect::<Vec<_>>(),
+        ["450", "300", "120", "80"]
+    );
+    let formula = cells.iter().find(|c| c.row == 13 && c.column == 1).unwrap();
+    assert!(formula.input.starts_with("=INDEX("));
+    // Edits recalculate, but an Excel file is never written.
+    cat.sheet_set(
+        &book.session,
+        0,
+        vec![CellEdit {
+            row: 2,
+            column: 3,
+            input: "100".into(),
+        }],
+    )
+    .await?;
+    let total = cat
+        .sheet_cells(
+            &book.session,
+            CellRange {
+                sheet: 1,
+                top: 1,
+                left: 1,
+                bottom: 1,
+                right: 1,
+            },
+        )
+        .await?;
+    assert_eq!(total[0].text, "14900");
+    let before = std::fs::read(originals.join("book.xlsx"))?;
+    assert!(cat.sheet_save(&book.session, false).await.is_err());
+    assert_eq!(std::fs::read(originals.join("book.xlsx"))?, before);
+
+    let csv = cat.sheet_open(&id(&cat, "sum.csv").await?).await?;
+    assert!(csv.editable);
+    cat.sheet_set(
+        &csv.session,
+        0,
+        vec![CellEdit {
+            row: 3,
+            column: 2,
+            input: "40".into(),
+        }],
+    )
+    .await?;
+    let sum = cat
+        .sheet_cells(
+            &csv.session,
+            CellRange {
+                sheet: 0,
+                top: 4,
+                left: 2,
+                bottom: 4,
+                right: 2,
+            },
+        )
+        .await?;
+    assert_eq!((sum[0].text.as_str(), sum[0].input.as_str()), ("41", "=SUM(B2:B3)"));
+    cat.sheet_save(&csv.session, false).await?;
+    assert_eq!(
+        std::fs::read_to_string(originals.join("sum.csv"))?,
+        "品名,数\nA,1\nB,40\n合計,=SUM(B2:B3)\n"
+    );
+    // A change made elsewhere is not overwritten.
+    write(&originals, "sum.csv", "外部の変更\n");
+    assert!(cat.sheet_save(&csv.session, false).await.is_err());
+    assert_eq!(
+        std::fs::read_to_string(originals.join("sum.csv"))?,
+        "外部の変更\n"
+    );
+    Ok(())
+}

@@ -1,0 +1,278 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { remote } from "webdriverio";
+
+// Text documents (Markdown live preview, autosave, conflicts, JSON) and the
+// CSV・Excel plugin (sheet view, formulas, CSV saving) in the real app.
+const root = resolve(import.meta.dirname, "..");
+const run = await mkdtemp(join(root, "target", "documents-"));
+const data = join(run, "library");
+const originals = join(run, "Notes");
+await mkdir(originals);
+await mkdir(data);
+const memo = join(originals, "memo.md");
+const json = join(originals, "data.json");
+const csv = join(originals, "prices.csv");
+const book = join(originals, "book.xlsx");
+await writeFile(
+  memo,
+  [
+    "# 買い物メモ",
+    "",
+    "**太字**と*斜体*と`コード`",
+    "",
+    "- [ ] 牛乳",
+    "- りんご",
+    "",
+    "> 引用",
+    "",
+    "| 品名 | 数 |",
+    "| --- | ---: |",
+    "| 卵 | 6 |",
+    "",
+    "[リンク](https://example.com)",
+    "",
+  ].join("\n"),
+);
+await writeFile(json, '{"a":1,"b":[1,2]}');
+await writeFile(join(originals, "note.txt"), "ただのメモ\n");
+await writeFile(
+  csv,
+  "品名,単価,数量,小計\nりんご,120,3,=B2*C2\nみかん,80,10,=B3*C3\n合計,,,=SUM(D2:D3)\n",
+);
+await copyFile(join(root, "crates/catalog/tests/fixtures/excel-formulas.xlsx"), book);
+const bookBytes = await readFile(book);
+
+const driver = spawn(
+  join(process.env.USERPROFILE, ".cargo/bin/tauri-driver.exe"),
+  [
+    "--port",
+    "4509",
+    "--native-port",
+    "4510",
+    "--native-driver",
+    join(root, "target/webdriver/msedgedriver.exe"),
+  ],
+  {
+    windowsHide: true,
+    env: { ...process.env, EAGLECLONE_TEST_DATA_DIR: data },
+    stdio: ["ignore", "pipe", "pipe"],
+  },
+);
+let log = "",
+  browser;
+driver.stdout.on("data", (v) => (log += v));
+driver.stderr.on("data", (v) => (log += v));
+const report = { run, checks: [] };
+async function ipc(command, args = {}) {
+  const result = await browser.executeAsync(
+    (command, args, done) =>
+      window.__TAURI_INTERNALS__.invoke(command, args).then(
+        (value) => done({ value }),
+        (error) => done({ error: error?.message ?? String(error) }),
+      ),
+    command,
+    args,
+  );
+  if (result.error) throw Error(result.error);
+  return result.value;
+}
+async function tile(name) {
+  for (const element of await browser.$$(".tile"))
+    if ((await element.$(".filename").getText()) === name) return element;
+  throw Error(`no tile ${name}`);
+}
+async function open(name) {
+  await (await tile(name)).doubleClick();
+}
+const lines = () =>
+  browser.execute(() =>
+    [...document.querySelectorAll(".document-editor .cm-line")].map((l) => l.textContent),
+  );
+async function waitFile(path, test, message) {
+  await browser.waitUntil(async () => test(await readFile(path, "utf8")), {
+    timeout: 10000,
+    timeoutMsg: `${message}: ${await readFile(path, "utf8")}`,
+  });
+}
+const saveState = () => browser.$(".document-save-state").getText();
+const cellText = (name) =>
+  browser.execute(
+    (name) => document.querySelector(`.sheet-view [data-cell="${name}"]`)?.textContent ?? null,
+    name,
+  );
+async function waitCell(name, text) {
+  await browser.waitUntil(async () => (await cellText(name)) === text, {
+    timeout: 10000,
+    timeoutMsg: `${name}: got ${await cellText(name)}`,
+  });
+}
+async function backToList() {
+  await browser.keys("Escape");
+  await browser.$(".folder-view").waitForDisplayed();
+}
+
+try {
+  await new Promise((done) => setTimeout(done, 1500));
+  browser = await remote({
+    hostname: "127.0.0.1",
+    port: 4509,
+    logLevel: "error",
+    connectionRetryCount: 0,
+    connectionRetryTimeout: 30000,
+    capabilities: {
+      "tauri:options": {
+        application: join(root, "target/debug/eagleclone.exe"),
+      },
+    },
+  });
+  await browser.setWindowSize(1440, 900);
+  await browser.waitUntil(
+    () => browser.execute(() => !!window.__TAURI_INTERNALS__?.invoke),
+    { timeout: 15000 },
+  );
+  await ipc("register_sources", { paths: [originals] });
+  // The sheet plugin starts off, so only the three documents are listed.
+  await browser.waitUntil(
+    async () => (await ipc("search_assets", { request: {} })).total === 3,
+    { timeout: 30000 },
+  );
+  await browser.$(".tile").waitForDisplayed();
+  report.checks.push("txt, md and json are registered; csv and xlsx wait for the plugin");
+
+  // Markdown: syntax hidden away from the cursor, checkbox, autosave.
+  await open("memo.md");
+  const editor = await browser.$(".document-markdown .cm-content");
+  await editor.waitForDisplayed();
+  await browser.waitUntil(async () => (await lines()).length > 5);
+  let shown = await lines();
+  assert.equal(shown[2], "太字と斜体とコード", "marks hidden on other lines");
+  assert.equal(shown[5], "• りんご");
+  assert.ok(await browser.$(".cm-md-h1").isExisting(), "heading styled");
+  assert.ok(await browser.$("table.cm-md-table").isExisting(), "table rendered");
+  assert.equal(shown.at(-2), "リンク");
+  // Moving onto the bold line shows its marks for editing.
+  await (await browser.$$(".document-editor .cm-line"))[2].click();
+  await browser.waitUntil(async () => (await lines())[2] === "**太字**と*斜体*と`コード`", {
+    timeoutMsg: "marks shown on the cursor line",
+  });
+  await browser.$("input.cm-md-task").click();
+  await waitFile(memo, (t) => t.includes("- [x] 牛乳"), "checkbox saved");
+  await browser.waitUntil(async () => (await saveState()) === "保存済み");
+  // Typing at the end is saved about a second later.
+  await editor.click();
+  await browser.keys(["Control", "End"]);
+  await browser.keys("追記した行");
+  await waitFile(memo, (t) => t.endsWith("追記した行"), "typed text saved");
+  report.checks.push("markdown live preview: marks hidden off the cursor line, checkbox and typing autosave");
+
+  // A change made in another app is not overwritten without asking.
+  await writeFile(memo, "外部で書き換えた\n");
+  await browser.keys("！");
+  await browser.$(".document-conflict").waitForDisplayed({ timeout: 10000 });
+  assert.equal(await readFile(memo, "utf8"), "外部で書き換えた\n");
+  await browser.$(".document-conflict").$("button=この内容で上書き").click();
+  await waitFile(memo, (t) => t.endsWith("追記した行！"), "overwrite after conflict");
+  await browser.waitUntil(async () => (await saveState()) === "保存済み");
+  assert.equal(await browser.$(".document-reader .error").isExisting(), false, "no save error");
+  await browser.$(".document-markdown").saveScreenshot(join(run, "markdown.png"));
+  await backToList();
+  report.checks.push("conflict notice when the file changed elsewhere; overwrite on request");
+
+  // JSON: format and save.
+  await open("data.json");
+  await browser.$(".document-json .cm-content").waitForDisplayed();
+  await browser.$("button=整形").click();
+  await waitFile(json, (t) => t === '{\n  "a": 1,\n  "b": [\n    1,\n    2\n  ]\n}\n', "json formatted");
+  await backToList();
+  report.checks.push("json formats and saves");
+
+  // Plugin on: the sheets are found by a rescan.
+  await browser.$(".library-tools summary").click();
+  await browser.$("button=プラグイン").click();
+  const dialog = await browser.$(".plugin-dialog");
+  await dialog.waitForDisplayed();
+  await dialog.$('[aria-label="CSV・Excel プラグイン"]').click();
+  await browser.waitUntil(
+    async () => (await ipc("search_assets", { request: {} })).total === 5,
+    { timeout: 30000, timeoutMsg: "sheets registered after turning the plugin on" },
+  );
+  await browser.keys("Escape");
+  await dialog.waitForExist({ reverse: true });
+  await browser.waitUntil(async () => {
+    try {
+      await tile("prices.csv");
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  await browser.waitUntil(() =>
+    browser.execute(() =>
+      {
+        const images = [...document.querySelectorAll(".tile img")];
+        return images.length === 5 && images.every((img) => img.complete && img.naturalWidth > 0);
+      },
+    ),
+    { timeout: 30000, timeoutMsg: "thumbnails for every document and sheet" },
+  );
+  await browser.saveScreenshot(join(run, "documents-grid.png"));
+  report.checks.push("turning the CSV・Excel plugin on registers the sheets");
+
+  // CSV: formulas calculate, edits recalculate and are saved as written.
+  await open("prices.csv");
+  await browser.$(".sheet-view .sheet-scroller").waitForDisplayed();
+  await waitCell("D2", "360");
+  await waitCell("D4", "1160");
+  await browser.keys(["ArrowDown", "ArrowRight", "ArrowRight"]);
+  assert.equal(await browser.$(".sheet-name-box").getText(), "C2");
+  assert.equal(await browser.$(".sheet-formula").getValue(), "3");
+  await browser.keys(["1", "0", "Enter"]);
+  await waitCell("D2", "1200");
+  await waitCell("D4", "2000");
+  await browser.keys(["ArrowUp", "ArrowRight"]);
+  assert.equal(await browser.$(".sheet-formula").getValue(), "=B2*C2");
+  await waitFile(
+    csv,
+    (t) => t === "品名,単価,数量,小計\nりんご,120,10,=B2*C2\nみかん,80,10,=B3*C3\n合計,,,=SUM(D2:D3)\n",
+    "csv saved with formulas",
+  );
+  await browser.$(".sheet-view").saveScreenshot(join(run, "sheet-csv.png"));
+  await backToList();
+  report.checks.push("csv: formulas, edit and recalculation, saved with formulas kept");
+
+  // Excel: calculated values match Excel; edits never touch the file.
+  await open("book.xlsx");
+  await browser.$(".sheet-view .sheet-scroller").waitForDisplayed();
+  await browser.$(".sheet-tabs").$("button=集計").click();
+  await waitCell("A1", "3260");
+  await waitCell("A3", "900");
+  await waitCell("A12", "りんご、みかん、ぶどう、もも");
+  assert.match(await browser.$(".sheet-view .document-notice").getText(), /保存されません/);
+  await browser.$(".sheet-tabs").$("button=売上").click();
+  await waitCell("A2", "りんご");
+  await browser.keys(["ArrowDown", "ArrowRight", "ArrowRight"]);
+  await browser.keys(["1", "0", "0", "Enter"]);
+  await browser.$(".sheet-tabs").$("button=集計").click();
+  await waitCell("A1", "14900");
+  await browser.$(".sheet-view").saveScreenshot(join(run, "sheet-xlsx.png"));
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.deepEqual(await readFile(book), bookBytes, "xlsx unchanged");
+  await backToList();
+  report.checks.push("xlsx: values match Excel, sheet tabs, edits recalculate but the file is untouched");
+  report.status = "passed";
+  console.log(JSON.stringify(report, null, 2));
+} catch (error) {
+  report.status = "failed";
+  report.error = String(error);
+  if (browser)
+    await browser.saveScreenshot(join(run, "failure.png")).catch(() => {});
+  throw error;
+} finally {
+  await writeFile(join(run, "report.json"), JSON.stringify(report, null, 2));
+  await writeFile(join(run, "driver.log"), log);
+  if (browser) await browser.deleteSession().catch(() => {});
+  driver.kill();
+}

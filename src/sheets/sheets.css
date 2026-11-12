@@ -1,0 +1,277 @@
+/* CSV / Excel sheet view. The grid itself is light, like a spreadsheet. */
+.sheet-view {
+  --sheet-grid: #e1e3e6;
+  --sheet-header: #f3f4f6;
+  --sheet-header-fg: #5f6670;
+  --sheet-header-selected: #dfe8f6;
+  --sheet-selection: rgba(46, 124, 246, 0.12);
+  --sheet-accent: #1f6fe5;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  color: var(--fg);
+}
+.sheet-loading {
+  margin: auto;
+  color: var(--fg-muted);
+}
+.sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 38px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sheet-name-box {
+  min-width: 84px;
+  padding: 3px 8px;
+  border-radius: var(--radius-s);
+  background: var(--bg-input);
+  color: var(--fg-secondary);
+  font-family: Consolas, monospace;
+  font-size: var(--text-m);
+}
+.sheet-fx {
+  color: var(--fg-muted);
+  font-style: italic;
+  font-family: Georgia, serif;
+}
+.sheet-formula {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  font-family: Consolas, "BIZ UDGothic", monospace;
+  font-size: var(--text-m);
+}
+.sheet-formula:focus {
+  border-color: var(--accent-hover);
+  outline: 0;
+}
+.sheet-scroller {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #ffffff;
+  color: #1f2328;
+  user-select: none;
+  outline: 0;
+}
+.sheet-canvas {
+  position: relative;
+}
+.sheet-layer,
+.sheet-cells {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.sheet-cell {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  border-right: 1px solid var(--sheet-grid);
+  border-bottom: 1px solid var(--sheet-grid);
+  background: #ffffff;
+  font-family: "Yu Gothic UI", "Meiryo UI", sans-serif;
+  font-size: 12.5px;
+  line-height: 19px;
+}
+.sheet-cell.wrap {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.sheet-cell.error-value {
+  color: #c4372b;
+}
+.sheet-line-v,
+.sheet-line-h {
+  position: absolute;
+  background: var(--sheet-grid);
+  pointer-events: none;
+}
+.sheet-line-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.sheet-line-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.sheet-selection {
+  position: absolute;
+  z-index: 2;
+  background: var(--sheet-selection);
+  border: 1px solid var(--sheet-accent);
+  pointer-events: none;
+}
+.sheet-active {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  border: 2px solid var(--sheet-accent);
+  pointer-events: none;
+}
+.sheet-input {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  opacity: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-family: "Yu Gothic UI", "Meiryo UI", sans-serif;
+  font-size: 12.5px;
+  line-height: 19px;
+  white-space: pre;
+}
+.sheet-input.editing {
+  opacity: 1;
+  min-width: 120px;
+  padding-top: 1px;
+  background: #ffffff;
+  color: #1f2328;
+  caret-color: #1f2328;
+  border: 2px solid var(--sheet-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  field-sizing: content;
+}
+
+/* Sticky headers and frozen panes, stacked at the top-left. */
+.sheet-column-headers,
+.sheet-row-headers,
+.sheet-frozen-rows,
+.sheet-frozen-columns {
+  position: sticky;
+}
+.sheet-column-headers {
+  top: 0;
+  z-index: 8;
+  height: 22px;
+  margin-bottom: -22px;
+  background: var(--sheet-header);
+  border-bottom: 1px solid #c9ccd1;
+}
+.sheet-row-headers {
+  left: 0;
+  z-index: 7;
+  width: 46px;
+  margin-bottom: calc(-1 * var(--h, 0px));
+  background: var(--sheet-header);
+  border-right: 1px solid #c9ccd1;
+}
+.sheet-column-headers .sheet-header-pin {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  height: 22px;
+  background: var(--sheet-header);
+}
+.sheet-row-headers .sheet-header-pin {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 46px;
+  background: var(--sheet-header);
+}
+.sheet-column-headers div div,
+.sheet-column-headers > div:not(.sheet-header-pin),
+.sheet-row-headers div div,
+.sheet-row-headers > div:not(.sheet-header-pin) {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  color: var(--sheet-header-fg);
+  font-size: 11.5px;
+}
+.sheet-column-headers div div,
+.sheet-column-headers > div:not(.sheet-header-pin) {
+  top: 0;
+  height: 22px;
+  border-right: 1px solid var(--sheet-grid);
+}
+.sheet-row-headers div div,
+.sheet-row-headers > div:not(.sheet-header-pin) {
+  left: 0;
+  width: 46px;
+  border-bottom: 1px solid var(--sheet-grid);
+}
+.sheet-column-headers .selected,
+.sheet-row-headers .selected {
+  background: var(--sheet-header-selected);
+  color: var(--sheet-accent);
+  font-weight: 600;
+}
+.sheet-frozen-rows {
+  z-index: 6;
+  background: #ffffff;
+  border-bottom: 2px solid #b6bcc4;
+}
+.sheet-frozen-columns {
+  left: 0;
+  z-index: 5;
+  background: #ffffff;
+  border-right: 2px solid #b6bcc4;
+}
+.sheet-frozen-corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #ffffff;
+  border-right: 2px solid #b6bcc4;
+}
+
+/* Bottom bar: sheet tabs and the selection summary */
+.sheet-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+.sheet-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+}
+.sheet-tabs button {
+  height: 26px;
+  padding: 0 14px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--fg-secondary);
+  white-space: nowrap;
+}
+.sheet-tabs button:hover:not(:disabled) {
+  background: var(--bg-control);
+}
+.sheet-tabs button[aria-selected="true"] {
+  background: var(--bg-control-hover);
+  color: var(--fg);
+  font-weight: var(--weight-label);
+}
+.sheet-summary {
+  color: var(--fg-secondary);
+  white-space: nowrap;
+}

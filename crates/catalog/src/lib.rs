@@ -12,6 +12,7 @@ pub mod capture;
 pub mod collections;
 pub mod collector;
 pub mod colors;
+pub mod documents;
 pub mod duplicates;
 pub mod error;
 mod formats;
@@ -25,9 +26,12 @@ pub mod preview;
 mod recovery;
 mod render_queue;
 pub mod screenshot;
+pub mod plugins;
 pub mod search;
 pub mod selection;
+pub mod sheets;
 pub mod tags;
+pub mod text_files;
 pub mod trash;
 pub mod tag_groups;
 mod used;
@@ -46,6 +50,10 @@ pub enum MediaKind {
     Video,
     Audio,
     Font,
+    /// txt, md, json
+    Document,
+    /// csv, tsv, xlsx (plugin)
+    Sheet,
 }
 #[derive(Clone)]
 pub struct Catalog {
@@ -62,6 +70,8 @@ pub struct Catalog {
     pub(crate) collector_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) capture_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) render_queue: Arc<render_queue::RenderQueue>,
+    pub(crate) sheets_enabled: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) sheet_sessions: Arc<sheets::Sessions>,
     index_locks: Arc<
         std::sync::Mutex<
             std::collections::HashMap<PathBuf, std::sync::Weak<tokio::sync::Mutex<()>>>,
@@ -124,6 +134,10 @@ impl Catalog {
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM external_locations WHERE retired=0)")
                 .fetch_one(&db)
                 .await?;
+        let sheets_enabled: bool =
+            sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM hidden_formats WHERE format='csv')")
+                .fetch_one(&db)
+                .await?;
         let catalog = Self {
             db,
             cache,
@@ -141,6 +155,8 @@ impl Catalog {
             collector_gate: Default::default(),
             capture_gate: Default::default(),
             render_queue: Arc::new(render_queue::RenderQueue::new()),
+            sheets_enabled: Arc::new(std::sync::atomic::AtomicBool::new(sheets_enabled)),
+            sheet_sessions: Default::default(),
         };
         catalog.recover_operations().await?;
         // Restore the accounted size cheaply. The job runner reconciles actual
@@ -248,7 +264,7 @@ impl Catalog {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_lowercase();
-        if !jobs::supported(&path) {
+        if !self.supports(&path) {
             return Ok(false);
         }
         let metadata = tokio::fs::metadata(&path).await?;
@@ -340,7 +356,13 @@ impl Catalog {
         let is_video = video::supported(&path);
         let is_audio = audio::supported(&path);
         let is_font = fonts::supported(&path);
-        let held = if is_video || is_audio || is_font || formats::external(&path) {
+        let is_text = documents::is_text(&path);
+        let is_sheet = documents::is_sheet(&path);
+        // Documents are often open in an editor: read them without blocking
+        // its saves (the snapshot check below catches a change mid-render).
+        let held = if is_text || is_sheet {
+            std::fs::File::open(&path)?
+        } else if is_video || is_audio || is_font || formats::external(&path) {
             video::open_source(&path)?
         } else {
             std::fs::File::open(&path)?
@@ -365,7 +387,11 @@ impl Catalog {
         // of the async caller cannot admit extra decoders or cache maintenance.
         let (decoded, decoder, cache_guard) = tokio::task::spawn_blocking(move || {
             (
-                if is_audio {audio::thumbnail(&source_path,image_file,&target,cancelled.as_deref()).map(|info|(info.width,info.height,Some(info)))} else if is_font {fonts::thumbnail(image_file,&target).map(|(w,h)|(w,h,None))} else if is_video {
+                if is_text {
+                    documents::text_thumbnail(&source_path, image_file, &target).map(|(w, h)| (w, h, None))
+                } else if is_sheet {
+                    documents::sheet_thumbnail(&source_path, image_file, &target).map(|(w, h)| (w, h, None))
+                } else if is_audio {audio::thumbnail(&source_path,image_file,&target,cancelled.as_deref()).map(|info|(info.width,info.height,Some(info)))} else if is_font {fonts::thumbnail(image_file,&target).map(|(w,h)|(w,h,None))} else if is_video {
                     video::thumbnail(&source_path, image_file, &target, cancelled.as_deref())
                         .map(|info| (info.width, info.height, Some(info)))
                 } else {
@@ -490,7 +516,7 @@ impl Catalog {
             report.failure(path, message);
         }
         for path in files {
-            if !jobs::supported(&path) {
+            if !self.supports(&path) {
                 continue;
             }
             match path.try_exists() {

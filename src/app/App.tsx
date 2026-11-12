@@ -56,7 +56,9 @@ import { Toast, type ToastMessage } from "./Toast";
 import { ContextMenu } from "../ContextMenu";
 import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
-import { supportedExtensions } from "./supportedExtensions";
+import { sheetExtensions, supportedExtensions } from "./supportedExtensions";
+import { readerKind } from "./readers";
+import { usePluginSettings } from "../settings/plugins";
 import { useDismissMenus } from "./useDismissMenus";
 import {
   locationTitle,
@@ -71,6 +73,8 @@ import type { SearchRequest } from "../generated/SearchRequest";
 
 const FontReader = lazy(() => import("../FontReader"));
 const PdfReader = lazy(() => import("../PdfReader"));
+const DocumentReader = lazy(() => import("../documents/DocumentReader"));
+const SheetView = lazy(() => import("../sheets/SheetView"));
 const emptyIds: Selection = { kind: "ids", ids: [] };
 
 export function App() {
@@ -153,12 +157,8 @@ export function App() {
   } | null>(null);
   const audioQueue = useRef<Asset[]>([]);
   const audioSerial = useRef(0);
-  const inlinePreview =
-    previewOpen &&
-    selected &&
-    (selected.kind === "font" || /\.pdf$/i.test(selected.path))
-      ? selected
-      : null;
+  const inlinePreview = previewOpen && readerKind(selected) ? selected : null;
+  const plugins = usePluginSettings();
   function openFolder(path: string, recursive = false) {
     setPreviewOpen(false);
     library.openFolder(path, recursive);
@@ -531,9 +531,7 @@ export function App() {
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if (
-        (previewOpen &&
-          selected &&
-          (selected.kind === "font" || /\.pdf$/i.test(selected.path))) ||
+        (previewOpen && readerKind(selected)) ||
         e.isComposing ||
         dragActive.current ||
         e.defaultPrevented ||
@@ -643,7 +641,14 @@ export function App() {
       multiple: true,
       filters: directory
         ? undefined
-        : [{ name: "対応ファイル", extensions: supportedExtensions }],
+        : [
+            {
+              name: "対応ファイル",
+              extensions: plugins.data?.sheets
+                ? [...supportedExtensions, ...sheetExtensions]
+                : supportedExtensions,
+            },
+          ],
     });
     if (result) await register(Array.isArray(result) ? result : [result]);
   }
@@ -929,6 +934,18 @@ export function App() {
             >
               {inlinePreview.kind === "font" ? (
                 <FontReader
+                  key={inlinePreview.id}
+                  asset={inlinePreview}
+                  onClose={() => setPreviewOpen(false)}
+                />
+              ) : inlinePreview.kind === "document" ? (
+                <DocumentReader
+                  key={inlinePreview.id}
+                  asset={inlinePreview}
+                  onClose={() => setPreviewOpen(false)}
+                />
+              ) : inlinePreview.kind === "sheet" ? (
+                <SheetView
                   key={inlinePreview.id}
                   asset={inlinePreview}
                   onClose={() => setPreviewOpen(false)}

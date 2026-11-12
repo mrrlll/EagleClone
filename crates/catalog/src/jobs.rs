@@ -679,6 +679,7 @@ impl JobManager {
         });
         let directory = self.catalog.directory.clone();
         let scan_cancel = cancel.clone();
+        let sheets = self.catalog.sheets_enabled();
         let (files, errors) = tokio::task::spawn_blocking(move || {
             let mut files = HashSet::new();
             let mut errors = vec![];
@@ -719,7 +720,10 @@ impl JobManager {
                     }
                 }
             }
-            let mut files: Vec<_> = files.into_iter().filter(|p| supported(p)).collect();
+            let mut files: Vec<_> = files
+                .into_iter()
+                .filter(|p| supported(p) && (sheets || !crate::documents::is_sheet(p)))
+                .collect();
             files.sort();
             (files, errors)
         })
@@ -874,7 +878,11 @@ impl JobManager {
     }
 }
 pub fn supported(path: &Path) -> bool {
-    crate::audio::supported(path) || crate::fonts::supported(path) || crate::video::supported(path)
+    crate::audio::supported(path)
+        || crate::fonts::supported(path)
+        || crate::video::supported(path)
+        || crate::documents::is_text(path)
+        || crate::documents::is_sheet(path)
         || path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             [
                 "jpg", "jpeg", "png", "apng", "webp", "gif", "bmp", "tif", "tiff", "svg", "ico", "psd",

@@ -21,7 +21,9 @@ export function Preview(props: PreviewProps) {
   if (
     /\.pdf$/i.test(props.asset.path) ||
     props.asset.kind === "audio" ||
-    props.asset.kind === "font"
+    props.asset.kind === "font" ||
+    props.asset.kind === "document" ||
+    props.asset.kind === "sheet"
   )
     return null;
   if (props.asset.kind !== "video")

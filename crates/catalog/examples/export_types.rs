@@ -40,6 +40,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::navigation::TagEntry::export_all(&cfg)?;
     catalog::linking::LinkReviewPage::export_all(&cfg)?;
     catalog::linking::LinkChoice::export_all(&cfg)?;
+    catalog::plugins::PluginSettings::export_all(&cfg)?;
+    catalog::text_files::TextFile::export_all(&cfg)?;
+    catalog::sheets::SheetBook::export_all(&cfg)?;
+    catalog::sheets::SheetCell::export_all(&cfg)?;
+    catalog::sheets::CellRange::export_all(&cfg)?;
+    catalog::sheets::CellEdit::export_all(&cfg)?;
+    catalog::sheets::Structure::export_all(&cfg)?;
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let source = std::fs::read_to_string(workspace.join("src-tauri/src/main.rs"))?;
     commands::export(&source, &workspace.join("src/generated"))?;

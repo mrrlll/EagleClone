@@ -97,7 +97,9 @@ export function MetadataEditor({
               ? "音声を再生"
               : asset.kind === "font"
                 ? "書体をプレビュー"
-                : "拡大して見る"
+                : asset.kind === "document" || asset.kind === "sheet"
+                  ? "開いて編集"
+                  : "拡大して見る"
           }
           onClick={onPreview}
         >
@@ -157,7 +159,10 @@ export function MetadataEditor({
               ))}
             </span>
           </dd>
-          {asset.kind !== "font" && asset.kind !== "audio" && (
+          {asset.kind !== "font" &&
+            asset.kind !== "audio" &&
+            asset.kind !== "document" &&
+            asset.kind !== "sheet" && (
             <>
               <dt>寸法</dt>
               <dd>

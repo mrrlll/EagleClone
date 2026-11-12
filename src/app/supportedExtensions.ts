@@ -36,4 +36,10 @@ export const supportedExtensions = [
   "mpg",
   "mpeg",
   "flv",
+  "txt",
+  "md",
+  "markdown",
+  "json",
 ];
+/** Offered only while the CSV・Excel plugin is on. */
+export const sheetExtensions = ["csv", "tsv", "xlsx", "xlsm"];

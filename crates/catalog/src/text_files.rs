@@ -1,0 +1,145 @@
+//! Reading text documents and writing edits back to the original file.
+//!
+//! Writes only go ahead when the file is still the version the editor loaded
+//! (its revision), keep the file's encoding and line endings, and keep its
+//! identity: the content is written in place after a backup copy is made, so
+//! the reference tracking still recognises the file.
+use crate::{
+    documents,
+    error::{AppError, ErrorCode},
+    Catalog,
+};
+use anyhow::{ensure, Context, Result};
+use serde::Serialize;
+use std::{
+    io::{Read, Seek, Write},
+    path::Path,
+};
+
+const MAX_TEXT: u64 = 20 * 1024 * 1024;
+
+#[derive(Serialize, Debug, ts_rs::TS)]
+pub struct TextFile {
+    pub text: String,
+    pub encoding: documents::TextEncoding,
+    pub crlf: bool,
+    /// Changes when the file changes on disk; sent back with each save.
+    pub revision: String,
+    /// Some bytes could not be decoded, so the file is shown read-only.
+    pub read_only: bool,
+}
+
+impl Catalog {
+    pub async fn read_text(&self, id: &str) -> Result<TextFile> {
+        let path = {
+            let _guard = self.mutation_gate.read().await;
+            self.validated_source(id).await?
+        };
+        ensure!(documents::is_text(&path), "テキストファイルではありません");
+        // Shared for writing, so an editor elsewhere can keep saving.
+        let mut file = std::fs::File::open(&path)?;
+        let metadata = file.metadata()?;
+        ensure!(
+            metadata.len() <= MAX_TEXT,
+            "テキストファイルは20MBまで開けます"
+        );
+        let revision = documents::revision(&metadata);
+        let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+            let mut bytes = vec![];
+            file.read_to_end(&mut bytes)?;
+            Ok(bytes)
+        })
+        .await??;
+        let decoded = documents::decode(&bytes);
+        Ok(TextFile {
+            text: decoded.text,
+            encoding: decoded.layout.encoding,
+            crlf: decoded.layout.crlf,
+            revision,
+            read_only: decoded.lossy,
+        })
+    }
+    /// Saves `text` over the file. `base` is the revision the editor loaded;
+    /// `None` overwrites whatever is on disk (after the user chose to).
+    pub async fn write_text(&self, id: &str, text: String, base: Option<String>) -> Result<String> {
+        let path = {
+            let _guard = self.mutation_gate.read().await;
+            self.validated_source(id).await?
+        };
+        ensure!(documents::is_text(&path), "テキストファイルではありません");
+        // Keep the encoding and line endings the file has now.
+        let current = tokio::fs::read(&path).await?;
+        let decoded = documents::decode(&current);
+        ensure!(
+            !decoded.lossy,
+            "文字コードを判定できないため保存できません"
+        );
+        let bytes = documents::encode(&text, decoded.layout)?;
+        self.write_original(id, &path, bytes, base.as_deref()).await
+    }
+    pub(crate) async fn write_original(
+        &self,
+        id: &str,
+        path: &Path,
+        bytes: Vec<u8>,
+        base: Option<&str>,
+    ) -> Result<String> {
+        // The revision of our own write, taken before anything else can touch
+        // the file: another app saving during the reindex below must still be
+        // seen as a change by the next save.
+        let revision = {
+            let _guard = self.mutation_gate.read().await;
+            let backups = self.directory.join("backups").join("documents");
+            tokio::fs::create_dir_all(&backups).await?;
+            let backup = backups.join(format!(
+                "{id}-{}",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ));
+            let target = path.to_path_buf();
+            let expected = base.map(str::to_string);
+            tokio::task::spawn_blocking(move || -> Result<String> {
+                let mut file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&target)
+                    .context("ファイルを書き込み用に開けません")?;
+                let metadata = file.metadata()?;
+                if let Some(expected) = expected {
+                    if documents::revision(&metadata) != expected {
+                        return Err(AppError::new(
+                            ErrorCode::Conflict,
+                            "ファイルが外部で変更されています",
+                        )
+                        .into());
+                    }
+                }
+                // Keep the previous content until the new one is on disk.
+                let mut previous = vec![];
+                file.read_to_end(&mut previous)?;
+                std::fs::write(&backup, &previous)?;
+                let written = (|| -> std::io::Result<()> {
+                    file.rewind()?;
+                    file.set_len(0)?;
+                    file.write_all(&bytes)?;
+                    file.sync_all()
+                })();
+                if let Err(error) = written {
+                    let _ = file.rewind();
+                    let _ = file.set_len(0);
+                    let _ = file.write_all(&previous);
+                    let _ = file.sync_all();
+                    return Err(anyhow::Error::new(error).context("保存できませんでした"));
+                }
+                drop(file);
+                Ok(documents::revision(&std::fs::metadata(&target)?))
+            })
+            .await??
+        };
+        // Size, thumbnail and modified time follow the new content. The file is
+        // saved either way: when the next save lands while the thumbnail is
+        // drawn, that render gives up and the next index (or the watcher)
+        // draws it again.
+        let _ = self.index(path.to_path_buf(), true).await;
+        Ok(revision)
+    }
+}

@@ -64,8 +64,8 @@ fn tags(value: &str) -> Vec<String> {
         .collect()
 }
 fn ordered_pair(request: &SearchRequest, left: &str, right: &str) -> String {
-    let l = sort_value(&request.sort, left);
-    let r = sort_value(&request.sort, right);
+    let l = sort_value(request, left);
+    let r = sort_value(request, right);
     let (comparison, null_order) = if request.descending {
         (">", format!("({l}) IS NOT NULL AND ({r}) IS NULL"))
     } else {

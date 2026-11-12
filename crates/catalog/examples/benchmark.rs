@@ -67,6 +67,7 @@ async fn main() -> Result<()> {
         sort,
         offset,
         descending: false,
+        seed: 0,
     };
     let text = |value: &str| Filter::Text {
         value: value.into(),

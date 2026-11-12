@@ -55,11 +55,13 @@ export type Commands = {
   create_subfolder: { args: { parent: string; name: string }; result: FolderEntry; error: AppError };
   delete_annotation_layer: { args: { assetId: string; id: string; revision: number }; result: void; error: AppError };
   delete_collection: { args: { id: string }; result: void; error: AppError };
+  delete_tag: { args: { name: string }; result: number; error: AppError };
   discard_clipboard_capture: { args: { id: string }; result: void; error: never };
   discard_collector: { args: { id: string }; result: void; error: AppError };
   discard_screen_capture: { args: { id: string }; result: void; error: never };
   duplicate_page: { args: { id: string; offset: number }; result: DuplicatePage; error: AppError };
   duplicate_result: { args: { id: string }; result: Array<DuplicateGroup>; error: AppError };
+  empty_trash: { args: Record<string, never>; result: number; error: AppError };
   execute_operation: { args: { id: string }; result: OperationPlan; error: AppError };
   find_duplicates: { args: Record<string, never>; result: string; error: AppError };
   font_info: { args: { id: string }; result: FontInfo; error: AppError };
@@ -82,11 +84,14 @@ export type Commands = {
   prepare_screen_capture: { args: Record<string, never>; result: ScreenDraft; error: AppError };
   preview_info: { args: { id: string; animate: boolean; page?: number | null }; result: PreviewInfo; error: AppError };
   prioritize_assets: { args: { ids: Array<string> }; result: void; error: AppError };
+  purge_selection: { args: { selection: Selection }; result: number; error: AppError };
   query_assets: { args: { text: string; offset: number; source?: string | null }; result: Page; error: AppError };
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
   register_sources: { args: { paths: Array<string> }; result: string; error: AppError };
+  rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
   rescan: { args: Record<string, never>; result: string; error: AppError };
   resolve_link_review: { args: { expected: LinkReview; choice: LinkChoice }; result: Asset; error: AppError };
+  restore_selection: { args: { selection: Selection }; result: number; error: AppError };
   retry_capture_record: { args: { key: string; confirmLegacy: boolean }; result: SavedCapture; error: AppError };
   retry_collector: { args: { id: string }; result: void; error: AppError };
   retry_job: { args: { id: string }; result: string; error: AppError };
@@ -101,6 +106,7 @@ export type Commands = {
   selection_summary: { args: { selection: Selection }; result: SelectionSummary; error: AppError };
   setup_browser_collector: { args: { uninstall: boolean }; result: string; error: AppError };
   sources: { args: Record<string, never>; result: Array<Source>; error: AppError };
+  trash_selection: { args: { selection: Selection }; result: number; error: AppError };
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };
   update_selection: { args: { selection: Selection; patch: MetadataPatch }; result: number; error: AppError };
 };

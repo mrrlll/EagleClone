@@ -1,0 +1,218 @@
+use anyhow::Result;
+use catalog::{
+    collections::Collection,
+    search::{Filter, SearchRequest, SetOp, Sort},
+    selection::Selection,
+    Catalog,
+};
+
+fn ids(ids: &[&str]) -> Selection {
+    Selection::Ids {
+        ids: ids.iter().map(|s| s.to_string()).collect(),
+    }
+}
+async fn names(cat: &Catalog, filter: Filter) -> Result<Vec<String>> {
+    let mut names: Vec<String> = cat
+        .search(SearchRequest {
+            filter,
+            ..Default::default()
+        })
+        .await?
+        .items
+        .into_iter()
+        .map(|a| a.name)
+        .collect();
+    names.sort();
+    Ok(names)
+}
+const ALL: Filter = Filter::All { rules: vec![] };
+fn trash() -> Filter {
+    Filter::All {
+        rules: vec![Filter::Trash {}],
+    }
+}
+
+#[tokio::test]
+async fn trash_hides_restores_and_emptied_files_stay_out_after_rescan() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let originals = dir.path().join("originals");
+    std::fs::create_dir(&originals)?;
+    for name in ["a", "b", "c"] {
+        image::RgbImage::from_pixel(8, 8, image::Rgb([90, 120, 150]))
+            .save(originals.join(format!("{name}.png")))?;
+    }
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    cat.register(vec![originals.to_string_lossy().into()]).await?;
+    let all = cat
+        .search(SearchRequest::default())
+        .await?
+        .items;
+    assert_eq!(all.len(), 3);
+    let id = |name: &str| all.iter().find(|a| a.name == name).unwrap().id.clone();
+    let (a, b) = (id("a.png"), id("b.png"));
+    cat.update(a.clone(), "a.png".into(), "red".into(), "メモ".into(), 4)
+        .await?;
+    let folder = cat
+        .save_collection(Collection {
+            id: "".into(),
+            name: "棚".into(),
+            parent_id: None,
+            filter: None,
+        })
+        .await?;
+    cat.assign_collection(folder.id.clone(), vec![a.clone(), b.clone()], false)
+        .await?;
+
+    assert_eq!(cat.trash_selection(ids(&[&a, &b])).await?, 2);
+    // Trashed files leave every view, count, tag list and folder count.
+    assert_eq!(names(&cat, ALL).await?, ["c.png"]);
+    assert_eq!(cat.count(&ALL).await?, 1);
+    assert!(cat.tags().await?.is_empty());
+    let counts = cat.collection_counts().await?;
+    assert_eq!(counts.iter().find(|c| c.id == folder.id).unwrap().count, 0);
+    // A query selection (Ctrl+A) never reaches into the trash.
+    let everything = Selection::Query {
+        request: SearchRequest::default(),
+        ranges: None,
+        excluded: vec![],
+        included: vec![],
+    };
+    assert_eq!(cat.resolve_selection(&everything).await?.len(), 1);
+    // The trash view lists them, and restoring brings back their metadata.
+    assert_eq!(names(&cat, trash()).await?, ["a.png", "b.png"]);
+    assert_eq!(cat.restore_selection(ids(&[&a])).await?, 1);
+    let restored = cat.asset(&a).await?;
+    assert_eq!((restored.tags.as_str(), restored.rating), ("red", 4));
+    assert_eq!(names(&cat, ALL).await?, ["a.png", "c.png"]);
+    let counts = cat.collection_counts().await?;
+    assert_eq!(counts.iter().find(|c| c.id == folder.id).unwrap().count, 1);
+
+    // Emptying removes b from the trash; a rescan of its folder must not bring it back.
+    assert_eq!(cat.empty_trash().await?, 1);
+    assert!(names(&cat, trash()).await?.is_empty());
+    cat.register(vec![originals.to_string_lossy().into()]).await?;
+    assert_eq!(names(&cat, ALL).await?, ["a.png", "c.png"]);
+    assert!(names(&cat, trash()).await?.is_empty());
+    // Purging only touches trashed files, and the originals are never removed.
+    assert_eq!(cat.purge_selection(ids(&[&a])).await?, 0);
+    assert!(originals.join("b.png").exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn tag_rename_merges_and_updates_smart_folders_delete_removes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cat = Catalog::open(dir.path()).await?;
+    for (id, tags) in [("1", "red,poster"), ("2", "red"), ("3", "poster,blue")] {
+        sqlx::query("INSERT INTO assets(id,path,name,tags,search) VALUES(?,?,?,?,?)")
+            .bind(id)
+            .bind(format!("C:/f/{id}.png"))
+            .bind(format!("{id}.png"))
+            .bind(tags)
+            .bind(tags)
+            .execute(&cat.db)
+            .await?;
+    }
+    let smart = cat
+        .save_collection(Collection {
+            id: "".into(),
+            name: "赤".into(),
+            parent_id: None,
+            filter: Some(Filter::All {
+                rules: vec![
+                    Filter::Tag {
+                        value: "red".into(),
+                    },
+                    Filter::Tags {
+                        op: SetOp::Any,
+                        values: vec!["red".into(), "crimson".into()],
+                    },
+                ],
+            }),
+        })
+        .await?;
+    assert_eq!(cat.rename_tag("red".into(), "crimson".into()).await?, 2);
+    let tags = |cat: &Catalog, id: &'static str| {
+        let cat = cat.clone();
+        async move { Ok::<_, anyhow::Error>(cat.asset(id).await?.tags) }
+    };
+    assert_eq!(tags(&cat, "1").await?, "crimson,poster");
+    // The smart folder follows the rename, without a duplicate value.
+    let saved = cat
+        .collections()
+        .await?
+        .into_iter()
+        .find(|c| c.id == smart.id)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(saved.filter.unwrap())?,
+        serde_json::json!({"kind":"all","rules":[
+            {"kind":"tag","value":"crimson"},
+            {"kind":"tags","op":"any","values":["crimson"]}
+        ]})
+    );
+    // Renaming onto an existing tag merges, keeping each file's tags unique.
+    assert_eq!(cat.rename_tag("crimson".into(), "poster".into()).await?, 2);
+    assert_eq!(tags(&cat, "1").await?, "poster");
+    assert_eq!(tags(&cat, "2").await?, "poster");
+    // The search column follows, so keyword search finds the new name.
+    assert_eq!(
+        cat.count(&Filter::Text {
+            value: "poster".into()
+        })
+        .await?,
+        3
+    );
+    assert_eq!(cat.delete_tag("poster".into()).await?, 3);
+    assert_eq!(tags(&cat, "3").await?, "blue");
+    assert!(cat.rename_tag("a,b".into(), "c".into()).await.is_err());
+    let listed: Vec<String> = cat.tags().await?.into_iter().map(|t| t.name).collect();
+    assert_eq!(listed, ["blue"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn random_order_is_stable_per_seed_and_pages_cover_everything() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cat = Catalog::open(dir.path()).await?;
+    let mut tx = cat.db.begin().await?;
+    for i in 0..600 {
+        sqlx::query("INSERT INTO assets(id,path,name,search) VALUES(?,?,?,?)")
+            .bind(format!("id{i:04}"))
+            .bind(format!("C:/f/{i}.png"))
+            .bind(format!("{i:04}.png"))
+            .bind("x")
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    async fn order(cat: &Catalog, seed: i64) -> Result<Vec<String>> {
+        let mut ids = vec![];
+        for offset in [0, 256, 512] {
+            ids.extend(
+                cat.search(SearchRequest {
+                    sort: Sort::Random,
+                    seed,
+                    offset,
+                    ..Default::default()
+                })
+                .await?
+                .items
+                .into_iter()
+                .map(|a| a.id),
+            );
+        }
+        Ok(ids)
+    }
+    let first = order(&cat, 7).await?;
+    assert_eq!(first, order(&cat, 7).await?);
+    let mut unique = first.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 600);
+    let other = order(&cat, 8).await?;
+    assert_ne!(first, other);
+    // Not simply the insertion order.
+    assert_ne!(first, unique);
+    Ok(())
+}

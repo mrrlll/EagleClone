@@ -7,6 +7,7 @@ const request: SearchRequest = {
   offset: 0,
   sort: "name",
   descending: false,
+  seed: 0,
 };
 beforeEach(() => {
   useSelectionStore.getState().setScope("test");

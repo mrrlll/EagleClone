@@ -350,6 +350,43 @@ async fn update_selection(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn trash_selection(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<u32, AppError> {
+    cat.trash_selection(selection).await.map_err(command_error)
+}
+#[tauri::command]
+async fn restore_selection(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<u32, AppError> {
+    cat.restore_selection(selection).await.map_err(command_error)
+}
+#[tauri::command]
+async fn purge_selection(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<u32, AppError> {
+    cat.purge_selection(selection).await.map_err(command_error)
+}
+#[tauri::command]
+async fn empty_trash(cat: State<'_, SharedCatalog>) -> Result<u32, AppError> {
+    cat.empty_trash().await.map_err(command_error)
+}
+#[tauri::command]
+async fn rename_tag(
+    cat: State<'_, SharedCatalog>,
+    from: String,
+    to: String,
+) -> Result<u32, AppError> {
+    cat.rename_tag(from, to).await.map_err(command_error)
+}
+#[tauri::command]
+async fn delete_tag(cat: State<'_, SharedCatalog>, name: String) -> Result<u32, AppError> {
+    cat.delete_tag(name).await.map_err(command_error)
+}
+#[tauri::command]
 async fn assign_selection(
     cat: State<'_, SharedCatalog>,
     id: String,
@@ -840,6 +877,12 @@ fn main() {
             selection_summary,
             selection_preview,
             update_selection,
+            trash_selection,
+            restore_selection,
+            purge_selection,
+            empty_trash,
+            rename_tag,
+            delete_tag,
             assign_selection,
             list_folders,
             create_subfolder,

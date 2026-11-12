@@ -4,7 +4,8 @@ import "./toolbar.css";
 import type { Asset } from "../generated/Asset";
 import type { Sort } from "../generated/Sort";
 
-const sortLabels: Record<Sort, string> = {
+// "random" is the sidebar view, not a sort the user picks here.
+const sortLabels: Partial<Record<Sort, string>> = {
   name: "名前",
   modified: "更新日時",
   added: "登録日時",
@@ -96,7 +97,7 @@ export function Toolbar({
       </nav>
       <div className="location-title" title={titleHint}>
         <strong>{title}</strong>
-        <small>{total?.toLocaleString() ?? "—"}</small>
+        {total !== undefined && <small>{total.toLocaleString()}</small>}
       </div>
       <span className="toolbar-spacer" />
       <div

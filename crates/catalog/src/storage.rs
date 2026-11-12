@@ -291,6 +291,35 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS collector_imports(id TEXT PRIMARY KEY,payload TEXT NOT NULL,retry_payload TEXT,received_ms REAL NOT NULL,asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,error TEXT); CREATE INDEX IF NOT EXISTS collector_asset ON collector_imports(asset_id,received_ms DESC,id); CREATE INDEX IF NOT EXISTS collector_received ON collector_imports(received_ms DESC,id); PRAGMA user_version=14;").execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(db)
+        .await?;
+    if version < 15 {
+        // In-app trash. A trashed row keeps its metadata until the trash is
+        // emptied; an emptied row stays as a hidden placeholder ("purged") so a
+        // rescan of its folder does not register the original again.
+        backup(db, dir, true).await?;
+        let mut tx = db.begin().await?;
+        // Safe to re-run: a database may report an older version than its columns.
+        let columns: Vec<String> = sqlx::query("PRAGMA table_info(assets)")
+            .fetch_all(&mut *tx)
+            .await?
+            .iter()
+            .map(|r| r.get("name"))
+            .collect();
+        if !columns.iter().any(|c| c == "deleted_ms") {
+            sqlx::query("ALTER TABLE assets ADD COLUMN deleted_ms REAL")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if !columns.iter().any(|c| c == "purged") {
+            sqlx::query("ALTER TABLE assets ADD COLUMN purged INTEGER NOT NULL DEFAULT 0")
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::raw_sql("CREATE INDEX IF NOT EXISTS asset_deleted ON assets(deleted_ms) WHERE deleted_ms IS NOT NULL; PRAGMA user_version=15;").execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

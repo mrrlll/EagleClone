@@ -22,34 +22,51 @@ import {
 } from "../app/useLibraryLocation";
 import "./sidebar.css";
 
-const views: [
-  LibraryView,
-  "library" | "collection" | "tag" | "missing",
-  string,
-][] = [
-  ["all", "library", "すべて"],
-  ["uncategorized", "collection", "未分類"],
-  ["untagged", "tag", "タグなし"],
-  ["missing", "missing", "リンク切れ"],
+/** Fixed rows in Eagle's order. "count" says what the number beside it means. */
+const views: {
+  view: LibraryView;
+  icon: "library" | "collection" | "tag" | "refresh" | "missing" | "trash";
+  label: string;
+  count: "files" | "tags" | "none";
+}[] = [
+  { view: "all", icon: "library", label: "すべて", count: "files" },
+  {
+    view: "uncategorized",
+    icon: "collection",
+    label: "未分類",
+    count: "files",
+  },
+  { view: "untagged", icon: "tag", label: "タグなし", count: "files" },
+  { view: "random", icon: "refresh", label: "ランダム", count: "none" },
+  { view: "tags", icon: "tag", label: "すべてのタグ", count: "tags" },
+  { view: "missing", icon: "missing", label: "リンク切れ", count: "files" },
+  { view: "trash", icon: "trash", label: "ゴミ箱", count: "files" },
 ];
 
 /** Library-wide counts for the fixed rows. Keyed under "assets" so edits refresh them. */
-function useViewCounts() {
-  const query = useQuery({
+function useViewCounts(): Partial<Record<LibraryView, number>> {
+  const files = useQuery({
     queryKey: ["assets", "viewCounts"],
     queryFn: async () => {
+      const counted = views.filter((v) => v.count === "files");
       const counts = await Promise.all(
-        views.map(([view]) =>
+        counted.map(({ view }) =>
           invoke("count_assets", {
             filter: viewFilters[view] ?? ({ kind: "all", rules: [] } as Filter),
           }),
         ),
       );
-      return Object.fromEntries(views.map(([view], i) => [view, counts[i]]));
+      return Object.fromEntries(
+        counted.map(({ view }, i) => [view, counts[i]]),
+      );
     },
     staleTime: 5_000,
   });
-  return query.data ?? {};
+  const tags = useQuery({
+    queryKey: ["tags"],
+    queryFn: () => invoke("list_tags"),
+  });
+  return { ...files.data, tags: tags.data?.length };
 }
 
 export function Sidebar({
@@ -123,7 +140,7 @@ export function Sidebar({
         EagleClone
       </h1>
       <nav className="sidebar-views" aria-label="ライブラリ">
-        {views.map(([view, icon, label]) => (
+        {views.map(({ view, icon, label }) => (
           <button
             key={view}
             className={

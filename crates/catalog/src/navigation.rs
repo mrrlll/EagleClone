@@ -51,7 +51,7 @@ impl Catalog {
         .await?
     }
     pub async fn tags(&self) -> Result<Vec<TagEntry>> {
-        let rows: Vec<String> = sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>''")
+        let rows: Vec<String> = sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL")
             .fetch_all(&self.db)
             .await?;
         tokio::task::spawn_blocking(move || {

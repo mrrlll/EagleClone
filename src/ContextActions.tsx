@@ -106,6 +106,8 @@ export function ContextActions({
   recursive,
   fileAction,
   onFileAction,
+  inTrash,
+  onTrashAction,
 }: {
   target: ContextTarget | null;
   onClose: () => void;
@@ -118,6 +120,12 @@ export function ContextActions({
   recursive: boolean;
   fileAction: FileAction | null;
   onFileAction: (action: FileAction | null) => void;
+  /** The list is showing the in-app trash. */
+  inTrash: boolean;
+  onTrashAction: (
+    action: "trash" | "restore" | "purge",
+    selection: Selection,
+  ) => void;
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState<NameRequest | null>(null),
@@ -151,6 +159,18 @@ export function ContextActions({
       onFileAction({ asset, selection, count, kind, token: Date.now() });
     title = single ? asset.name : `${count.toLocaleString()} 件を選択中`;
     groups = [
+      ...(inTrash
+        ? [
+            [
+              {
+                id: "restore",
+                label: "元に戻す",
+                icon: "back" as const,
+                run: () => onTrashAction("restore", selection),
+              },
+            ],
+          ]
+        : []),
       [
         {
           id: "preview",
@@ -314,9 +334,24 @@ export function ContextActions({
               },
             ]
           : []),
+        inTrash
+          ? {
+              id: "purge",
+              label: "ライブラリから完全に削除…",
+              icon: "trash" as const,
+              danger: true,
+              run: () => onTrashAction("purge", selection),
+            }
+          : {
+              id: "library-trash",
+              label: "ゴミ箱に移動",
+              icon: "trash" as const,
+              shortcut: "Delete",
+              run: () => onTrashAction("trash", selection),
+            },
         {
           id: "trash",
-          label: "ごみ箱へ移動…",
+          label: "元ファイルをごみ箱へ移動…",
           icon: "trash",
           danger: true,
           run: () => operation("trash"),

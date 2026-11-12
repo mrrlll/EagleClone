@@ -3,13 +3,21 @@ import type { Collection } from "../generated/Collection";
 import type { Filter } from "../generated/Filter";
 import { useLocationHistory } from "../useLocationHistory";
 
-export type LibraryView = "all" | "uncategorized" | "untagged" | "missing";
+export type LibraryView =
+  | "all"
+  | "uncategorized"
+  | "untagged"
+  | "random"
+  | "tags"
+  | "missing"
+  | "trash";
 
 /** The extra rule each fixed sidebar view adds to the search. */
 export const viewFilters: Partial<Record<LibraryView, Filter>> = {
   uncategorized: { kind: "folders", op: "empty", ids: [] },
   untagged: { kind: "tags", op: "empty", values: [] },
   missing: { kind: "missing", value: true },
+  trash: { kind: "trash" },
 };
 
 /** Where the user is browsing. Search text and advanced filters are separate. */
@@ -46,6 +54,9 @@ export function locationTitle(location: LibraryLocation) {
   if (location.libraryView === "uncategorized") return "未分類";
   if (location.libraryView === "untagged") return "タグなし";
   if (location.libraryView === "missing") return "リンク切れ";
+  if (location.libraryView === "random") return "ランダム";
+  if (location.libraryView === "tags") return "すべてのタグ";
+  if (location.libraryView === "trash") return "ゴミ箱";
   return "すべて";
 }
 

@@ -27,6 +27,8 @@ mod render_queue;
 pub mod screenshot;
 pub mod search;
 pub mod selection;
+pub mod tags;
+pub mod trash;
 mod sources;
 mod storage;
 mod tracking;

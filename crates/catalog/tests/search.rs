@@ -59,6 +59,7 @@ async fn broad_and_sparse_pages_keep_stable_sort_and_filter_semantics() -> Resul
                         sort: sort.clone(),
                         descending,
                         offset,
+                        seed: 0,
                     })
                     .await?;
                 assert_eq!(page.total, 5000);

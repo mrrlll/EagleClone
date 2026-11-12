@@ -2,4 +2,8 @@
 import type { Filter } from "./Filter";
 import type { Sort } from "./Sort";
 
-export type SearchRequest = { filter: Filter, offset: number, sort: Sort, descending: boolean, };
+export type SearchRequest = { filter: Filter, offset: number, sort: Sort, descending: boolean, 
+/**
+ * Shuffle for `Sort::Random`; ignored by the other orders.
+ */
+seed: number, };

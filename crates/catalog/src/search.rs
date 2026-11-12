@@ -40,6 +40,8 @@ pub enum Filter {
     Recent { field: DateField, days: f64 },
     /// Playback length in milliseconds.
     Duration { min: f64, max: f64 },
+    /// Files in the in-app trash. Without this rule, trashed files are hidden.
+    Trash {},
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -94,6 +96,9 @@ pub enum Sort {
     Width,
     Height,
     AspectRatio,
+    /// A shuffled order that stays the same for one `seed`, so pages and
+    /// range selections agree with each other.
+    Random,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct SearchRequest {
@@ -105,10 +110,41 @@ pub struct SearchRequest {
     pub sort: Sort,
     #[serde(default)]
     pub descending: bool,
+    /// Shuffle for `Sort::Random`; ignored by the other orders.
+    #[serde(default)]
+    pub seed: i64,
 }
 
+fn mentions_trash(f: &Filter) -> bool {
+    match f {
+        Filter::Trash {} => true,
+        Filter::All { rules } | Filter::Any { rules } => rules.iter().any(mentions_trash),
+        Filter::Not { rule } => mentions_trash(rule),
+        _ => false,
+    }
+}
+/// Every search goes through here. Trashed files are left out unless the
+/// filter asks for the trash, and emptied (purged) files are never returned.
+fn scoped(
+    q: &mut QueryBuilder<'_, Sqlite>,
+    f: &Filter,
+    color_exists: bool,
+) -> Result<()> {
+    q.push(if mentions_trash(f) {
+        "a.purged=0 AND ("
+    } else {
+        "a.deleted_ms IS NULL AND ("
+    });
+    predicate_with_color(q, f, 0, color_exists)?;
+    q.push(")");
+    Ok(())
+}
 pub(crate) fn predicate(q: &mut QueryBuilder<'_, Sqlite>, f: &Filter, depth: usize) -> Result<()> {
-    predicate_with_color(q, f, depth, false)
+    if depth == 0 {
+        scoped(q, f, false)
+    } else {
+        predicate_with_color(q, f, depth, false)
+    }
 }
 fn predicate_with_color(
     q: &mut QueryBuilder<'_, Sqlite>,
@@ -162,6 +198,9 @@ fn predicate_with_color(
         }
         Filter::Format { value } => {
             q.push("a.format=").push_bind(format_name(value));
+        }
+        Filter::Trash {} => {
+            q.push("a.deleted_ms IS NOT NULL");
         }
         Filter::Not { rule } => {
             q.push("NOT COALESCE(");
@@ -471,8 +510,8 @@ fn single_rule(filter: &Filter) -> Option<&Filter> {
         Some(filter)
     }
 }
-pub(crate) fn sort_value(sort: &Sort, alias: &str) -> String {
-    match sort {
+pub(crate) fn sort_value(request: &SearchRequest, alias: &str) -> String {
+    match request.sort {
         Sort::Name => format!("{alias}.name COLLATE NOCASE"),
         Sort::Modified => format!("{alias}.modified_ms"),
         Sort::Added => format!("{alias}.indexed_ms"),
@@ -481,11 +520,17 @@ pub(crate) fn sort_value(sort: &Sort, alias: &str) -> String {
         Sort::Width => format!("{alias}.width"),
         Sort::Height => format!("{alias}.height"),
         Sort::AspectRatio => format!("(1.0*{alias}.width/NULLIF({alias}.height,0))"),
+        // A multiplicative hash of the row number: cheap, stable for one seed,
+        // and different for each seed. The seed is an integer, never text.
+        Sort::Random => format!(
+            "((({alias}.rowid+{})*2654435761)%4294967291)",
+            request.seed.rem_euclid(1 << 31)
+        ),
     }
 }
 pub(crate) fn order(q: &mut QueryBuilder<'_, Sqlite>, request: &SearchRequest) {
     q.push(" ORDER BY ")
-        .push(sort_value(&request.sort, "a"))
+        .push(sort_value(request, "a"))
         .push(if request.descending { " DESC" } else { " ASC" })
         .push(",a.id");
 }
@@ -508,8 +553,8 @@ fn numeric_only(filter: &Filter, depth: usize) -> bool {
         _ => false,
     }
 }
-fn sort_index(sort: &Sort) -> &'static str {
-    match sort {
+fn sort_index(sort: &Sort) -> Option<&'static str> {
+    Some(match sort {
         Sort::Name => "asset_name_nocase",
         Sort::Modified => "asset_modified",
         Sort::Added => "asset_indexed",
@@ -518,7 +563,8 @@ fn sort_index(sort: &Sort) -> &'static str {
         Sort::Width => "asset_width",
         Sort::Height => "asset_height",
         Sort::AspectRatio => "asset_aspect",
-    }
+        Sort::Random => return None,
+    })
 }
 
 impl Catalog {
@@ -532,7 +578,12 @@ impl Catalog {
         predicate(&mut count, &request.filter, 0)?;
         // A standalone indexed search can count its candidates directly. In
         // particular, color counts must not perform 100k random asset lookups.
-        match single_rule(&request.filter) {
+        let any_trashed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM assets WHERE deleted_ms IS NOT NULL)",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        match single_rule(&request.filter).filter(|_| !any_trashed) {
             Some(Filter::Color { hex, tolerance }) => {
                 count = QueryBuilder::new("SELECT count(DISTINCT c.asset_id) FROM asset_colors c INDEXED BY asset_color_asset_lab WHERE ");
                 color_condition(&mut count, hex, *tolerance)?;
@@ -566,11 +617,11 @@ impl Catalog {
         // For broad matches, walk the sort index until the requested page is
         // filled instead of fetching and sorting thousands of full records.
         // Sparse matches keep SQLite's selective filter-index plan.
-        if total >= 4096 {
-            query.push(" INDEXED BY ").push(sort_index(&request.sort));
+        if let Some(index) = sort_index(&request.sort).filter(|_| total >= 4096) {
+            query.push(" INDEXED BY ").push(index);
         }
         query.push(" WHERE ");
-        predicate_with_color(&mut query, &request.filter, 0, color_exists)?;
+        scoped(&mut query, &request.filter, color_exists)?;
         order(&mut query, &request);
         query
             .push(" LIMIT 256 OFFSET ")

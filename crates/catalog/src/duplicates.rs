@@ -185,7 +185,7 @@ impl Catalog {
         cancel: Arc<AtomicBool>,
         mut progress: impl FnMut(DuplicateEvent),
     ) -> Result<Vec<DuplicateGroup>> {
-        let rows=sqlx::query("SELECT * FROM assets WHERE missing=0 AND size IN (SELECT size FROM assets WHERE missing=0 GROUP BY size HAVING count(*)>1) ORDER BY size,id").fetch_all(&self.db).await?;
+        let rows=sqlx::query("SELECT * FROM assets WHERE missing=0 AND deleted_ms IS NULL AND size IN (SELECT size FROM assets WHERE missing=0 AND deleted_ms IS NULL GROUP BY size HAVING count(*)>1) ORDER BY size,id").fetch_all(&self.db).await?;
         let total = rows.len() as u32;
         progress(DuplicateEvent::Progress { done: 0, total });
         let mut groups = HashMap::<String, Vec<(String, Snapshot)>>::new();

@@ -46,6 +46,7 @@ async fn frozen_ranges_match_filtered_pages_for_every_sort_and_direction() -> Re
                 sort: sort.clone(),
                 descending,
                 offset: 256,
+                seed: 0,
             };
             let page = cat
                 .search(SearchRequest {

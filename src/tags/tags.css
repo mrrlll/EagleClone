@@ -1,0 +1,145 @@
+/* "すべてのタグ" page: tags as chips grouped under an index letter. */
+.tag-manager {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tag-manager-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--fg-muted);
+}
+.tag-manager-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(320px, 50%);
+  height: 30px;
+  padding: 0 var(--space-3);
+  background: var(--bg-input);
+  border-radius: var(--radius-m);
+}
+.tag-manager-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.tag-manager-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--space-4) var(--space-5);
+}
+.tag-manager-empty {
+  padding: var(--space-5) var(--space-4);
+  color: var(--fg-muted);
+}
+.tag-group h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-control);
+  border-radius: var(--radius-m);
+}
+.tag-chip button {
+  background: transparent;
+  border: 0;
+}
+.tag-chip-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  font-size: var(--text-l);
+  font-weight: var(--weight-label);
+}
+.tag-chip-name small {
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+.tag-chip-action {
+  display: none;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+  color: var(--fg-muted);
+}
+.tag-chip-action .icon {
+  width: 14px;
+  height: 14px;
+}
+.tag-chip:hover .tag-chip-action,
+.tag-chip:focus-within .tag-chip-action {
+  display: grid;
+}
+.tag-chip:hover {
+  background: var(--bg-control-hover);
+}
+.tag-chip button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg);
+}
+.tag-rename {
+  height: 30px;
+  min-width: 140px;
+  padding: 0 var(--space-3);
+  background: var(--bg-input);
+  border: 1px solid var(--accent-hover);
+  border-radius: var(--radius-m);
+}
+
+/* Banner over the trash view. */
+.trash-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+}
+.trash-banner p {
+  flex: 1;
+  margin: 0;
+}
+.trash-banner button {
+  height: 28px;
+  padding: 0 var(--space-3);
+  background: var(--bg-control);
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--danger);
+  font-weight: var(--weight-label);
+}
+.operation-dialog button.danger {
+  background: var(--danger);
+}
+.tag-merge-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--warning-bg);
+  border-radius: var(--radius-m);
+  color: var(--warning-fg);
+  font-size: var(--text-m);
+  line-height: 1.6;
+}

@@ -51,6 +51,8 @@ import { Sidebar } from "../sidebar/Sidebar";
 import { Toolbar } from "../toolbar/Toolbar";
 import { Inspector } from "../inspector/Inspector";
 import { SmartFolderDialog } from "../smart/SmartFolderDialog";
+import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
+import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
 import { useDismissMenus } from "./useDismissMenus";
@@ -118,7 +120,9 @@ export function App() {
     [activeFilterRows],
   );
   const preferences = usePreferences();
-  const { sort, descending, size } = preferences;
+  const { size } = preferences;
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 2 ** 31));
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const setSize = (size: number) => preferences.set({ size });
   const selectionState = useSelectionStore();
   const [duplicates, setDuplicates] = useState<string | null>(null);
@@ -127,6 +131,16 @@ export function App() {
   const library = useLibraryLocation(resetPage);
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
+  const random = libraryView === "random";
+  const sort = random ? "random" : preferences.sort;
+  const descending = random ? false : preferences.descending;
+  const inTrash = libraryView === "trash";
+  const tagManager = libraryView === "tags";
+  function showView(view: typeof libraryView) {
+    if (view === "random") setSeed(Math.floor(Math.random() * 2 ** 31));
+    setPreviewOpen(false);
+    library.showView(view);
+  }
   const [selected, setSelected] = useState<Asset | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [playingAudio, setPlayingAudio] = useState<{
@@ -156,6 +170,12 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropMessage, setDropMessage] = useState("");
+  // Status messages ("3 件をゴミ箱に移動しました") clear themselves.
+  useEffect(() => {
+    if (!dropMessage) return;
+    const timer = setTimeout(() => setDropMessage(""), 5000);
+    return () => clearTimeout(timer);
+  }, [dropMessage]);
   const [dropPlan, setDropPlan] = useState<OperationPlan | null>(null);
   const dragActive = useRef(false);
   const dragSelection = useRef<Selection | null>(null);
@@ -188,8 +208,8 @@ export function App() {
         : []),
     ],
   };
-  const scope = JSON.stringify({ filter, sort, descending });
-  const request: SearchRequest = { filter, sort, descending, offset: 0 };
+  const scope = JSON.stringify({ filter, sort, descending, seed });
+  const request: SearchRequest = { filter, sort, descending, offset: 0, seed };
   const selection =
     selectionState.scope === scope ? selectionState.selection : emptyIds;
   const pendingSelection =
@@ -294,10 +314,10 @@ export function App() {
   }
   // The list grows as the user scrolls; each page is the next 256 matches.
   const assets = useInfiniteQuery({
-    queryKey: ["assets", filter, sort, descending],
+    queryKey: ["assets", filter, sort, descending, seed],
     queryFn: ({ pageParam }) =>
       invoke("search_assets", {
-        request: { filter, offset: pageParam, sort, descending },
+        request: { filter, offset: pageParam, sort, descending, seed },
       }),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => {
@@ -514,6 +534,11 @@ export function App() {
       }
       if (e.ctrlKey || e.metaKey) return;
       if (element.closest("button:not(.tile)")) return;
+      if (e.key === "Delete" && hasSelection && !pendingSelection && !inTrash) {
+        e.preventDefault();
+        void trashAction("trash", selection);
+        return;
+      }
       if (selected && (e.code === "Space" || e.key === "Enter")) {
         e.preventDefault();
         setPreviewOpen(true);
@@ -521,7 +546,38 @@ export function App() {
     }
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
-  }, [selected, scope, previewOpen]);
+  }, [selected, scope, previewOpen, selection, inTrash, pendingSelection]);
+  /** Trash, restore or permanently remove files, then report the result. */
+  async function trashAction(
+    action: "trash" | "restore" | "purge",
+    target: Selection,
+  ) {
+    const run = async () => {
+      const changed = await invoke(
+        action === "trash"
+          ? "trash_selection"
+          : action === "restore"
+            ? "restore_selection"
+            : "purge_selection",
+        { selection: target },
+      );
+      useSelectionStore.getState().clear();
+      setSelected(null);
+      await qc.invalidateQueries();
+      setDropMessage(
+        `${changed.toLocaleString()} 件を${action === "trash" ? "ゴミ箱に移動しました（ゴミ箱から元に戻せます）" : action === "restore" ? "元に戻しました" : "ライブラリから削除しました"}`,
+      );
+    };
+    if (action !== "purge") return run().catch((e) => setError(String(e)));
+    setConfirm({
+      title: "ライブラリから完全に削除",
+      message:
+        "選択したファイルをゴミ箱から削除します。タグ・メモ・フォルダの情報は元に戻せません。元ファイルは削除されず、同じ場所を再走査しても再登録されません。",
+      action: "完全に削除",
+      danger: true,
+      run,
+    });
+  }
   async function choose(directory: boolean) {
     const result = await open({
       directory,
@@ -635,7 +691,7 @@ export function App() {
           busy={busy}
           selection={selection}
           selectedCount={selectedCount}
-          onShowView={library.showView}
+          onShowView={showView}
           onOpenFolder={openFolder}
           onOpenCollection={library.openCollection}
           onTag={library.setTag}
@@ -660,7 +716,7 @@ export function App() {
             onCloseReader={() => setPreviewOpen(false)}
             title={locationTitle(library.location)}
             titleHint={collection?.name ?? source ?? tag ?? "すべて"}
-            total={assets.data ? total : undefined}
+            total={assets.data && !tagManager ? total : undefined}
             history={library.history}
             busy={busy}
             filterBarOpen={filterBarOpen}
@@ -675,7 +731,7 @@ export function App() {
             }
             onRescan={() => void rescan()}
           />
-          {filterBarOpen && !inlinePreview && (
+          {filterBarOpen && !inlinePreview && !tagManager && (
             <FilterBar
               rows={filterRows}
               onChange={setFilterRows}
@@ -684,7 +740,42 @@ export function App() {
               }
             />
           )}
-          <div className="folder-view" hidden={!!inlinePreview}>
+          {tagManager && !inlinePreview && (
+            <TagManager
+              onOpenTag={library.setTag}
+              onConfirm={setConfirm}
+              onError={setError}
+            />
+          )}
+          <div className="folder-view" hidden={!!inlinePreview || tagManager}>
+            {inTrash && (
+              <div className="trash-banner">
+                <p>
+                  ゴミ箱のファイルは一覧や検索に表示されません。元ファイルは削除されません。
+                </p>
+                <button
+                  disabled={!total}
+                  onClick={() =>
+                    setConfirm({
+                      title: "ゴミ箱を空にする",
+                      message: `ゴミ箱の ${total.toLocaleString()} 件をライブラリから削除します。タグ・メモ・フォルダの情報は元に戻せません。元ファイルは削除されず、同じ場所を再走査しても再登録されません。`,
+                      action: "ゴミ箱を空にする",
+                      danger: true,
+                      run: async () => {
+                        const changed = await invoke("empty_trash");
+                        useSelectionStore.getState().clear();
+                        await qc.invalidateQueries();
+                        setDropMessage(
+                          `${changed.toLocaleString()} 件をライブラリから削除しました`,
+                        );
+                      },
+                    })
+                  }
+                >
+                  ゴミ箱を空にする
+                </button>
+              </div>
+            )}
             {(busy || dropMessage) && (
               <div className="toolbar-notice" role="status">
                 {busy ? "ファイルを登録しています…" : dropMessage}
@@ -870,7 +961,12 @@ export function App() {
         recursive={includeSubfolders}
         fileAction={contextFileAction}
         onFileAction={setContextFileAction}
+        inTrash={inTrash}
+        onTrashAction={(action, target) => void trashAction(action, target)}
       />
+      {confirm && (
+        <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      )}
       {smartFolder.request && (
         <SmartFolderDialog
           key={smartFolder.request.collection?.id ?? "new"}

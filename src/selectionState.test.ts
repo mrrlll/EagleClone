@@ -6,6 +6,7 @@ const request: SearchRequest = {
   offset: 0,
   sort: "name",
   descending: false,
+  seed: 0,
 };
 describe("大量画像の選択", () => {
   it("Ctrlで追加・解除し、通常クリックは単一選択に戻す", () => {

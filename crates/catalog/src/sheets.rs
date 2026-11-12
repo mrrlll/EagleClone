@@ -28,6 +28,79 @@ const TIMEZONE: &str = "Asia/Tokyo";
 const MAX_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_CELLS: usize = 2_000_000;
 
+/// Sheets (by position) whose panes are frozen with state="frozenSplit":
+/// `(sheet, rows, columns)`. Unreadable parts are skipped.
+fn frozen_split_panes(xlsx: &[u8]) -> Vec<(u32, i32, i32)> {
+    fn read(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str) -> Option<String> {
+        let mut entry = archive.by_name(name).ok()?;
+        // Sheet views come first; very large sheets are not read whole.
+        let mut text = String::new();
+        entry.by_ref().take(64 * 1024 * 1024).read_to_string(&mut text).ok()?;
+        Some(text)
+    }
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(xlsx)) else {
+        return vec![];
+    };
+    let (Some(workbook), Some(rels)) = (
+        read(&mut archive, "xl/workbook.xml"),
+        read(&mut archive, "xl/_rels/workbook.xml.rels"),
+    ) else {
+        return vec![];
+    };
+    let (Ok(workbook), Ok(rels)) = (
+        roxmltree::Document::parse(&workbook),
+        roxmltree::Document::parse(&rels),
+    ) else {
+        return vec![];
+    };
+    let targets: HashMap<&str, &str> = rels
+        .descendants()
+        .filter(|n| n.has_tag_name("Relationship"))
+        .filter_map(|n| Some((n.attribute("Id")?, n.attribute("Target")?)))
+        .collect();
+    let relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let mut found = vec![];
+    for (index, sheet) in workbook
+        .descendants()
+        .filter(|n| n.has_tag_name("sheet"))
+        .enumerate()
+    {
+        let Some(target) = sheet
+            .attribute((relationship, "id"))
+            .and_then(|id| targets.get(id))
+        else {
+            continue;
+        };
+        let path = match target.strip_prefix('/') {
+            Some(absolute) => absolute.to_string(),
+            None => format!("xl/{target}"),
+        };
+        let Some(xml) = read(&mut archive, &path) else {
+            continue;
+        };
+        // Only the sheet views are needed; cut before the cell data.
+        let head = xml
+            .find("<sheetData")
+            .map(|end| format!("{}</worksheet>", &xml[..end]))
+            .unwrap_or(xml);
+        let Ok(doc) = roxmltree::Document::parse(&head) else {
+            continue;
+        };
+        let panes: Vec<_> = doc.descendants().filter(|n| n.has_tag_name("pane")).collect();
+        if let [pane] = panes.as_slice() {
+            if pane.attribute("state") == Some("frozenSplit") {
+                let number = |name| {
+                    pane.attribute(name)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .map_or(0, |v| v as i32)
+                };
+                found.push((index as u32, number("ySplit"), number("xSplit")));
+            }
+        }
+    }
+    found
+}
+
 pub fn column_name(mut column: i32) -> String {
     let mut name = String::new();
     while column > 0 {
@@ -113,6 +186,16 @@ impl Workbook {
                     .map_err(|e| anyhow::anyhow!("Excel ファイルを読み込めません: {e}"))?;
             let mut model = Model::from_workbook(workbook, LOCALE)
                 .map_err(|e| anyhow::anyhow!("Excel ファイルを読み込めません: {e}"))?;
+            // IronCalc reads only state="frozen"; Excel also writes
+            // "frozenSplit" (freeze after a split), which looks the same.
+            for (sheet, rows, columns) in frozen_split_panes(&bytes) {
+                if rows > 0 {
+                    let _ = model.set_frozen_rows(sheet, rows);
+                }
+                if columns > 0 {
+                    let _ = model.set_frozen_columns(sheet, columns);
+                }
+            }
             model.evaluate();
             Ok(Self { model, csv: None })
         }

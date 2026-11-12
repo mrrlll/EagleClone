@@ -36,7 +36,7 @@ import {
   type Command,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { livePreview } from "./markdown/livePreview";
+import { livePreview, type LinkHandlers } from "./markdown/livePreview";
 
 export type DocumentFormat = "markdown" | "json" | "text";
 export function documentFormat(path: string): DocumentFormat {
@@ -97,12 +97,12 @@ export function editorExtensions({
   format,
   readOnly,
   onChange,
-  onOpenLink,
+  links,
 }: {
   format: DocumentFormat;
   readOnly: boolean;
   onChange: (text: string) => void;
-  onOpenLink: (href: string) => void;
+  links: LinkHandlers;
 }): Extension {
   const common: Extension[] = [
     history(),
@@ -122,7 +122,7 @@ export function editorExtensions({
     return [
       markdown({ base: markdownLanguage, addKeymap: true }),
       syntaxHighlighting(markdownStyle),
-      livePreview(onOpenLink),
+      livePreview(links),
       keymap.of([
         { key: "Mod-b", run: wrap("**") },
         { key: "Mod-i", run: wrap("*") },

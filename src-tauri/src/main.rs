@@ -553,6 +553,16 @@ async fn write_text_file(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn resolve_document_refs(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    refs: Vec<catalog::links::DocumentRef>,
+) -> Result<Vec<Option<catalog::links::LinkedAsset>>, AppError> {
+    cat.resolve_document_refs(&id, refs)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
 async fn sheet_open(
     cat: State<'_, SharedCatalog>,
     id: String,
@@ -1037,6 +1047,7 @@ fn main() {
             open_link,
             read_text_file,
             write_text_file,
+            resolve_document_refs,
             sheet_open,
             sheet_cells,
             sheet_set,

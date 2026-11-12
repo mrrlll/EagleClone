@@ -18,6 +18,7 @@ pub mod error;
 mod formats;
 pub mod jobs;
 pub mod linking;
+pub mod links;
 mod media;
 pub mod navigation;
 pub mod operations;

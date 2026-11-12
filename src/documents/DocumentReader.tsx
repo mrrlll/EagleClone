@@ -22,9 +22,12 @@ const encodingLabels = {
 export default function DocumentReader({
   asset,
   onClose,
+  onOpenAsset,
 }: {
   asset: Asset;
   onClose: () => void;
+  /** A linked library file (Ctrl+click on a link or a [[note]]). */
+  onOpenAsset: (id: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -52,6 +55,8 @@ export default function DocumentReader({
   const autosave = useAutosave(save);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const openAssetRef = useRef(onOpenAsset);
+  openAssetRef.current = onOpenAsset;
   const close = useCallback(() => {
     void autosave.flush().finally(() => closeRef.current());
   }, [autosave]);
@@ -77,10 +82,17 @@ export default function DocumentReader({
                 text.current = value;
                 autosave.changed();
               },
-              onOpenLink: (href) =>
-                void invoke("open_link", { url: href }).catch((e) =>
-                  setError(String(e instanceof Error ? e.message : e)),
-                ),
+              links: {
+                openLink: (href) =>
+                  void invoke("open_link", { url: href }).catch((e) =>
+                    setError(String(e instanceof Error ? e.message : e)),
+                  ),
+                // Save first, so coming back finds the edits on disk.
+                openAsset: (id) =>
+                  void autosave.flush().finally(() => openAssetRef.current(id)),
+                resolve: (refs) =>
+                  invoke("resolve_document_refs", { id: asset.id, refs }),
+              },
             }),
           }),
         });

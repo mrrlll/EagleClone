@@ -23,6 +23,16 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import type { LinkedAsset } from "../../generated/LinkedAsset";
+import {
+  isWebTarget,
+  referenceResolver,
+  refField,
+  refKey,
+  wikilinks,
+  type Resolver,
+} from "./references";
 
 /** Line numbers touched by a selection, where marks stay visible. */
 function activeLines(state: EditorState) {
@@ -141,6 +151,73 @@ class TableWidget extends WidgetType {
   }
 }
 
+/** An image from the library, or a note saying why it is not shown. */
+class ImageWidget extends WidgetType {
+  constructor(
+    readonly target: string,
+    readonly asset: LinkedAsset | null | undefined,
+    readonly alt: string,
+    readonly width: number | null,
+    readonly from: number,
+  ) {
+    super();
+  }
+  eq(other: ImageWidget) {
+    return (
+      other.target === this.target &&
+      other.asset === this.asset &&
+      other.alt === this.alt &&
+      other.width === this.width &&
+      other.from === this.from
+    );
+  }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement("span");
+    wrap.className = "cm-md-image";
+    if (this.asset && this.asset.kind === "image") {
+      const img = document.createElement("img");
+      img.src = convertFileSrc(this.asset.id, "media");
+      img.alt = this.alt || this.asset.name;
+      img.title = this.asset.name;
+      img.draggable = false;
+      if (this.width) img.style.width = `${this.width}px`;
+      else if (this.asset.width > 0) {
+        // Reserve the space before it loads, so the text below does not jump.
+        img.width = this.asset.width;
+        img.height = this.asset.height;
+      }
+      wrap.appendChild(img);
+    } else {
+      const web = isWebTarget(this.target);
+      wrap.classList.add("cm-md-image-missing");
+      wrap.textContent =
+        this.asset === undefined && !web
+          ? "画像を探しています…"
+          : web
+            ? `Web上の画像は表示しません: ${this.alt || this.target}`
+            : this.asset
+              ? `${this.asset.name}（画像ではありません）`
+              : `ライブラリに画像がありません: ${this.target}`;
+      if (web) {
+        wrap.classList.add("cm-md-link");
+        wrap.dataset.href = this.target;
+        wrap.title = "Ctrl+クリックで開く";
+      }
+    }
+    // Clicking puts the cursor on the source, like tables.
+    wrap.addEventListener("mousedown", (e) => {
+      if (e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.from } });
+      view.focus();
+    });
+    return wrap;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
 const hidden = Decoration.replace({});
 const lineClass = (name: string) => Decoration.line({ class: name });
 
@@ -180,6 +257,9 @@ function inline(view: EditorView): DecorationSet {
         } else if (name === "Blockquote") {
           for (let n = lineOf(node.from); n <= lineOf(node.to); n++)
             ranges.push(lineClass("cm-md-quote").range(state.doc.line(n).from));
+        } else if (name === "Image") {
+          image(node, state, active.has(lineOf(node.from)), ranges);
+          return false;
         } else if (name === "Link") {
           linkMarks(node, hide, ranges, state);
         } else if (name === "ListMark") {
@@ -225,8 +305,67 @@ function inline(view: EditorView): DecorationSet {
         }
       },
     });
+    wikilinkMarks(state, from, to, active, ranges, hide);
   }
   return Decoration.set(ranges, true);
+}
+
+function image(node: SyntaxNode, state: EditorState, active: boolean, ranges: Range<Decoration>[]) {
+  const url = node.getChild("URL");
+  const marks = node.getChildren("LinkMark");
+  if (!url || marks.length < 2) return;
+  const target = state.sliceDoc(url.from, url.to);
+  const alt = state.sliceDoc(marks[0].to, marks[1].from);
+  const asset = isWebTarget(target)
+    ? null
+    : state.field(refField).get(refKey({ kind: "path", target }));
+  const widget = new ImageWidget(target, asset, alt, null, node.from);
+  // While editing, the source stays and the image shows after it.
+  ranges.push(
+    active
+      ? Decoration.widget({ widget, side: 1 }).range(node.to)
+      : Decoration.replace({ widget }).range(node.from, node.to),
+  );
+}
+
+const imageName = /\.(png|jpe?g|gif|webp|bmp|svg|avif|tiff?|ico|heic)$/i;
+
+function wikilinkMarks(
+  state: EditorState,
+  from: number,
+  to: number,
+  active: Set<number>,
+  ranges: Range<Decoration>[],
+  hide: (from: number, to: number) => void,
+) {
+  const known = state.field(refField);
+  for (const link of wikilinks(state, from, to)) {
+    const asset = known.get(refKey({ kind: "name", target: link.target }));
+    const editing = active.has(state.doc.lineAt(link.from).number);
+    if (link.embed && (asset?.kind === "image" || imageName.test(link.target))) {
+      const widget = new ImageWidget(link.target, asset, link.label, link.width, link.from);
+      ranges.push(
+        editing
+          ? Decoration.widget({ widget, side: 1 }).range(link.to)
+          : Decoration.replace({ widget }).range(link.from, link.to),
+      );
+      continue;
+    }
+    hide(link.from, link.labelFrom);
+    hide(link.labelTo, link.to);
+    if (link.labelFrom < link.labelTo)
+      ranges.push(
+        Decoration.mark({
+          class: asset ? "cm-md-wikilink" : "cm-md-wikilink cm-md-wikilink-missing",
+          attributes: asset
+            ? { "data-asset": asset.id, title: `${asset.name}（Ctrl+クリックで開く）` }
+            : {
+                title:
+                  asset === null ? `「${link.target}」はライブラリにありません` : link.target,
+              },
+        }).range(link.labelFrom, link.labelTo),
+      );
+  }
 }
 
 function linkMarks(
@@ -246,10 +385,15 @@ function linkMarks(
     const target = state.sliceDoc(url.from, url.to);
     hide(marks[0].from, marks[0].to);
     hide(marks[1].from, node.to);
+    const asset = isWebTarget(target)
+      ? null
+      : state.field(refField).get(refKey({ kind: "path", target }));
     ranges.push(
       Decoration.mark({
         class: "cm-md-link",
-        attributes: { "data-href": target, title: `${target}（Ctrl+クリックで開く）` },
+        attributes: asset
+          ? { "data-asset": asset.id, title: `${asset.name}（Ctrl+クリックで開く）` }
+          : { "data-href": target, title: `${target}（Ctrl+クリックで開く）` },
       }).range(marks[0].to, marks[1].from),
     );
   }
@@ -266,6 +410,7 @@ const inlinePlugin = ViewPlugin.fromClass(
         update.docChanged ||
         update.viewportChanged ||
         update.selectionSet ||
+        update.startState.field(refField) !== update.state.field(refField) ||
         syntaxTree(update.startState) !== syntaxTree(update.state)
       )
         this.decorations = inline(update.view);
@@ -311,19 +456,36 @@ const tableField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-/** Ctrl+click on a link opens it. */
-function linkClicks(open: (href: string) => void) {
+export interface LinkHandlers {
+  /** A web address. */
+  openLink: (href: string) => void;
+  /** A file in the library (a linked note, image or other file). */
+  openAsset: (id: string) => void;
+  resolve: Resolver;
+}
+
+/** Ctrl+click on a link opens it: library files in the app, web pages outside. */
+function linkClicks({ openLink, openAsset }: LinkHandlers) {
   return EditorView.domEventHandlers({
     mousedown(event) {
-      const link = (event.target as HTMLElement).closest<HTMLElement>(".cm-md-link");
+      const link = (event.target as HTMLElement).closest<HTMLElement>(
+        ".cm-md-link, .cm-md-wikilink",
+      );
       if (!link || !(event.ctrlKey || event.metaKey)) return false;
       event.preventDefault();
-      open(link.dataset.href ?? "");
+      if (link.dataset.asset) openAsset(link.dataset.asset);
+      else if (link.dataset.href && isWebTarget(link.dataset.href)) openLink(link.dataset.href);
       return true;
     },
   });
 }
 
-export function livePreview(open: (href: string) => void): Extension {
-  return [inlinePlugin, tableField, linkClicks(open)];
+export function livePreview(handlers: LinkHandlers): Extension {
+  return [
+    refField,
+    referenceResolver(handlers.resolve),
+    inlinePlugin,
+    tableField,
+    linkClicks(handlers),
+  ];
 }

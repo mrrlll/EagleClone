@@ -500,6 +500,7 @@ dependencies = [
  "ironcalc",
  "notify",
  "resvg",
+ "roxmltree",
  "serde",
  "serde_json",
  "sha2",
@@ -516,6 +517,7 @@ dependencies = [
  "walkdir",
  "windows",
  "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

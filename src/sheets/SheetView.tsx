@@ -846,6 +846,7 @@ export default function SheetView({
             >
               <div className="sheet-cells" style={{ left: ROW_HEADER_WIDTH }}>
                 {renderCells([1, frozenRows], bodyColumns, 0, 0)}
+                {selectionBox(0, 0)}
               </div>
               {frozenColumns > 0 && (
                 <div
@@ -857,6 +858,7 @@ export default function SheetView({
                 >
                   <div className="sheet-cells" style={{ left: ROW_HEADER_WIDTH }}>
                     {renderCells([1, frozenRows], [1, frozenColumns], 0, 0)}
+                    {selectionBox(0, 0)}
                   </div>
                 </div>
               )}
@@ -876,6 +878,7 @@ export default function SheetView({
                 style={{ left: ROW_HEADER_WIDTH, top: HEADER_HEIGHT }}
               >
                 {renderCells(bodyRows, [1, frozenColumns], 0, 0)}
+                {selectionBox(0, 0)}
               </div>
             </div>
           )}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { deflateSync } from "node:zlib";
 import { remote } from "webdriverio";
 
 // Text documents (Markdown live preview, autosave, conflicts, JSON) and the
@@ -43,6 +44,51 @@ await writeFile(
   "品名,単価,数量,小計\nりんご,120,3,=B2*C2\nみかん,80,10,=B3*C3\n合計,,,=SUM(D2:D3)\n",
 );
 await copyFile(join(root, "crates/catalog/tests/fixtures/excel-formulas.xlsx"), book);
+await copyFile(
+  join(root, "crates/catalog/tests/fixtures/frozen-panes.xlsx"),
+  join(originals, "frozen-panes.xlsx"),
+);
+// A note with an image in a subfolder and wikilinks to another note.
+await mkdir(join(originals, "img"));
+await writeFile(join(originals, "img", "photo.png"), png(48, 32));
+await writeFile(
+  join(originals, "links.md"),
+  "# リンク集\n\n![写真](img/photo.png)\n\n[[other|別のメモ]] と [[ない]]\n",
+);
+await writeFile(join(originals, "other.md"), "# 別のメモ\n\n本文\n");
+
+/** A solid orange PNG. */
+function png(width, height) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes) => {
+    let c = 0xffffffff;
+    for (const b of bytes) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from([240, 140, 40]))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(Array(height).fill(row)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 const bookBytes = await readFile(book);
 
 const driver = spawn(
@@ -134,9 +180,9 @@ try {
     { timeout: 15000 },
   );
   await ipc("register_sources", { paths: [originals] });
-  // The sheet plugin starts off, so only the three documents are listed.
+  // The sheet plugin starts off, so only the documents and the image are listed.
   await browser.waitUntil(
-    async () => (await ipc("search_assets", { request: {} })).total === 3,
+    async () => (await ipc("search_assets", { request: {} })).total === 6,
     { timeout: 30000 },
   );
   await browser.$(".tile").waitForDisplayed();
@@ -189,6 +235,37 @@ try {
   await backToList();
   report.checks.push("json formats and saves");
 
+  // Images and [[links]] point at library files.
+  await open("links.md");
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const img = document.querySelector(".document-editor .cm-md-image img");
+        return !!img && img.complete && img.naturalWidth === 48;
+      }),
+    { timeout: 10000, timeoutMsg: "image from the library shown" },
+  );
+  await browser.waitUntil(
+    async () =>
+      (await browser.$(".cm-md-wikilink:not(.cm-md-wikilink-missing)").isExisting()) &&
+      (await browser.$(".cm-md-wikilink-missing").isExisting()),
+    { timeoutMsg: "wikilinks resolved" },
+  );
+  assert.equal(await browser.$(".cm-md-wikilink:not(.cm-md-wikilink-missing)").getText(), "別のメモ");
+  assert.equal(await browser.$(".cm-md-wikilink-missing").getText(), "ない");
+  await browser.$(".document-markdown").saveScreenshot(join(run, "markdown-links.png"));
+  // Ctrl+click opens the linked note in the app.
+  await browser.execute(() =>
+    document
+      .querySelector(".cm-md-wikilink:not(.cm-md-wikilink-missing)")
+      .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, ctrlKey: true, button: 0 })),
+  );
+  await browser.waitUntil(async () => (await lines()).join("\n").includes("本文"), {
+    timeoutMsg: "linked note opened",
+  });
+  await backToList();
+  report.checks.push("markdown: images from the library, [[links]] resolved and opened with Ctrl+click");
+
   // Plugin on: the sheets are found by a rescan.
   await browser.$(".library-tools summary").click();
   await browser.$("button=プラグイン").click();
@@ -196,7 +273,7 @@ try {
   await dialog.waitForDisplayed();
   await dialog.$('[aria-label="CSV・Excel プラグイン"]').click();
   await browser.waitUntil(
-    async () => (await ipc("search_assets", { request: {} })).total === 5,
+    async () => (await ipc("search_assets", { request: {} })).total === 9,
     { timeout: 30000, timeoutMsg: "sheets registered after turning the plugin on" },
   );
   await browser.keys("Escape");
@@ -213,7 +290,7 @@ try {
     browser.execute(() =>
       {
         const images = [...document.querySelectorAll(".tile img")];
-        return images.length === 5 && images.every((img) => img.complete && img.naturalWidth > 0);
+        return images.length === 9 && images.every((img) => img.complete && img.naturalWidth > 0);
       },
     ),
     { timeout: 30000, timeoutMsg: "thumbnails for every document and sheet" },
@@ -262,6 +339,40 @@ try {
   assert.deepEqual(await readFile(book), bookBytes, "xlsx unchanged");
   await backToList();
   report.checks.push("xlsx: values match Excel, sheet tabs, edits recalculate but the file is untouched");
+
+  // Frozen panes: the selection is drawn over them too, also after scrolling.
+  await open("frozen-panes.xlsx");
+  await browser.$(".sheet-view .sheet-frozen-rows").waitForDisplayed();
+  await waitCell("B2", "101");
+  await browser.keys(["Shift", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowDown", "ArrowDown", "ArrowDown"]);
+  await browser.keys("Shift");
+  await browser.waitUntil(async () => (await browser.$(".sheet-name-box").getText()) === "A1:D4", {
+    timeoutMsg: "range selected",
+  });
+  const panes = () =>
+    browser.execute(() =>
+      [".sheet-frozen-rows", ".sheet-frozen-columns", ".sheet-frozen-corner"].map((pane) => {
+        const box = document.querySelector(`${pane} .sheet-selection`)?.getBoundingClientRect();
+        const area = document.querySelector(pane).getBoundingClientRect();
+        // The part of the selection the pane shows.
+        return box
+          ? Math.max(0, Math.min(box.right, area.right) - Math.max(box.left, area.left)) *
+              Math.max(0, Math.min(box.bottom, area.bottom) - Math.max(box.top, area.top))
+          : 0;
+      }),
+    );
+  assert.ok((await panes()).every((visible) => visible > 0), "selection shown in every pane");
+  await browser.execute(() => {
+    const scroller = document.querySelector(".sheet-scroller");
+    scroller.scrollTop = 40;
+    scroller.scrollLeft = 30;
+  });
+  await new Promise((done) => setTimeout(done, 300));
+  const [rowsPane, columnsPane, corner] = await panes();
+  assert.ok(rowsPane > 0 && columnsPane > 0 && corner > 0, "still shown after scrolling");
+  await browser.$(".sheet-view").saveScreenshot(join(run, "sheet-frozen.png"));
+  await backToList();
+  report.checks.push("frozen panes show the selection, also when scrolled");
   report.status = "passed";
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {

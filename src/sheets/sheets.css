@@ -162,6 +162,13 @@
 .sheet-frozen-columns {
   position: sticky;
 }
+/* Each pane draws its own part of the selection; "clip" (unlike "hidden")
+   keeps the corner pane sticky inside the row pane. */
+.sheet-frozen-rows,
+.sheet-frozen-columns,
+.sheet-frozen-corner {
+  overflow: clip;
+}
 .sheet-column-headers {
   top: 0;
   z-index: 8;

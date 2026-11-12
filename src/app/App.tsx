@@ -943,6 +943,11 @@ export function App() {
                   key={inlinePreview.id}
                   asset={inlinePreview}
                   onClose={() => setPreviewOpen(false)}
+                  onOpenAsset={(id) =>
+                    void invoke("get_asset", { id })
+                      .then(previewAsset)
+                      .catch((error) => setError(String(error)))
+                  }
                 />
               ) : inlinePreview.kind === "sheet" ? (
                 <SheetView

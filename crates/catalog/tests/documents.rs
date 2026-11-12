@@ -161,6 +161,17 @@ async fn excel_formulas_match_excel_and_csv_edits_save() -> Result<()> {
     let sheets: Vec<_> = book.sheets.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(sheets, ["売上", "集計"]);
     assert_eq!(book.sheets[0].merged.len(), 1);
+    // Excel saved this freeze as state="frozenSplit".
+    std::fs::copy(
+        "tests/fixtures/frozen-panes.xlsx",
+        originals.join("frozen.xlsx"),
+    )?;
+    cat.rescan().await?;
+    let frozen = cat.sheet_open(&id(&cat, "frozen.xlsx").await?).await?;
+    assert_eq!(
+        (frozen.sheets[0].frozen_rows, frozen.sheets[0].frozen_columns),
+        (1, 1)
+    );
     let cells = cat
         .sheet_cells(
             &book.session,
@@ -275,5 +286,66 @@ async fn excel_formulas_match_excel_and_csv_edits_save() -> Result<()> {
         std::fs::read_to_string(originals.join("sum.csv"))?,
         "外部の変更\n"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn markdown_links_find_library_files() -> Result<()> {
+    use catalog::links::DocumentRef::{Name, Path as RelPath};
+    let dir = tempfile::tempdir()?;
+    let notes = dir.path().join("Notes");
+    std::fs::create_dir_all(notes.join("img"))?;
+    std::fs::create_dir_all(notes.join("day"))?;
+    image::RgbImage::new(12, 8).save(notes.join("img").join("写真 1.png"))?;
+    write(&notes, "memo.md", "![](img/写真%201.png)");
+    write(&notes, "other.md", "上");
+    write(&notes.join("day"), "other.md", "下");
+    write(&notes.join("day"), "today.md", "[[other]]");
+    write(&notes, "table.csv", "a\n1\n");
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    cat.register(vec![notes.to_string_lossy().into()]).await?;
+    let memo = id(&cat, "memo.md").await?;
+    let found = cat
+        .resolve_document_refs(
+            &memo,
+            vec![
+                RelPath("img/写真%201.png".into()),
+                RelPath("./img/../other.md#見出し".into()),
+                RelPath("https://example.com/a.png".into()),
+                RelPath("missing.png".into()),
+                // Turned-off plugin formats stay out of sight.
+                RelPath("table.csv".into()),
+                Name("other|別名".into()),
+                Name("day/other".into()),
+                Name("写真 1.png".into()),
+                Name("ない".into()),
+            ],
+        )
+        .await?;
+    let names: Vec<Option<String>> = found.iter().map(|f| f.as_ref().map(|a| a.name.clone())).collect();
+    assert_eq!(
+        names,
+        [
+            Some("写真 1.png".into()),
+            Some("other.md".into()),
+            None,
+            None,
+            None,
+            Some("other.md".into()),
+            Some("other.md".into()),
+            Some("写真 1.png".into()),
+            None,
+        ]
+    );
+    let photo = found[0].as_ref().unwrap();
+    assert_eq!((photo.kind.clone(), photo.width, photo.height), (MediaKind::Image, 12, 8));
+    // A note in the same folder wins: from memo.md, [[other]] is Notes\other.md.
+    let top = cat.asset(&found[5].as_ref().unwrap().id).await?;
+    assert!(!top.path.contains(r"\day\"), "{}", top.path);
+    assert!(cat.asset(&found[6].as_ref().unwrap().id).await?.path.contains(r"\day\"));
+    // From day\today.md the same link finds the note next to it.
+    let today = id(&cat, "today.md").await?;
+    let near = cat.resolve_document_refs(&today, vec![Name("other".into())]).await?;
+    assert!(cat.asset(&near[0].as_ref().unwrap().id).await?.path.contains(r"\day\"));
     Ok(())
 }

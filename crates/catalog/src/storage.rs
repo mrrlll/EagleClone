@@ -371,6 +371,13 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS hidden_formats(format TEXT PRIMARY KEY); INSERT OR IGNORE INTO hidden_formats VALUES('csv'),('tsv'),('xlsx'),('xlsm'); CREATE INDEX IF NOT EXISTS asset_format ON assets(format); PRAGMA user_version=18;").execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    if version < 19 {
+        // Small pieces of UI state kept with the library, such as where the
+        // app was last time, so it reopens there.
+        sqlx::raw_sql("CREATE TABLE IF NOT EXISTS ui_state(key TEXT PRIMARY KEY,value TEXT NOT NULL); PRAGMA user_version=19;")
+            .execute(db)
+            .await?;
+    }
     Ok(())
 }
 

@@ -227,6 +227,18 @@ async fn clear_preferences(cat: State<'_, SharedCatalog>) -> Result<(), AppError
     cat.clear_display_preferences().await.map_err(command_error)
 }
 #[tauri::command]
+async fn ui_state(cat: State<'_, SharedCatalog>, key: String) -> Result<Option<String>, AppError> {
+    cat.ui_state(&key).await.map_err(command_error)
+}
+#[tauri::command]
+async fn save_ui_state(
+    cat: State<'_, SharedCatalog>,
+    key: String,
+    value: String,
+) -> Result<(), AppError> {
+    cat.save_ui_state(&key, &value).await.map_err(command_error)
+}
+#[tauri::command]
 async fn get_preferences(
     cat: State<'_, SharedCatalog>,
 ) -> Result<Option<catalog::preferences::DisplayPreferences>, AppError> {
@@ -1124,6 +1136,8 @@ fn main() {
             save_annotation_layer,
             delete_annotation_layer,
             get_preferences,
+            ui_state,
+            save_ui_state,
             clear_preferences,
             save_preferences,
             query_assets,

@@ -366,6 +366,46 @@ export function App() {
     queryKey: ["sources"],
     queryFn: () => invoke("sources"),
   });
+  const collections = useQuery({
+    queryKey: ["collections"],
+    queryFn: () => invoke("collections"),
+  });
+  // The app reopens where it was last time. Once, at start: a folder that is
+  // gone falls back to its registered root (or home), a deleted collection
+  // to home, and a renamed one is refreshed.
+  const restoreChecked = useRef(false);
+  useEffect(() => {
+    if (
+      restoreChecked.current ||
+      library.restored === undefined ||
+      !sources.data ||
+      !collections.data
+    )
+      return;
+    restoreChecked.current = true;
+    if (!library.restored) return;
+    const place = library.location;
+    if (place.collection) {
+      const fresh = collections.data.find((c) => c.id === place.collection?.id);
+      if (!fresh) library.goHome();
+      else if (JSON.stringify(fresh) !== JSON.stringify(place.collection))
+        library.replace({ ...place, collection: fresh });
+      return;
+    }
+    if (!place.source) return;
+    const path = place.source;
+    const root = sources.data.find(
+      (s) => path === s.path || path.startsWith(s.path.replace(/[\\/]$/, "") + "\\"),
+    );
+    if (!root) {
+      library.goHome();
+      return;
+    }
+    if (root.path === path) return;
+    invoke("list_folders", { path }).catch(() =>
+      library.openFolder(root.path, showsSubfolders(root.path)),
+    );
+  }, [library.restored, sources.data, collections.data]);
   useEffect(() => {
     const next = resolveSourceSelection(
       source,

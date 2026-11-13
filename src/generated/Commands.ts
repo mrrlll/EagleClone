@@ -124,6 +124,7 @@ export type Commands = {
   save_preferences: { args: { preferences: DisplayPreferences }; result: void; error: AppError };
   save_screen_capture: { args: { id: string; rect: CaptureRect; path: string }; result: SavedCapture; error: AppError };
   save_tag_group: { args: { group: TagGroup }; result: TagGroup; error: AppError };
+  save_ui_state: { args: { key: string; value: string }; result: void; error: AppError };
   search_assets: { args: { request: SearchRequest }; result: Page; error: AppError };
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
@@ -142,6 +143,7 @@ export type Commands = {
   tag_favorites: { args: Record<string, never>; result: Array<string>; error: AppError };
   tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };
   trash_selection: { args: { selection: Selection }; result: Array<string>; error: AppError };
+  ui_state: { args: { key: string }; result: string | null; error: AppError };
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };
   update_selection: { args: { selection: Selection; patch: MetadataPatch }; result: number; error: AppError };
   write_text_file: { args: { id: string; text: string; revision?: string | null }; result: string; error: AppError };

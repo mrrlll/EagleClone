@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "../ipc";
 import type { Collection } from "../generated/Collection";
 import type { Filter } from "../generated/Filter";
 import { useLocationHistory } from "../useLocationHistory";
@@ -63,16 +64,77 @@ export function locationTitle(location: LibraryLocation) {
   return "すべて";
 }
 
+/** Kept in the library database, so it follows the library. */
+const STATE_KEY = "location";
+const views = new Set<LibraryView>([
+  "all",
+  "uncategorized",
+  "untagged",
+  "recent",
+  "random",
+  "tags",
+  "missing",
+  "trash",
+]);
+
+/** Where the app was last time, so it reopens there. Anything odd is ignored. */
+function parseLocation(raw: string | null): LibraryLocation | null {
+  try {
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<LibraryLocation>;
+    if (!views.has(value.libraryView as LibraryView)) return null;
+    return {
+      source: typeof value.source === "string" ? value.source : null,
+      includeSubfolders: value.includeSubfolders === true,
+      collection:
+        value.collection && typeof value.collection.id === "string"
+          ? value.collection
+          : null,
+      tag: typeof value.tag === "string" ? value.tag : null,
+      libraryView: value.libraryView as LibraryView,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** `onNavigate` runs on every location change so callers can reset paging. */
 export function useLibraryLocation(onNavigate: () => void) {
   const [location, setLocation] = useState(home);
+  // undefined while loading; null when there was nothing to restore.
+  const [restored, setRestored] = useState<LibraryLocation | null>();
+  const navigated = useRef(false);
   const change = useCallback(
     (next: (previous: LibraryLocation) => LibraryLocation) => {
+      navigated.current = true;
       setLocation(next);
       onNavigate();
     },
     [onNavigate],
   );
+  useEffect(() => {
+    invoke("ui_state", { key: STATE_KEY })
+      .catch(() => null)
+      .then((raw) => {
+        const saved = parseLocation(raw);
+        // Somewhere the user already went in the meantime wins.
+        if (saved && !navigated.current) {
+          setLocation(saved);
+          onNavigate();
+        }
+        setRestored(navigated.current ? null : saved);
+      });
+  }, []);
+  useEffect(() => {
+    // Not before loading, or the saved place would be overwritten by home.
+    if (restored === undefined) return;
+    invoke("save_ui_state", {
+      key: STATE_KEY,
+      value: JSON.stringify(location),
+    }).catch(() => {
+      // Not remembering the place is not worth an error.
+    });
+  }, [location, restored]);
   const history = useLocationHistory(
     location,
     JSON.stringify([
@@ -87,6 +149,11 @@ export function useLibraryLocation(onNavigate: () => void) {
   return {
     location,
     history,
+    /** The location restored from the last session; undefined while loading. */
+    restored,
+    /** Replaces the whole location, e.g. after checking a restored one. */
+    replace: (next: LibraryLocation) => change(() => next),
+    goHome: () => change(() => home),
     showView: (libraryView: LibraryView) =>
       change((previous) => ({
         ...home,

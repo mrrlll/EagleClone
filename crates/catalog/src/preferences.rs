@@ -63,8 +63,46 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// A piece of UI state saved with the library (e.g. the last location).
+    pub async fn ui_state(&self, key: &str) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT value FROM ui_state WHERE key=?")
+            .bind(key)
+            .fetch_optional(&self.db)
+            .await?)
+    }
+    pub async fn save_ui_state(&self, key: &str, value: &str) -> Result<()> {
+        ensure!(
+            !key.is_empty() && key.len() <= 64 && value.len() <= 64 * 1024,
+            crate::error::AppError::new(
+                crate::error::ErrorCode::InvalidInput,
+                "保存する画面の状態が大きすぎます"
+            )
+        );
+        sqlx::query("INSERT INTO ui_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+            .bind(key)
+            .bind(value)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn ui_state_survives_a_reopen() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let cat = Catalog::open(temp.path()).await?;
+        assert!(cat.ui_state("location").await?.is_none());
+        cat.save_ui_state("location", "{\"a\":1}").await?;
+        cat.save_ui_state("location", "{\"a\":2}").await?;
+        assert!(cat.save_ui_state("", "x").await.is_err());
+        cat.db.close().await;
+        let reopened = Catalog::open(temp.path()).await?;
+        assert_eq!(reopened.ui_state("location").await?.as_deref(), Some("{\"a\":2}"));
+        Ok(())
+    }
     use super::*;
     #[tokio::test]
     async fn preferences_survive_a_reopen_and_invalid_values_do_not_replace_them() -> Result<()> {

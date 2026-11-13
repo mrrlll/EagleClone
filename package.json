@@ -23,6 +23,7 @@
     "test:smart-folders": "node tests/smart-folders.e2e.mjs",
     "test:filter-bar": "node tests/filter-bar.e2e.mjs",
     "test:trash-tags": "node tests/trash-tags.e2e.mjs",
+    "test:restore-location": "node tests/restore-location.e2e.mjs",
     "test:video:e2e": "node --test tests/video.e2e.mjs",
     "measure:app": "node scripts/measure-app.mjs"
   },

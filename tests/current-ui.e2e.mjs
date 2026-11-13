@@ -413,6 +413,23 @@ try {
   );
   await browser.$('[aria-label="画像を検索"]').setValue("二ページ");
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 1);
+  // pdf.js's stylesheet must not touch the app around the reader: it once
+  // resized and shifted the left pane, and that stayed after closing the PDF.
+  const paneLayout = () =>
+    browser.execute(() => {
+      const box = (selector) => {
+        const r = document.querySelector(selector).getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height].map(Math.round).join(",");
+      };
+      const style = getComputedStyle(document.querySelector(".sidebar"));
+      return {
+        sidebar: box(".sidebar"),
+        inspector: box(".inspector"),
+        sidebarBorder: style.borderTopWidth + " " + style.borderRadius,
+        colorScheme: getComputedStyle(document.documentElement).colorScheme,
+      };
+    });
+  const before = await paneLayout();
   await browser.$(".tile").doubleClick();
   const pdfDialog = await browser.$(".pdf-reader");
   await pdfDialog.waitForDisplayed();
@@ -465,8 +482,19 @@ try {
   );
   assert.equal(await browser.$(".sidebar").isDisplayed(), true);
   assert.equal(await browser.$(".inspector").isDisplayed(), true);
+  assert.deepEqual(await paneLayout(), before, "panes unchanged while the PDF is open");
+  const edges = await browser.execute(() => {
+    const m = document.querySelector("main").getBoundingClientRect();
+    const s = document.querySelector(".sidebar").getBoundingClientRect();
+    return { mainLeft: Math.round(m.left), sidebarRight: Math.round(s.right) };
+  });
+  assert.ok(
+    edges.mainLeft >= edges.sidebarRight - 1,
+    "centre pane overlaps the sidebar: " + JSON.stringify(edges),
+  );
   await browser.keys("Escape");
   await browser.$(".pdf-reader").waitForExist({ reverse: true });
+  assert.deepEqual(await paneLayout(), before, "panes unchanged after closing the PDF");
   await browser.$(".tile").waitForDisplayed();
   await browser.$(".tile").doubleClick();
   await browser.$(".pdf-reader").waitForDisplayed();
@@ -477,7 +505,7 @@ try {
   await browser.$('[aria-label="フォルダの一覧に戻る"]').click();
   await browser.$(".pdf-reader").waitForExist({ reverse: true });
   report.checks.push(
-    "PDF embedded in center pane; Esc, sidebar and back button restore the folder view",
+    "PDF embedded in center pane without disturbing the side panes; Esc, sidebar and back button restore the folder view",
   );
   report.checks.push(
     "PDF.js continuous pages, selectable text, document search and page navigation",

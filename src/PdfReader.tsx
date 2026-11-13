@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
 import workerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
-import "pdfjs-dist/web/pdf_viewer.css";
+import { installPdfViewerStyles } from "./pdfViewerStyles";
 import "./pdf-reader.css";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
 import type { Asset } from "./generated/Asset";
@@ -12,6 +12,8 @@ import type {
   PDFLinkService,
   EventBus,
 } from "pdfjs-dist/web/pdf_viewer.mjs";
+
+installPdfViewerStyles();
 
 export default function PdfReader({
   asset,

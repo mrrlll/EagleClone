@@ -200,6 +200,15 @@ try {
   await browser.$(".image-popup").waitForDisplayed();
   await browser.keys("Escape");
   await browser.$(".image-popup").waitForExist({ reverse: true });
+  // Space opens the selected image and Space closes it again.
+  await browser.$(".tile").click();
+  await browser.keys("Space");
+  await browser.$(".image-popup").waitForDisplayed();
+  await browser.keys("Space");
+  await browser.$(".image-popup").waitForExist({ reverse: true });
+  await browser.pause(300);
+  assert.equal(await browser.$(".image-popup").isExisting(), false, "stays closed");
+  report.checks.push("Space opens the image preview and Space closes it");
   for (const name of ["Animated.gif", "Animated.png"]) {
     await browser.$(".library-header").moveTo();
     await browser.$('[aria-label="画像を検索"]').setValue(name);

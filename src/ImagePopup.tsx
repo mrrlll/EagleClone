@@ -176,7 +176,12 @@ export function ImagePopup({
             } else if (e.key === "1") {
               e.preventDefault();
               actual();
-            } else if (e.code === "Space" && info?.can_animate) {
+            } else if (e.code === "Space" && !e.repeat) {
+              // Space opens the preview from the grid and closes it again.
+              e.preventDefault();
+              e.stopPropagation();
+              onClose();
+            } else if (e.key.toLowerCase() === "p" && info?.can_animate) {
               e.preventDefault();
               setAnimate((v) => !v);
             }
@@ -184,7 +189,7 @@ export function ImagePopup({
         >
           <Dialog.Title className="sr-only">{asset.name}</Dialog.Title>
           <Dialog.Description className="sr-only">
-            クリックまたはEscで閉じる。ホイールで拡大縮小、ドラッグで移動、右クリックで操作メニュー。
+            クリック・スペース・Escで閉じる。ホイールで拡大縮小、ドラッグで移動、右クリックで操作メニュー。
           </Dialog.Description>
           <div
             ref={setStage}
@@ -350,7 +355,7 @@ export function ImagePopup({
                     role="menuitem"
                     onClick={() => action(() => setAnimate((v) => !v))}
                   >
-                    {animate ? "静止表示" : "アニメーションを再生"}
+                    {animate ? "静止表示" : "アニメーションを再生"} <small>P</small>
                   </button>
                   <button
                     role="menuitem"

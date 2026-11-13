@@ -740,6 +740,63 @@ summary {
 .image-popup-stage .full-image {
   filter: drop-shadow(0 8px 24px #0005);
 }
+/* Opening: the backdrop fades in while the image grows out of its tile; the
+   grid thumbnail stands in until the full image has loaded, then the full
+   image fades in over it. Zoom steps ease instead of jumping; panning
+   follows the pointer directly. */
+.image-popup-backdrop {
+  animation: image-popup-fade 200ms ease-out;
+}
+@keyframes image-popup-fade {
+  from {
+    opacity: 0;
+  }
+}
+.image-popup-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: center;
+}
+.image-popup-placeholder {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 8px 24px #0005);
+}
+.image-popup-stage .full-image {
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.image-popup-stage .full-image[data-loaded] {
+  opacity: 1;
+}
+.image-popup-stage :is(.full-image, .image-popup-placeholder) {
+  will-change: transform;
+}
+.image-popup-stage [data-motion="open"] {
+  transition:
+    transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 180ms ease;
+}
+.image-popup-stage [data-motion="zoom"] {
+  transition:
+    transform 160ms cubic-bezier(0.25, 0.8, 0.25, 1),
+    opacity 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-popup-backdrop {
+    animation: none;
+  }
+  .image-popup-stage [data-motion] {
+    transition: opacity 180ms ease;
+  }
+}
 .image-popup-stage:active {
   cursor: grabbing;
 }

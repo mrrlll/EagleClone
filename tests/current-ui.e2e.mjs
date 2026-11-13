@@ -239,8 +239,66 @@ try {
   await browser.$(".library-header").click();
   await picker().waitForExist({ reverse: true });
   report.checks.push("tag picker: recent tags, kana-insensitive search, toggle off, outside click closes");
+  // The on-screen width of the popup image, every frame for a while.
+  const sampleWidths = (ms) =>
+    browser.execute((ms) => {
+      window.__widths = [];
+      window.__sampled = false;
+      // Counts from the first frame with an image (opening can take a while
+      // to start under WebDriver), and gives up after a few seconds.
+      const begun = performance.now();
+      let start = null;
+      const tick = () => {
+        const now = performance.now();
+        const image =
+          document.querySelector(".image-popup .full-image[data-loaded]") ||
+          document.querySelector(".image-popup-placeholder") ||
+          document.querySelector(".image-popup .full-image");
+        if (image) {
+          start ??= now;
+          window.__widths.push(Math.round(image.getBoundingClientRect().width));
+        }
+        if ((start === null || now - start < ms) && now - begun < 5000)
+          requestAnimationFrame(tick);
+        else window.__sampled = true;
+      };
+      requestAnimationFrame(tick);
+    }, ms);
+  const widths = async () => {
+    await browser.waitUntil(() => browser.execute(() => window.__sampled), {
+      timeout: 6000,
+    });
+    return browser.execute(() => window.__widths);
+  };
+  const tileWidth = await browser.$(".tile img").getSize("width");
+  await sampleWidths(600);
   await browser.$(".tile").doubleClick();
   await browser.$(".image-popup").waitForDisplayed();
+  const opening = await widths();
+  const finalWidth = opening.at(-1);
+  assert.ok(
+    Math.abs(opening[0] - tileWidth) < finalWidth * 0.2 && opening[0] < finalWidth,
+    `opens from the tile size: ${opening.join(",")} (tile ${tileWidth})`,
+  );
+  assert.ok(
+    new Set(opening.filter((w) => w > opening[0] && w < finalWidth)).size >= 3,
+    `grows through several frames: ${opening.join(",")}`,
+  );
+  await sampleWidths(500);
+  await browser.$(".image-popup-stage").moveTo();
+  await browser.execute(() =>
+    document.querySelector(".image-popup-stage").dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -400, clientX: innerWidth / 2, clientY: innerHeight / 2, bubbles: true, cancelable: true }),
+    ),
+  );
+  const zooming = await widths();
+  const zoomed = zooming.at(-1);
+  assert.ok(zoomed > finalWidth * 1.5, `wheel zooms in: ${zooming.join(",")}`);
+  assert.ok(
+    new Set(zooming.filter((w) => w > finalWidth && w < zoomed)).size >= 2,
+    `zoom eases through frames: ${zooming.join(",")}`,
+  );
+  report.checks.push("image popup opens out of its tile and zooms smoothly");
   await browser.keys("Escape");
   await browser.$(".image-popup").waitForExist({ reverse: true });
   // Space opens the selected image and Space closes it again.

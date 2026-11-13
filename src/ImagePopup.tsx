@@ -33,6 +33,15 @@ export function ImagePopup({
     [restart, setRestart] = useState(0),
     [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const menuRoot = useRef<HTMLDivElement>(null);
+  // How changes of `view` are shown: "open" grows the image out of its tile,
+  // "zoom" eases each zoom step, "none" follows the pointer while panning.
+  const [motion, setMotion] = useState<"none" | "open" | "zoom">("none");
+  const opened = useRef(false);
+  // While the first image grows out of its tile, the grid thumbnail is shown;
+  // the full image is loaded only afterwards, so its decoding cannot make the
+  // growth stutter.
+  const [growing, setGrowing] = useState(!!asset.thumbnail);
+  const layer = useRef<HTMLDivElement>(null);
   const drag = useRef<{
       id: number;
       x: number;
@@ -60,6 +69,7 @@ export function ImagePopup({
     setAnimate(true);
     setMenu(null);
     setAnnotation(false);
+    setMotion("none");
   }, [asset.id]);
   useEffect(() => {
     if (!stage) return;
@@ -72,10 +82,82 @@ export function ImagePopup({
     observer.observe(stage);
     return () => observer.disconnect();
   }, [stage]);
+  const size = natural.width
+    ? natural
+    : info?.width
+      ? { width: info.width, height: info.height }
+      : { width: asset.width, height: asset.height };
   useEffect(() => {
-    if (fit && natural.width && viewport.width)
-      setView({ scale: fitScale(natural, viewport), x: 0, y: 0 });
-  }, [fit, natural, viewport]);
+    if (!fit || !size.width || !viewport.width || !stage) return;
+    const fitted = { scale: fitScale(size, viewport), x: 0, y: 0 };
+    if (opened.current) {
+      setView(fitted);
+      return;
+    }
+    // The first image opens out of its tile in the grid.
+    opened.current = true;
+    const tile = document
+      .querySelector(`[data-asset-id="${CSS.escape(asset.id)}"] img`)
+      ?.getBoundingClientRect();
+    const box = stage.getBoundingClientRect();
+    const start =
+      tile && tile.width > 0
+        ? {
+            scale: Math.min(tile.width / size.width, tile.height / size.height),
+            x: tile.left + tile.width / 2 - (box.left + box.width / 2),
+            y: tile.top + tile.height / 2 - (box.top + box.height / 2),
+          }
+        : { ...fitted, scale: fitted.scale * 0.92 };
+    setMotion("none");
+    setView(fitted);
+    // The layer holding the image animates from the tile to the fitted
+    // place. Its keyframes are explicit, so this does not depend on a frame
+    // with the start position having been painted.
+    const k = start.scale / fitted.scale;
+    const growth = layer.current?.animate(
+      [
+        {
+          transform: `translate(${start.x}px, ${start.y}px) scale(${k})`,
+          opacity: 0.4,
+        },
+        { transform: "none", opacity: 1 },
+      ],
+      {
+        duration: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? 0
+          : 320,
+        easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      },
+    );
+    // Opening the popup keeps the main thread busy for a moment; held at the
+    // tile until two frames have been painted, the growth is never cut short.
+    growth?.pause();
+    // Decoding the pictures is the slow part; start once they are ready and
+    // two frames have been painted (at most a short wait).
+    let frames = 0;
+    const begin = () => {
+      const picture = layer.current?.querySelector("img");
+      if ((!picture || !picture.complete) && frames++ < 15) {
+        requestAnimationFrame(begin);
+        return;
+      }
+      requestAnimationFrame(() => {
+        growth?.play();
+        // A slow first frame would show the growth half done; start it over
+        // from that frame instead.
+        requestAnimationFrame(() => {
+          if (growth && Number(growth.currentTime) > 40) growth.currentTime = 16;
+        });
+      });
+    };
+    requestAnimationFrame(begin);
+    if (growth)
+      growth.finished.then(
+        () => setGrowing(false),
+        () => setGrowing(false),
+      );
+    else setGrowing(false);
+  }, [fit, size.width, size.height, viewport, stage]);
   useEffect(() => {
     if (!stage) return;
     const wheel = (e: WheelEvent) => {
@@ -83,6 +165,7 @@ export function ImagePopup({
       e.preventDefault();
       const box = stage.getBoundingClientRect();
       setFit(false);
+      setMotion("zoom");
       setView((v) =>
         zoomAt(v, Math.exp(-e.deltaY * 0.0015), {
           x: e.clientX - box.left - box.width / 2,
@@ -101,15 +184,18 @@ export function ImagePopup({
   }, [menu]);
   function zoom(factor: number) {
     setFit(false);
+    setMotion("zoom");
     setView((v) => zoomAt(v, factor, { x: 0, y: 0 }));
   }
   function actual() {
     setFit(false);
+    setMotion("zoom");
     setView({ scale: 1, x: 0, y: 0 });
   }
   function fitImage() {
     setFit(true);
-    setView({ scale: fitScale(natural, viewport), x: 0, y: 0 });
+    setMotion("zoom");
+    setView({ scale: fitScale(size, viewport), x: 0, y: 0 });
   }
   function dismissMenu() {
     setMenu(null);
@@ -229,6 +315,7 @@ export function ImagePopup({
                 moved.current = true;
               if (!moved.current) return;
               setFit(false);
+              setMotion("none");
               setView((v) => ({
                 ...v,
                 x: v.x + e.clientX - last.x,
@@ -246,34 +333,56 @@ export function ImagePopup({
               moved.current = true;
             }}
           >
-            {url && !query.error && !error && (
-              <img
-                key={url}
-                className="full-image"
-                draggable={false}
-                src={url}
-                alt={asset.name}
-                style={{
-                  width: natural.width || info?.width,
-                  height: natural.height || info?.height,
-                  transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-                  visibility: loaded === url ? "visible" : "hidden",
-                }}
-                onLoad={(e) => {
-                  setNatural({
-                    width: e.currentTarget.naturalWidth,
-                    height: e.currentTarget.naturalHeight,
-                  });
-                  setLoaded(url);
-                }}
-                onError={() =>
-                  setError(
-                    "画像を表示できません。右クリックメニューから再試行するか、外部アプリで開いてください。",
-                  )
-                }
-              />
-            )}
-            {!error && !query.error && loaded !== url && (
+            <div className="image-popup-layer" ref={layer}>
+              {asset.thumbnail &&
+                !error &&
+                loaded !== url &&
+                size.width > 0 && (
+                  // Shown at once (it is already loaded for the grid) until the
+                  // full image arrives, so opening never waits on a blank screen.
+                  <img
+                    className="image-popup-placeholder"
+                    data-motion={motion}
+                    draggable={false}
+                    src={convertFileSrc(asset.thumbnail)}
+                    alt=""
+                    style={{
+                      width: size.width,
+                      height: size.height,
+                      transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+                    }}
+                  />
+                )}
+              {url && !query.error && !error && !growing && (
+                <img
+                  key={url}
+                  className="full-image"
+                  data-motion={motion}
+                  data-loaded={loaded === url || undefined}
+                  draggable={false}
+                  src={url}
+                  alt={asset.name}
+                  style={{
+                    width: size.width,
+                    height: size.height,
+                    transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+                  }}
+                  onLoad={(e) => {
+                    setNatural({
+                      width: e.currentTarget.naturalWidth,
+                      height: e.currentTarget.naturalHeight,
+                    });
+                    setLoaded(url);
+                  }}
+                  onError={() =>
+                    setError(
+                      "画像を表示できません。右クリックメニューから再試行するか、外部アプリで開いてください。",
+                    )
+                  }
+                />
+              )}
+            </div>
+            {!error && !query.error && loaded !== url && !asset.thumbnail && (
               <span className="image-popup-status" role="status">
                 読み込み中…
               </span>
@@ -355,7 +464,8 @@ export function ImagePopup({
                     role="menuitem"
                     onClick={() => action(() => setAnimate((v) => !v))}
                   >
-                    {animate ? "静止表示" : "アニメーションを再生"} <small>P</small>
+                    {animate ? "静止表示" : "アニメーションを再生"}{" "}
+                    <small>P</small>
                   </button>
                   <button
                     role="menuitem"

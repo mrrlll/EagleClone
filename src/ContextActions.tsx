@@ -367,7 +367,7 @@ export function ContextActions({
           id: "open",
           label: "フォルダを開く",
           icon: "folder",
-          run: () => onFolder(path, false),
+          run: () => onFolder(path),
         },
         {
           id: "recursive",
@@ -402,7 +402,7 @@ export function ContextActions({
                   name,
                 });
                 await qc.invalidateQueries({ queryKey: ["folders"] });
-                onFolder(result.path, false);
+                onFolder(result.path);
               },
             }),
         },

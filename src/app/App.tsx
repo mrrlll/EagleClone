@@ -33,6 +33,7 @@ import {
 import { AudioPlayer } from "../AudioPlayer";
 import { DuplicateResults } from "../DuplicateResults";
 import { Subfolders } from "../Subfolders";
+import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
 import { rowProblem, toFilter, type Row } from "../smart/rules";
 import { Preview } from "../Preview";
@@ -159,9 +160,15 @@ export function App() {
   const audioSerial = useRef(0);
   const inlinePreview = previewOpen && readerKind(selected) ? selected : null;
   const plugins = usePluginSettings();
-  function openFolder(path: string, recursive = false) {
+  /**
+   * `recursive` given (checkbox, context menu) changes the folder's saved
+   * setting; otherwise the folder opens the way it was last shown.
+   */
+  function openFolder(path: string, recursive?: boolean) {
     setPreviewOpen(false);
-    library.openFolder(path, recursive);
+    if (recursive !== undefined)
+      useFolderSubfolders.getState().set(path, recursive);
+    library.openFolder(path, recursive ?? showsSubfolders(path));
   }
   /** Index the preview is waiting for while the next page loads. */
   const [previewEdge, setPreviewEdge] = useState<number | null>(null);
@@ -860,7 +867,9 @@ export function App() {
             {source && (
               <Subfolders
                 path={source}
-                onOpen={openFolder}
+                recursive={includeSubfolders}
+                onRecursiveChange={(next) => openFolder(source, next)}
+                onOpen={(path) => openFolder(path)}
                 onContextMenu={folderContext}
               />
             )}

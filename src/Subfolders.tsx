@@ -6,10 +6,15 @@ import { useFolderCovers } from "./folderCovers";
 import { Icon } from "./Icon";
 export function Subfolders({
   path,
+  recursive,
+  onRecursiveChange,
   onOpen,
   onContextMenu,
 }: {
   path: string;
+  /** Files in the subfolders are listed too (saved per folder). */
+  recursive: boolean;
+  onRecursiveChange: (recursive: boolean) => void;
   onOpen: (path: string) => void;
   onContextMenu?: (event: React.MouseEvent, path: string) => void;
 }) {
@@ -27,32 +32,42 @@ export function Subfolders({
     );
   if (!query.data?.length) return null;
   return (
-    <details className="subfolder-section" open key={path}>
-      <summary>
-        サブフォルダ <small>({query.data.length})</small>
-      </summary>
-      <div className="subfolder-grid">
-        {query.data.map((folder) => (
-          <button
-            className="subfolder-card"
-            key={folder.path}
-            aria-label={`${folder.name}を開く`}
-            title={`${folder.path}\nダブルクリックで開く`}
-            onDoubleClick={() => onOpen(folder.path)}
-            onContextMenu={(event) => onContextMenu?.(event, folder.path)}
-            onClick={(event) => {
-              if (event.detail === 0) onOpen(folder.path);
-            }}
-          >
-            <span className="folder-art">
-              <FolderCover path={folder.path} />
-            </span>
-            <strong>{folder.name}</strong>
-            <small>フォルダ</small>
-          </button>
-        ))}
-      </div>
-    </details>
+    <div className="subfolder-area">
+      <label className="subfolder-recursive">
+        <input
+          type="checkbox"
+          checked={recursive}
+          onChange={(event) => onRecursiveChange(event.target.checked)}
+        />
+        サブフォルダの内容を表示
+      </label>
+      <details className="subfolder-section" open key={path}>
+        <summary>
+          サブフォルダ <small>({query.data.length})</small>
+        </summary>
+        <div className="subfolder-grid">
+          {query.data.map((folder) => (
+            <button
+              className="subfolder-card"
+              key={folder.path}
+              aria-label={`${folder.name}を開く`}
+              title={`${folder.path}\nダブルクリックで開く`}
+              onDoubleClick={() => onOpen(folder.path)}
+              onContextMenu={(event) => onContextMenu?.(event, folder.path)}
+              onClick={(event) => {
+                if (event.detail === 0) onOpen(folder.path);
+              }}
+            >
+              <span className="folder-art">
+                <FolderCover path={folder.path} />
+              </span>
+              <strong>{folder.name}</strong>
+              <small>フォルダ</small>
+            </button>
+          ))}
+        </div>
+      </details>
+    </div>
   );
 }
 

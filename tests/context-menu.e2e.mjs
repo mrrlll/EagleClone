@@ -188,8 +188,39 @@ try {
     .$("button*=References")
     .click({ button: "right" });
   await menu().$("button*=サブフォルダの内容も表示").click();
-  await browser.waitUntil(async () =>
-    (await browser.$(".folder-content-heading").getText()).includes("(4)"),
+  const heading = () => browser.$(".folder-content-heading").getText();
+  await browser.waitUntil(async () => (await heading()).includes("(4)"));
+  // The checkbox at the top right is the same setting as the menu item.
+  const recursiveBox = () => browser.$(".subfolder-recursive input");
+  assert.equal(await recursiveBox().isSelected(), true, "checkbox follows the menu");
+  await browser.$(".subfolder-recursive").click();
+  await browser.waitUntil(async () => !(await heading()).includes("(4)"), {
+    timeoutMsg: "only direct files after unchecking",
+  });
+  assert.equal(await recursiveBox().isSelected(), false);
+  await browser.$(".subfolder-recursive").click();
+  await browser.waitUntil(async () => (await heading()).includes("(4)"));
+  await browser.saveScreenshot(join(run, "subfolder-checkbox.png"));
+  // Saved per folder: a child folder opens on its own setting, and the
+  // parent opens with its subfolders again.
+  await browser.$('[aria-label="Childを開く"]').doubleClick();
+  await browser.waitUntil(
+    async () => (await browser.$(".location-title strong").getText()) === "Child",
+  );
+  assert.equal(await browser.$(".subfolder-recursive").isExisting(), false, "no checkbox without subfolders");
+  await browser
+    .$('[aria-label="参照フォルダ"]')
+    .$("button*=References")
+    .click();
+  await browser.waitUntil(
+    async () =>
+      (await browser.$(".location-title strong").getText()) === "References" &&
+      (await heading()).includes("(4)"),
+    { timeoutMsg: "reopened with subfolder contents" },
+  );
+  assert.equal(await recursiveBox().isSelected(), true);
+  report.checks.push(
+    "subfolder checkbox: same setting as the menu, saved per folder and restored on reopening",
   );
   await browser
     .$(".collection-name*=References board")

@@ -42,35 +42,44 @@ export function FolderTree({
     }
     setExpanded((old) => [...new Set([...old, ...ancestors])]);
   }, [active, roots]);
+  // Roots are listed even when collapsed, to know whether they need a toggle.
+  const listed = useMemo(
+    () => [...new Set([...roots.map((r) => r.path), ...expanded])],
+    [roots, expanded],
+  );
   const queries = useQueries({
-    queries: expanded.map((path) => ({
+    queries: listed.map((path) => ({
       queryKey: ["folders", path],
       queryFn: () => invoke("list_folders", { path }),
       staleTime: 30_000,
     })),
   });
   const entries = useMemo(() => {
-    const children = new Map(expanded.map((path, i) => [path, queries[i]]));
+    const children = new Map(listed.map((path, i) => [path, queries[i]]));
     const result: {
       path: string;
       name: string;
       depth: number;
+      /** False once the folder is known to have no subfolders. */
+      hasChildren: boolean;
       message?: string;
     }[] = [];
-    function walk(path: string, name: string, depth: number) {
-      result.push({ path, name, depth });
+    function walk(path: string, name: string, depth: number, known?: boolean) {
       const q = children.get(path);
-      if (!q) return;
+      const hasChildren = q?.data ? q.data.length > 0 : (known ?? true);
+      result.push({ path, name, depth, hasChildren });
+      if (!q || !expanded.includes(path)) return;
       if (q.isError || q.isPending)
         result.push({
           path,
           name: "",
           depth: depth + 1,
+          hasChildren: false,
           message: q.isError ? "読込失敗 — クリックで再試行" : "読み込み中…",
         });
       else
         for (const child of q.data ?? [])
-          walk(child.path, child.name, depth + 1);
+          walk(child.path, child.name, depth + 1, child.has_children);
     }
     for (const root of roots)
       walk(
@@ -79,7 +88,7 @@ export function FolderTree({
         0,
       );
     return result;
-  }, [roots, expanded, queries]);
+  }, [roots, expanded, listed, queries]);
   const ref = useRef<HTMLDivElement>(null);
   const rows = useVirtualizer({
     count: entries.length,
@@ -109,32 +118,36 @@ export function FolderTree({
                 <button
                   className="navigation-message"
                   onClick={() =>
-                    void queries[expanded.indexOf(entry.path)]?.refetch()
+                    void queries[listed.indexOf(entry.path)]?.refetch()
                   }
                 >
                   {entry.message}
                 </button>
               ) : (
                 <>
-                  <button
-                    aria-label={`${entry.name}を${isOpen ? "折りたたむ" : "展開"}`}
-                    aria-expanded={isOpen}
-                    className="folder-toggle"
-                    onClick={() =>
-                      setExpanded((old) =>
-                        isOpen
-                          ? old.filter((p) => p !== entry.path)
-                          : [...old, entry.path],
-                      )
-                    }
-                  >
-                    <Icon
-                      name="chevron"
-                      style={{
-                        transform: isOpen ? "rotate(90deg)" : undefined,
-                      }}
-                    />
-                  </button>
+                  {!entry.hasChildren ? (
+                    <span className="collection-toggle-spacer" aria-hidden />
+                  ) : (
+                    <button
+                      aria-label={`${entry.name}を${isOpen ? "折りたたむ" : "展開"}`}
+                      aria-expanded={isOpen}
+                      className="folder-toggle"
+                      onClick={() =>
+                        setExpanded((old) =>
+                          isOpen
+                            ? old.filter((p) => p !== entry.path)
+                            : [...old, entry.path],
+                        )
+                      }
+                    >
+                      <Icon
+                        name="chevron"
+                        style={{
+                          transform: isOpen ? "rotate(90deg)" : undefined,
+                        }}
+                      />
+                    </button>
+                  )}
                   <DropButton
                     target={{ kind: "folder", value: entry.path }}
                     title={entry.path}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FolderSymbol } from "./folderAppearance";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "./ipc";
@@ -59,7 +60,7 @@ export function Subfolders({
               }}
             >
               <span className="folder-art">
-                <FolderCover path={folder.path} />
+                <FolderCover path={folder.path} previews={folder.previews} />
               </span>
               <strong>{folder.name}</strong>
               <small>フォルダ</small>
@@ -71,7 +72,14 @@ export function Subfolders({
   );
 }
 
-function FolderCover({ path }: { path: string }) {
+function FolderCover({
+  path,
+  previews,
+}: {
+  path: string;
+  /** Thumbnails of the first files inside, used when no cover is chosen. */
+  previews: string[];
+}) {
   const id = useFolderCovers((state) => state.covers[path]);
   const query = useQuery({
     queryKey: ["folder-cover", id],
@@ -79,7 +87,12 @@ function FolderCover({ path }: { path: string }) {
     enabled: !!id,
     retry: false,
   });
-  if (!query.data?.thumbnail) return <FolderSymbol id={path} />;
+  if (!query.data?.thumbnail)
+    return previews.length ? (
+      <PreviewStack previews={previews} />
+    ) : (
+      <FolderSymbol id={path} />
+    );
   return (
     <img
       className="folder-cover-image"
@@ -91,5 +104,29 @@ function FolderCover({ path }: { path: string }) {
         );
       }}
     />
+  );
+}
+
+/** The first few files inside, stacked like prints with the first on top. */
+function PreviewStack({ previews }: { previews: string[] }) {
+  const [broken, setBroken] = useState<string[]>([]);
+  const shown = previews.filter((p) => !broken.includes(p));
+  if (!shown.length) return <Icon name="folder" />;
+  return (
+    <span className="folder-stack" data-count={shown.length}>
+      {shown
+        .map((thumbnail, i) => (
+          <img
+            key={thumbnail}
+            className="folder-stack-image"
+            data-layer={i}
+            src={convertFileSrc(thumbnail)}
+            alt=""
+            draggable={false}
+            onError={() => setBroken((old) => [...old, thumbnail])}
+          />
+        ))
+        .reverse()}
+    </span>
   );
 }

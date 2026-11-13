@@ -222,6 +222,31 @@ try {
   report.checks.push(
     "subfolder checkbox: same setting as the menu, saved per folder and restored on reopening",
   );
+  // Subfolder cards show the files inside; an empty folder keeps its icon.
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const images = [
+          ...document.querySelectorAll('[aria-label="Childを開く"] .folder-stack-image'),
+        ];
+        return images.length === 1 && images[0].complete && images[0].naturalWidth > 0;
+      }),
+    { timeoutMsg: "Child shows the thumbnail of Nested.svg" },
+  );
+  assert.equal(
+    await browser.$('[aria-label="New childを開く"] .folder-stack').isExisting(),
+    false,
+  );
+  // The tree only offers a toggle where there are subfolders.
+  const tree = () => browser.$('[aria-label="参照フォルダ"]');
+  assert.ok(await tree().$('[aria-label="Referencesを折りたたむ"]').isExisting());
+  await tree().$("button*=Child").waitForExist();
+  assert.equal(await tree().$('[aria-label="Childを展開"]').isExisting(), false);
+  assert.equal(await tree().$('[aria-label="New childを展開"]').isExisting(), false);
+  await browser.saveScreenshot(join(run, "subfolder-previews.png"));
+  report.checks.push(
+    "subfolder cards show thumbnails from inside; tree has no toggle on folders without subfolders",
+  );
   await browser
     .$(".collection-name*=References board")
     .click({ button: "right" });

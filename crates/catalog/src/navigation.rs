@@ -6,6 +6,33 @@ use std::path::PathBuf;
 pub struct FolderEntry {
     pub path: String,
     pub name: String,
+    /// The folder has subfolders of its own (the tree shows a toggle).
+    pub has_children: bool,
+    /// Thumbnails of the first few files inside, subfolders included.
+    pub previews: Vec<String>,
+}
+
+/// A plain (not linked) directory outside the app's own folder.
+fn plain_dir(path: &std::path::Path, directory: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    let reparse = {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let reparse = meta.file_type().is_symlink();
+    meta.is_dir() && !reparse && !path.starts_with(directory)
+}
+
+fn has_subfolder(path: &std::path::Path, directory: &std::path::Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| plain_dir(&entry.path(), directory))
+    })
 }
 #[derive(Clone, Serialize, ts_rs::TS)]
 pub struct TagEntry {
@@ -21,22 +48,16 @@ impl Catalog {
             "登録済みフォルダの中から選んでください"
         );
         let directory = self.directory.clone();
-        tokio::task::spawn_blocking(move || -> Result<Vec<FolderEntry>> {
+        let mut folders = tokio::task::spawn_blocking(move || -> Result<Vec<FolderEntry>> {
             let mut folders = vec![];
             for entry in std::fs::read_dir(path)? {
                 let entry = entry?;
-                let meta = std::fs::symlink_metadata(entry.path())?;
-                #[cfg(windows)]
-                let reparse = {
-                    use std::os::windows::fs::MetadataExt;
-                    meta.file_attributes() & 0x400 != 0
-                };
-                #[cfg(not(windows))]
-                let reparse = meta.file_type().is_symlink();
-                if meta.is_dir() && !reparse && !entry.path().starts_with(&directory) {
+                if plain_dir(&entry.path(), &directory) {
                     folders.push(FolderEntry {
                         path: entry.path().to_string_lossy().into(),
                         name: entry.file_name().to_string_lossy().into(),
+                        has_children: has_subfolder(&entry.path(), &directory),
+                        previews: vec![],
                     });
                 }
             }
@@ -48,7 +69,28 @@ impl Catalog {
             });
             Ok(folders)
         })
-        .await?
+        .await??;
+        for folder in &mut folders {
+            folder.previews = self.folder_previews(&folder.path).await?;
+        }
+        Ok(folders)
+    }
+
+    /// Thumbnails of the first files (by path) anywhere under `folder`.
+    /// A range on the path index: every path inside starts with `folder\`,
+    /// and `]` is the character right after `\`.
+    async fn folder_previews(&self, folder: &str) -> Result<Vec<String>> {
+        let folder = folder.trim_end_matches(['\\', '/']);
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT thumbnail FROM assets WHERE path>? AND path<? AND thumbnail IS NOT NULL \
+             AND deleted_ms IS NULL AND purged=0 AND missing=0 \
+             AND format NOT IN (SELECT format FROM hidden_formats) ORDER BY path LIMIT 3",
+        )
+        .bind(format!(r"{folder}\"))
+        .bind(format!("{folder}]"))
+        .fetch_all(&self.db)
+        .await?;
+        Ok(rows)
     }
     pub async fn tags(&self) -> Result<Vec<TagEntry>> {
         let rows: Vec<String> = sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL")
@@ -89,7 +131,7 @@ impl Catalog {
    crate::operations::validate_filename(&name)?;
    let parent=self.validated_folder(parent).await?;let target=parent.join(&name);
    tokio::fs::create_dir(&target).await?;
-   Ok(FolderEntry{path:target.to_string_lossy().into(),name})
+   Ok(FolderEntry{path:target.to_string_lossy().into(),name,has_children:false,previews:vec![]})
  }
  pub async fn selection_paths(&self,selection:crate::selection::Selection)->Result<String>{
    let ids=self.resolve_selection(&selection).await?;let mut paths=std::collections::HashMap::new();

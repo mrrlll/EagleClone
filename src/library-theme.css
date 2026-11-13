@@ -1196,6 +1196,39 @@ summary {
   object-fit: contain;
   border-radius: 3px;
 }
+/* The first files inside, stacked: the first on top, the others fanned out
+   behind it. */
+.folder-art:has(.folder-stack) {
+  height: 112px;
+}
+.folder-stack {
+  position: relative;
+  width: 104px;
+  height: 104px;
+}
+.folder-stack-image {
+  position: absolute;
+  inset: 12px;
+  width: 80px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 2px solid var(--bg-app);
+  background: var(--bg-control);
+  box-shadow: 0 2px 6px #0006;
+}
+.folder-stack[data-count="2"] .folder-stack-image[data-layer="0"] {
+  transform: translate(-5px, 3px) rotate(-4deg);
+}
+.folder-stack[data-count="2"] .folder-stack-image[data-layer="1"] {
+  transform: translate(6px, -4px) rotate(6deg);
+}
+.folder-stack[data-count="3"] .folder-stack-image[data-layer="1"] {
+  transform: translate(-9px, -2px) rotate(-8deg);
+}
+.folder-stack[data-count="3"] .folder-stack-image[data-layer="2"] {
+  transform: translate(9px, -5px) rotate(8deg);
+}
 .subfolder-card:has(.folder-cover-image) {
   padding-top: 12px;
 }

@@ -29,6 +29,9 @@ export function ImagePopup({
     [viewport, setViewport] = useState({ width: 0, height: 0 }),
     [natural, setNatural] = useState({ width: 0, height: 0 });
   const [loaded, setLoaded] = useState(""),
+    // The full image whose fade-in has finished; the thumbnail stays beneath
+    // it until then, so the swap never shows the backdrop through.
+    [settled, setSettled] = useState(""),
     [error, setError] = useState(""),
     [restart, setRestart] = useState(0),
     [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -336,7 +339,7 @@ export function ImagePopup({
             <div className="image-popup-layer" ref={layer}>
               {asset.thumbnail &&
                 !error &&
-                loaded !== url &&
+                settled !== url &&
                 size.width > 0 && (
                   // Shown at once (it is already loaded for the grid) until the
                   // full image arrives, so opening never waits on a blank screen.
@@ -373,6 +376,11 @@ export function ImagePopup({
                       height: e.currentTarget.naturalHeight,
                     });
                     setLoaded(url);
+                    setTimeout(() => setSettled(url), 400);
+                  }}
+                  onTransitionEnd={(e) => {
+                    if (e.propertyName === "opacity" && loaded === url)
+                      setSettled(url);
                   }}
                   onError={() =>
                     setError(

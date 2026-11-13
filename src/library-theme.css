@@ -737,7 +737,7 @@ summary {
   touch-action: none;
   cursor: zoom-out;
 }
-.image-popup-stage .full-image {
+.image-popup-stage :is(.full-image, .image-popup-placeholder) {
   filter: drop-shadow(0 8px 24px #0005);
 }
 /* Opening: the backdrop fades in while the image grows out of its tile; the

@@ -293,7 +293,18 @@ export function App() {
       pointerAims.current = true;
     };
     window.addEventListener("pointermove", moved, { passive: true });
-    return () => window.removeEventListener("pointermove", moved);
+    // Start with the keyboard on the file list once it has appeared.
+    let tries = 0;
+    const timer = setInterval(() => {
+      const list = document.querySelector<HTMLElement>(".canvas");
+      if (list && document.activeElement === document.body)
+        list.focus({ preventScroll: true });
+      if (list || ++tries > 50) clearInterval(timer);
+    }, 100);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pointermove", moved);
+    };
   }, []);
   /** The tile under the mouse, if any. */
   function hoveredTile() {

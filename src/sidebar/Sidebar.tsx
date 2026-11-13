@@ -21,7 +21,32 @@ import {
   type LibraryLocation,
   type LibraryView,
 } from "../app/useLibraryLocation";
+import type { MouseEvent } from "react";
 import "./sidebar.css";
+
+/**
+ * Clicking a row in the sidebar keeps the keyboard on the file list, so Space
+ * and the arrow keys go on working there. Fields (search, rename) and the
+ * window's drag region still take the mouse as usual.
+ */
+function keepFocusOnList(e: MouseEvent) {
+  const target = e.target as Element;
+  if (
+    e.button !== 0 ||
+    target.closest(
+      "input,textarea,select,label,[contenteditable=true],[data-tauri-drag-region]",
+    )
+  )
+    return;
+  e.preventDefault();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  // The list may only appear once the click has left a reader.
+  requestAnimationFrame(() =>
+    document
+      .querySelector<HTMLElement>(".canvas")
+      ?.focus({ preventScroll: true }),
+  );
+}
 
 /** Fixed rows in Eagle's order. "count" says what the number beside it means. */
 const views: {
@@ -124,7 +149,11 @@ export function Sidebar({
 }) {
   const counts = useViewCounts();
   return (
-    <aside className="sidebar" onClickCapture={onInteract}>
+    <aside
+      className="sidebar"
+      onClickCapture={onInteract}
+      onMouseDown={keepFocusOnList}
+    >
       <div className="sidebar-topbar" data-tauri-drag-region="deep">
         <span className="toolbar-spacer" />
         <button

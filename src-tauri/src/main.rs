@@ -1040,6 +1040,9 @@ fn main() {
             });
         })
         .on_page_load(|_webview, _| {
+            // WebView2 does not take the keyboard until it is clicked, so keys
+            // such as Space did nothing right after start-up.
+            let _ = _webview.set_focus();
             #[cfg(any(debug_assertions, feature = "test-support"))]
             if std::env::var_os("EAGLECLONE_CAPTURE_PERF").is_some() {
                 let _ = _webview.window().set_focus();

@@ -115,6 +115,36 @@ impl Catalog {
         })
         .await?
     }
+
+    /// Tags that go with `tags`: those most often found on the same files,
+    /// then the most used ones. Never one of `tags` itself.
+    pub async fn related_tags(&self, tags: Vec<String>, limit: usize) -> Result<Vec<String>> {
+        let rows: Vec<String> = sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL")
+            .fetch_all(&self.db)
+            .await?;
+        tokio::task::spawn_blocking(move || {
+            let given: std::collections::HashSet<&str> = tags.iter().map(|t| t.trim()).collect();
+            // (files sharing a tag with `tags`, files overall) per tag.
+            let mut scores = std::collections::HashMap::<String, (u32, u32)>::new();
+            for row in &rows {
+                let on_file: std::collections::HashSet<&str> = row
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                let related = on_file.iter().any(|t| given.contains(t));
+                for tag in on_file.iter().filter(|t| !given.contains(*t)) {
+                    let score = scores.entry((*tag).into()).or_default();
+                    score.0 += related as u32;
+                    score.1 += 1;
+                }
+            }
+            let mut ranked: Vec<(String, (u32, u32))> = scores.into_iter().collect();
+            ranked.sort_by(|(a, x), (b, y)| y.cmp(x).then_with(|| a.cmp(b)));
+            Ok(ranked.into_iter().take(limit).map(|(tag, _)| tag).collect())
+        })
+        .await?
+    }
 }
 
 impl Catalog {

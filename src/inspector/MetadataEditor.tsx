@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useQuery } from "@tanstack/react-query";
-import { invoke } from "../ipc";
 import { Icon } from "../Icon";
-import { TokenInput } from "../smart/TokenInput";
+import { TagField } from "../tags/TagPicker";
 import type { Asset } from "../generated/Asset";
 
 function clock(milliseconds: number) {
@@ -77,14 +75,6 @@ export function MetadataEditor({
   useEffect(() => () => void save(latest.current.draft), []);
   const change = (patch: Partial<Edits>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  const tags = useQuery({
-    queryKey: ["tags"],
-    queryFn: () => invoke("list_tags"),
-  });
-  const tagNames = useMemo(
-    () => (tags.data ?? []).map((tag) => tag.name),
-    [tags.data],
-  );
   const extension = asset.path.split(".").at(-1)?.toUpperCase() ?? "—";
   return (
     <div className="metadata-editor">
@@ -131,11 +121,8 @@ export function MetadataEditor({
       )}
       <section className="inspector-section">
         <h3>タグ</h3>
-        <TokenInput
-          label="タグ"
-          placeholder="タグをカンマで区切る"
+        <TagField
           values={draft.tags ? draft.tags.split(",") : []}
-          suggestions={tagNames}
           onChange={(values) => change({ tags: values.join(",") })}
         />
       </section>

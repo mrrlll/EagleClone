@@ -182,9 +182,19 @@ try {
     .$(".tile.selected")
     .getAttribute("data-asset-id");
   await browser.$('[aria-label="評価 4"]').click();
-  await browser
-    .$('.inspector input[placeholder="タグをカンマで区切る"]')
-    .setValue("色彩, スタディ");
+  // Tags go through the picker: type, Enter creates; it stays open for more.
+  await browser.$('.inspector [aria-label="タグを追加"]').click();
+  const picker = () => browser.$(".tag-picker");
+  await picker().waitForDisplayed();
+  await browser.$('[aria-label="タグを検索"]').setValue("色彩");
+  await picker().$(".tag-picker-create*=色彩").waitForDisplayed();
+  await browser.keys("Enter");
+  await browser.$('[aria-label="タグを検索"]').setValue("スタディ");
+  await browser.keys("Enter");
+  await browser.$(".inspector").$(".tag-chip*=スタディ").waitForDisplayed();
+  await browser.saveScreenshot(join(run, "tag-picker.png"));
+  await browser.keys("Escape");
+  await picker().waitForExist({ reverse: true });
   await browser.$(".inspector textarea").setValue("配色と形の検討");
   // The inspector saves on its own shortly after the last edit.
   await browser.waitUntil(async () => {
@@ -196,6 +206,39 @@ try {
     );
   });
   report.checks.push("register, masonry, rating, Japanese tags and note");
+  // On another file: recent tags are one click away, kana-insensitive search
+  // finds existing tags, and a checked tag clicks off again.
+  const other = (await browser.$$(".tile"))[1];
+  await other.click();
+  const otherId = await other.getAttribute("data-asset-id");
+  await browser.$('.inspector [aria-label="タグを追加"]').click();
+  await picker().waitForDisplayed();
+  assert.match(await picker().getText(), /最近\s*\(2\)/);
+  await picker().$("button*=色彩").click();
+  await browser.$('[aria-label="タグを検索"]').setValue("すたでぃ");
+  const match = await picker().$(".tag-picker-item*=スタディ");
+  await match.waitForDisplayed();
+  assert.equal(await picker().$(".tag-picker-create").isExisting(), false, "no create for an existing tag");
+  await browser.keys("Enter");
+  await browser.waitUntil(
+    async () => (await ipc("get_asset", { id: otherId })).tags === "色彩,スタディ",
+    { timeoutMsg: "recent click and kana search added the tags" },
+  );
+  const checked = await picker()
+    .$$(".tag-picker-item")
+    .find(
+      async (item) =>
+        (await item.getAttribute("aria-selected")) === "true" &&
+        (await item.getText()) === "色彩",
+    );
+  await checked.click();
+  await browser.waitUntil(
+    async () => (await ipc("get_asset", { id: otherId })).tags === "スタディ",
+    { timeoutMsg: "clicking a checked tag removes it" },
+  );
+  await browser.$(".library-header").click();
+  await picker().waitForExist({ reverse: true });
+  report.checks.push("tag picker: recent tags, kana-insensitive search, toggle off, outside click closes");
   await browser.$(".tile").doubleClick();
   await browser.$(".image-popup").waitForDisplayed();
   await browser.keys("Escape");

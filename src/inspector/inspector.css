@@ -163,3 +163,194 @@
 .inspector .multi-field-label {
   margin-top: var(--space-4);
 }
+
+/* Tags: chips with ×, and a + that opens the tag picker. */
+.inspector .tag-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  cursor: text;
+}
+.inspector .tag-field:hover,
+.inspector .tag-field[data-open] {
+  border-color: var(--border-subtle);
+  background: var(--bg-field);
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--bg-control);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.tag-chip button {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg-muted);
+}
+.tag-chip button:hover {
+  background: var(--bg-control-hover);
+  color: var(--fg);
+}
+.inspector .tag-add {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--fg-muted);
+}
+.inspector .tag-add:hover,
+.inspector .tag-add[aria-expanded="true"] {
+  background: var(--bg-control);
+  color: var(--fg);
+}
+
+/* The tag picker (Eagle style): search, then recent / favourite / suggested. */
+.tag-picker {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+}
+.tag-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.tag-picker-search > .icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.tag-picker-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: var(--text-l);
+}
+.tag-picker-clear {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-control-hover);
+  color: var(--fg-secondary);
+}
+.tag-picker-clear .icon {
+  width: 11px;
+  height: 11px;
+}
+.tag-picker-list {
+  overflow: auto;
+  padding: 6px 8px 10px;
+}
+.tag-picker-list section + section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.tag-picker-list h4 {
+  margin: 4px 4px 6px;
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.tag-picker-list h4 small {
+  display: inline;
+  font-weight: normal;
+}
+.tag-picker-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 6px;
+}
+.tag-picker-rows {
+  display: grid;
+  gap: 2px;
+}
+.tag-picker-item,
+.tag-picker-create {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  background: transparent;
+  text-align: left;
+  font-size: var(--text-l);
+  font-weight: var(--weight-label);
+}
+.tag-picker-item > span,
+.tag-picker-create > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-picker-item .icon,
+.tag-picker-create .icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--fg-muted);
+}
+.tag-picker-item[aria-selected="true"] .icon {
+  color: var(--fg);
+}
+.tag-picker-item[data-active],
+.tag-picker-create[data-active] {
+  background: var(--bg-control-hover);
+}
+.tag-picker-item[aria-selected="true"] {
+  background: var(--selection-bg);
+}
+.tag-picker-item[aria-selected="true"][data-active] {
+  border-color: var(--selection-border);
+}
+.tag-picker-create {
+  border-color: var(--border-strong);
+}
+.tag-picker-create strong {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tag-picker-empty {
+  margin: 10px 4px;
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+}

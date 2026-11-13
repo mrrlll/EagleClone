@@ -517,6 +517,13 @@ async fn list_tags(
 ) -> Result<Vec<catalog::navigation::TagEntry>, AppError> {
     cat.tags().await.map_err(command_error)
 }
+#[tauri::command]
+async fn related_tags(
+    cat: State<'_, SharedCatalog>,
+    tags: Vec<String>,
+) -> Result<Vec<String>, AppError> {
+    cat.related_tags(tags, 12).await.map_err(command_error)
+}
 use tauri_plugin_opener::OpenerExt;
 #[tauri::command]
 async fn preview_info(
@@ -1188,6 +1195,7 @@ fn main() {
             font_info,
             audio_info,
             list_tags,
+            related_tags,
             freeze_range,
             link_review_count,
             link_reviews,

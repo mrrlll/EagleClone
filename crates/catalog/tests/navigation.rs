@@ -52,5 +52,23 @@ async fn folders_are_scoped_and_tag_counts_are_per_asset() -> Result<()> {
     let tags = cat.tags().await?;
     assert_eq!(tags.len(), 2);
     assert!(tags.iter().all(|t| t.count == 1));
+    // Related tags: found together first, then the most used, never the given ones.
+    for (name, tags) in [
+        ("a.png", "TRPG,NPC"),
+        ("b.png", "TRPG,NPC,片耳"),
+        ("c.png", "背景"),
+        ("d.png", "背景"),
+        ("e.png", "背景,通常"),
+    ] {
+        sqlx::query("UPDATE assets SET tags=? WHERE name=?")
+            .bind(tags)
+            .bind(name)
+            .execute(&cat.db)
+            .await?;
+    }
+    let related = cat.related_tags(vec!["TRPG".into()], 12).await?;
+    assert_eq!(&related[..3], ["NPC", "片耳", "背景"], "{related:?}");
+    assert!(!related.contains(&"TRPG".to_string()));
+    assert_eq!(cat.related_tags(vec![], 1).await?, ["背景"]);
     Ok(())
 }

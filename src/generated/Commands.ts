@@ -106,6 +106,7 @@ export type Commands = {
   read_text_file: { args: { id: string }; result: TextFile; error: AppError };
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
   register_sources: { args: { paths: Array<string> }; result: string; error: AppError };
+  related_tags: { args: { tags: Array<string> }; result: Array<string>; error: AppError };
   remove_source: { args: { path: string }; result: number; error: AppError };
   rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
   reorder_tag_groups: { args: { ids: Array<string> }; result: void; error: AppError };

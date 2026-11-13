@@ -421,6 +421,87 @@ async fn audio_info(cat:State<'_, SharedCatalog>,id:String)->Result<catalog::aud
 async fn create_subfolder(cat:State<'_,SharedCatalog>,parent:String,name:String)->Result<catalog::navigation::FolderEntry,AppError>{cat.create_subfolder(parent,name).await.map_err(command_error)}
 #[tauri::command]
 async fn selection_paths(cat:State<'_,SharedCatalog>,selection:Selection)->Result<String,AppError>{cat.selection_paths(selection).await.map_err(command_error)}
+/// Paths as Explorer and other apps expect them (no `\?\` prefix).
+fn shell_path(path: &str) -> std::path::PathBuf {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}").into();
+    }
+    path.strip_prefix(r"\\?\").unwrap_or(path).into()
+}
+/// Hands the selected files to the OS as a file drag, so they can be dropped
+/// into Explorer, a browser, an editor and so on. Runs while the mouse button
+/// is still held; the drop target decides whether it copies or links.
+#[tauri::command]
+async fn start_file_drag(
+    window: tauri::WebviewWindow,
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+    primary: String,
+) -> Result<usize, AppError> {
+    let paths: Vec<std::path::PathBuf> = cat
+        .selection_paths(selection)
+        .await
+        .map_err(command_error)?
+        .split("\r\n")
+        .filter(|p| !p.is_empty())
+        .map(shell_path)
+        .filter(|p| p.is_file())
+        .collect();
+    if paths.is_empty() {
+        return Err(command_error(anyhow::anyhow!(
+            "ドラッグできるファイルがありません（元のファイルが見つかりません）"
+        )));
+    }
+    let count = paths.len();
+    // Tests never start a real OS drag: it would drop wherever the actual
+    // mouse cursor is. They read the paths that would have been dragged.
+    #[cfg(any(debug_assertions, feature = "test-support"))]
+    if let Some(dir) = std::env::var_os("EAGLECLONE_TEST_DATA_DIR") {
+        use std::io::Write;
+        use tauri::Emitter;
+        // One drag per line, paths separated by tabs.
+        let line: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into()).collect();
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::path::Path::new(&dir).join("file-drags.log"))
+            .map_err(command_error)?;
+        writeln!(log, "{}", line.join("\t")).map_err(command_error)?;
+        let _ = window.emit("file-drag-end", true);
+        return Ok(count);
+    }
+    let thumbnail = cat
+        .asset(&primary)
+        .await
+        .ok()
+        .and_then(|a| a.thumbnail)
+        .filter(|t| std::path::Path::new(t).is_file());
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            use tauri::Emitter;
+            let image = match thumbnail {
+                Some(t) => drag::Image::File(t.into()),
+                None => drag::Image::Raw(vec![]),
+            };
+            let done = target.clone();
+            let started = drag::start_drag(
+                &target,
+                drag::DragItem::Files(paths),
+                image,
+                move |result, _| {
+                    let _ = done.emit("file-drag-end", matches!(result, drag::DragResult::Dropped));
+                },
+                drag::Options::default(),
+            );
+            if let Err(error) = started {
+                let _ = target.emit("file-drag-end", false);
+                eprintln!("ファイルのドラッグを開始できません: {error}");
+            }
+        })
+        .map_err(command_error)?;
+    Ok(count)
+}
 #[tauri::command]
 async fn open_folder(app:tauri::AppHandle,cat:State<'_,SharedCatalog>,path:String)->Result<(),AppError>{let path=cat.validated_folder(path).await.map_err(command_error)?;app.opener().open_path(path.to_string_lossy().to_string(),None::<&str>).map_err(command_error)}
 #[tauri::command]
@@ -1102,6 +1183,7 @@ fn main() {
             list_folders,
             create_subfolder,
             selection_paths,
+            start_file_drag,
             open_folder,
             font_info,
             audio_info,

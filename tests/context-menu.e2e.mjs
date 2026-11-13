@@ -231,6 +231,66 @@ try {
   report.checks.push(
     "real-folder create and recursive view; sidebar collection menu reaches existing editor",
   );
+  // Tile drags: inside the window they still sort into folders; reaching the
+  // window edge hands the files to the OS instead. The OS drag itself is
+  // replaced by a recorder here — a real one would drop wherever the actual
+  // mouse cursor happens to be.
+  await browser.$(".sidebar-views .nav-row").click();
+  await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
+  async function dragTile(id, end) {
+    await browser.performActions([
+      {
+        type: "pointer",
+        id: "tile-drag",
+        parameters: { pointerType: "mouse" },
+        actions: [
+          { type: "pointerMove", origin: await tile(id), x: 0, y: 0 },
+          { type: "pointerDown", button: 0 },
+          { type: "pause", duration: 150 },
+          { type: "pointerMove", origin: "pointer", x: 12, y: 0, duration: 150 },
+          ...end,
+          { type: "pause", duration: 400 },
+          { type: "pointerUp", button: 0 },
+        ],
+      },
+    ]);
+    await browser.releaseActions();
+  }
+  const boardRow = await browser.$(".collection-name*=References board");
+  await dragTile(assets[2].id, [
+    { type: "pointerMove", origin: boardRow, x: 0, y: 0, duration: 500 },
+    { type: "pointerMove", origin: boardRow, x: 4, y: 2, duration: 120 },
+  ]);
+  await browser.waitUntil(
+    async () =>
+      (await ipc("asset_collections", { assetId: assets[2].id })).some(
+        (c) => c.id === board.id,
+      ),
+    { timeoutMsg: "drag inside the window adds to the folder" },
+  );
+  const sizeBefore = (await ipc("collection_counts")).find((c) => c.id === board.id).count;
+  await dragTile(assets[3].id, [
+    { type: "pointerMove", origin: boardRow, x: 0, y: 0, duration: 300 },
+    { type: "pointerMove", origin: "viewport", x: 0, y: 300, duration: 300 },
+  ]);
+  // In test mode the app writes the paths it would drag instead of starting
+  // an OS drag (which would drop wherever the real cursor is).
+  const dragLog = join(run, "library", "file-drags.log");
+  await browser.waitUntil(async () => (await readFile(dragLog, "utf8").catch(() => "")).length > 0, {
+    timeoutMsg: "edge of the window starts an OS drag",
+  });
+  const drags = (await readFile(dragLog, "utf8")).trim().split("\n");
+  assert.equal(drags.length, 1, "one OS drag");
+  // The dragged file, as Explorer expects it (no \\?\ prefix).
+  assert.deepEqual(drags[0].split("\t"), [assets[3].path.replace(/^\\\\\?\\/, "")]);
+  assert.equal(
+    (await ipc("collection_counts")).find((c) => c.id === board.id).count,
+    sizeBefore,
+    "leaving the window cancels the in-app drop",
+  );
+  report.checks.push(
+    "tile drag: inside the window adds to a folder; at the window edge it starts an OS file drag with the dragged selection",
+  );
   // Unregistering the source: asks with the file count, empties the library,
   // leaves every file on disk (checked below).
   await browser.waitUntil(

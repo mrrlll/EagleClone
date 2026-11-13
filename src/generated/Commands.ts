@@ -137,6 +137,7 @@ export type Commands = {
   sheet_set: { args: { session: string; sheet: number; edits: Array<CellEdit> }; result: Array<SheetInfo>; error: AppError };
   source_removal: { args: { path: string }; result: SourceRemoval; error: AppError };
   sources: { args: Record<string, never>; result: Array<Source>; error: AppError };
+  start_file_drag: { args: { selection: Selection; primary: string }; result: number; error: AppError };
   tag_favorites: { args: Record<string, never>; result: Array<string>; error: AppError };
   tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };
   trash_selection: { args: { selection: Selection }; result: Array<string>; error: AppError };

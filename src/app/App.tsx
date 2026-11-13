@@ -72,6 +72,7 @@ import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
 import type { SearchRequest } from "../generated/SearchRequest";
 
+type DragManager = { actions: { stop(args?: { canceled?: boolean }): void } };
 const FontReader = lazy(() => import("../FontReader"));
 const PdfReader = lazy(() => import("../PdfReader"));
 const DocumentReader = lazy(() => import("../documents/DocumentReader"));
@@ -202,7 +203,17 @@ export function App() {
   const [dropPlan, setDropPlan] = useState<OperationPlan | null>(null);
   const dragActive = useRef(false);
   const dragSelection = useRef<Selection | null>(null);
+  // Leaving the window during a tile drag hands the files to the OS, so they
+  // can be dropped into Explorer or another app.
+  const stopOutbound = useRef<(() => void) | null>(null);
+  const outbound = useRef(false);
   const [dragName, setDragName] = useState("");
+  useEffect(() => {
+    const ended = listen("file-drag-end", () => {
+      outbound.current = false;
+    });
+    return () => void ended.then((stop) => stop());
+  }, []);
   const canvas = useRef<AssetCanvasHandle>(null);
   useEffect(() => {
     const t = setTimeout(() => setSearch(text), 180);
@@ -381,7 +392,9 @@ export function App() {
     let disposed = false;
     getCurrentWebview()
       .onDragDropEvent((e) => {
-        if (e.payload.type === "drop") void register(e.payload.paths);
+        // Our own files dragged out and dropped back here are not new sources.
+        if (e.payload.type === "drop" && !outbound.current)
+          void register(e.payload.paths);
       })
       .then((u) => {
         if (disposed) u();
@@ -674,7 +687,7 @@ export function App() {
       await invoke("rescan");
       await qc.invalidateQueries();
     });
-  function dragStart(event: DragStartEvent) {
+  function dragStart(event: DragStartEvent, manager: DragManager) {
     const data = event.operation.source?.data as
       { asset: Asset; index: number } | undefined;
     if (!data) return;
@@ -685,8 +698,40 @@ export function App() {
       selectAsset(data.asset, data.index);
       dragSelection.current = { kind: "ids", ids: [data.asset.id] };
     } else dragSelection.current = selection;
+    const captured = dragSelection.current;
+    if (event.nativeEvent instanceof KeyboardEvent) return;
+    const leave = () => {
+      stopOutbound.current?.();
+      outbound.current = true;
+      manager.actions.stop({ canceled: true });
+      invoke("start_file_drag", {
+        selection: captured,
+        primary: data.asset.id,
+      }).catch((error) => {
+        outbound.current = false;
+        setError(String(error));
+      });
+    };
+    const move = (e: PointerEvent) => {
+      if (
+        e.clientX <= 0 ||
+        e.clientY <= 0 ||
+        e.clientX >= window.innerWidth - 1 ||
+        e.clientY >= window.innerHeight - 1
+      )
+        leave();
+    };
+    // Capture phase: dnd-kit stops pointermove from bubbling past the document.
+    window.addEventListener("pointermove", move, true);
+    document.documentElement.addEventListener("pointerleave", leave);
+    stopOutbound.current = () => {
+      window.removeEventListener("pointermove", move, true);
+      document.documentElement.removeEventListener("pointerleave", leave);
+      stopOutbound.current = null;
+    };
   }
   async function dragEnd(event: DragEndEvent) {
+    stopOutbound.current?.();
     dragActive.current = false;
     setDragName("");
     const captured = dragSelection.current;
@@ -744,7 +789,7 @@ export function App() {
         )
           event.preventDefault();
       }}
-      onDragStart={dragStart}
+      onDragStart={(event, manager) => dragStart(event, manager)}
       onDragEnd={(event) => void dragEnd(event)}
     >
       <div

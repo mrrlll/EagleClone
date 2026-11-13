@@ -1,0 +1,182 @@
+// Moving around the library in the real app: folder cards, the sidebar tree,
+// back/forward, the toolbar and pane layout, collections, and duplicates.
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { studies, withApp } from "./support/app.mjs";
+
+const title = ".location-title strong";
+
+await withApp(
+  "navigation",
+  {
+    port: 4515,
+    build: (folder) => {
+      const files = studies(folder, 12);
+      // One exact copy for the duplicate check, one file in a subfolder.
+      files.set(
+        join(folder, "13 Studio copy.svg"),
+        files.get(join(folder, "01 Studio 1.svg")),
+      );
+      files.set(
+        join(folder, "Subfolder", "Nested.svg"),
+        Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90"><rect width="120" height="90" fill="#749198"/></svg>',
+        ),
+      );
+      return files;
+    },
+  },
+  async (app) => {
+    const { browser, ipc, run } = app;
+    await app.waitTiles(8);
+    assert.equal(await browser.$(".tile .format-label").getText(), "SVG");
+
+    // A registered folder shows its subfolders as cards and only its own
+    // files; opening a card follows in the sidebar tree, and back returns.
+    await browser
+      .$('[aria-label="参照フォルダ"]')
+      .$("button*=Studio Studies")
+      .click();
+    await browser.$(".subfolder-card").waitForDisplayed();
+    await browser.waitUntil(async () =>
+      (await browser.$(".folder-content-heading").getText()).includes("(13)"),
+    );
+    await browser.saveScreenshot(join(run, "folder-browser.png"));
+    await browser.$(".subfolder-card").doubleClick();
+    await browser.waitUntil(
+      async () => (await browser.$$(".tile")).length === 1,
+    );
+    assert.ok((await browser.$(".tile").getText()).includes("Nested.svg"));
+    await browser
+      .$('[aria-label="参照フォルダ"]')
+      .$("button*=Subfolder")
+      .waitForDisplayed();
+    await browser.$('[aria-label="前の場所に戻る"]').click();
+    await browser.$(".subfolder-card").waitForDisplayed();
+    await browser.$(".sidebar-views .nav-row").click();
+    await app.waitTiles(8);
+    app.check(
+      "Explorer folder cards, direct children only, sidebar tree sync and location return",
+    );
+
+    // Collections nest, and back/forward walk through them.
+    async function createCollection(name, parent = "") {
+      const details = await browser.$(".collection-create");
+      if (!(await details.getAttribute("open")))
+        await details.$("summary").click();
+      await details.$('[aria-label="フォルダ名"]').setValue(name);
+      await details
+        .$('[aria-label="親フォルダ"]')
+        .selectByAttribute("value", parent);
+      await details.$("button=作成").click();
+      await browser.waitUntil(async () =>
+        (await ipc("collections")).some((c) => c.name === name),
+      );
+      return (await ipc("collections")).find((c) => c.name === name);
+    }
+    const parent = await createCollection("制作ノート");
+    const child = await createCollection("色と形", parent.id);
+    const at = (name) =>
+      browser.waitUntil(
+        async () => (await browser.$(title).getText()) === name,
+      );
+    await at("色と形");
+    await browser.$('[aria-label="前の場所に戻る"]').click();
+    await at("制作ノート");
+    await browser.$('[aria-label="次の場所に進む"]').click();
+    await at("色と形");
+
+    // The toolbar is one row, and the panes meet without a gutter.
+    await browser.$('[aria-label="絞り込み"]').click();
+    await browser.$(".filter-bar").waitForDisplayed();
+    await browser.$('[aria-label="絞り込み"]').click();
+    const layout = await browser.execute(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      const header = box(".library-header");
+      return {
+        height: header.height,
+        fits: [...document.querySelectorAll(".library-header > *")].every(
+          (e) => {
+            const r = e.getBoundingClientRect();
+            return r.left >= header.left && r.right <= header.right + 1;
+          },
+        ),
+        gaps: [
+          box("main").left - box(".sidebar").right,
+          box(".inspector").left - box("main").right,
+        ],
+      };
+    });
+    assert.equal(layout.height, 50);
+    assert.ok(layout.fits);
+    assert.ok(
+      layout.gaps.every((gap) => Math.abs(gap) < 1),
+      "Panes must meet without a gutter",
+    );
+    app.check(
+      "single-row toolbar, filter bar, back/forward through collections, no gaps between panes",
+    );
+
+    // A file joins a collection from the inspector, and renaming the
+    // collection updates the inspector.
+    await browser.$(".sidebar-views .nav-row").click();
+    await app.waitTiles(8);
+    await browser.$(".tile").click();
+    const selectedId = await browser
+      .$(".tile.selected")
+      .getAttribute("data-asset-id");
+    await browser.$('[aria-label="フォルダに追加"]').click();
+    assert.equal(
+      (
+        await browser.$$(
+          ".inspector .metadata-editor, .inspector .multi-inspector form",
+        )
+      ).length,
+      1,
+      "Inspector must not retain a previous editor after collection navigation",
+    );
+    await browser.$(".membership-options").$("button*=色と形").click();
+    await browser.waitUntil(async () =>
+      (await ipc("asset_collections", { assetId: selectedId })).some(
+        (c) => c.id === child.id,
+      ),
+    );
+    await browser.$('[aria-label="色と形を編集"]').click();
+    const editor = await browser.$(".collection-editor");
+    await editor.waitForDisplayed();
+    await editor.$("input").setValue("配色の参考");
+    await editor.$("button=変更を保存").click();
+    await editor.waitForDisplayed({ reverse: true });
+    await browser
+      .$(".membership-chip")
+      .$("button*=配色の参考")
+      .waitForDisplayed();
+    app.check(
+      "collection create, hierarchy, membership, rename and inspector refresh",
+    );
+
+    // Duplicates: the pair is found, an item previews, and the results reopen
+    // from the jobs list without scanning again.
+    await browser.$(".library-menu summary").click();
+    await browser.$("button=重複を調べる").click();
+    const duplicates = await browser.$(".duplicate-results");
+    await duplicates.waitForDisplayed({ timeout: 30000 });
+    await browser.waitUntil(async () =>
+      (await duplicates.getText()).includes("1 組 · 2 件"),
+    );
+    await duplicates.$(".duplicate-item").click();
+    const preview = await browser.$(".image-popup");
+    await preview.waitForDisplayed();
+    await preview.$(".image-popup-stage").click();
+    await preview.waitForExist({ reverse: true });
+    const jobs = await browser.$(".jobs");
+    if (!(await jobs.getAttribute("open"))) await jobs.$("summary").click();
+    await jobs.$("button=結果を開く").click();
+    await duplicates.waitForDisplayed();
+    await duplicates.$('[aria-label="重複一覧を閉じる"]').click();
+    await jobs.$("summary").click();
+    app.check(
+      "duplicate results, current item preview and reopen without rescanning",
+    );
+  },
+);

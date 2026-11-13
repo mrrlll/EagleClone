@@ -229,3 +229,115 @@ impl Catalog {
         Ok(recovered)
     }
 }
+
+/// What unregistering a source would take out of the library.
+#[derive(serde::Serialize, Debug, ts_rs::TS)]
+pub struct SourceRemoval {
+    /// Files that leave the library (their tags, notes and folder
+    /// memberships go with them). Files on disk are never touched.
+    pub assets: i64,
+    /// A parent source that keeps the files of this folder registered.
+    pub covered_by: Option<String>,
+}
+
+impl Catalog {
+    /// Registered files under `source` that no other source covers.
+    async fn files_only_in(&self, source: &str) -> Result<(Vec<String>, Option<String>)> {
+        let root = PathBuf::from(source);
+        let others: Vec<PathBuf> = sqlx::query_scalar::<_, String>("SELECT path FROM sources WHERE path<>?")
+            .bind(source)
+            .fetch_all(&self.db)
+            .await?
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let covered_by = others
+            .iter()
+            .find(|other| root.starts_with(other))
+            .map(|p| p.to_string_lossy().to_string());
+        if covered_by.is_some() {
+            return Ok((vec![], covered_by));
+        }
+        // Prefix match in SQL, then exact path-component checks.
+        let escaped = source.replace('^', "^^").replace('%', "^%").replace('_', "^_");
+        let rows = sqlx::query(
+            "SELECT id,path FROM assets WHERE path LIKE ? ESCAPE '^' OR path LIKE ? ESCAPE '^'",
+        )
+        .bind(format!(r"{escaped}\%"))
+        .bind(format!("{escaped}/%"))
+        .fetch_all(&self.db)
+        .await?;
+        let ids = rows
+            .into_iter()
+            .filter(|row| {
+                let path = PathBuf::from(row.get::<String, _>("path"));
+                path.starts_with(&root) && !others.iter().any(|other| path.starts_with(other))
+            })
+            .map(|row| row.get("id"))
+            .collect();
+        Ok((ids, None))
+    }
+
+    pub async fn source_removal(&self, source: &str) -> Result<SourceRemoval> {
+        self.ensure_source(source).await?;
+        let (ids, covered_by) = self.files_only_in(source).await?;
+        Ok(SourceRemoval {
+            assets: ids.len() as i64,
+            covered_by,
+        })
+    }
+
+    async fn ensure_source(&self, source: &str) -> Result<()> {
+        let known: Option<String> = sqlx::query_scalar("SELECT path FROM sources WHERE path=?")
+            .bind(source)
+            .fetch_optional(&self.db)
+            .await?;
+        ensure!(
+            known.is_some(),
+            crate::error::AppError::new(
+                crate::error::ErrorCode::NotFound,
+                "参照元が見つかりません。一覧を更新してください"
+            )
+        );
+        Ok(())
+    }
+
+    /// Stops watching `source` and takes its files out of the library, with
+    /// their tags, notes, folder memberships and thumbnails. Files on disk are
+    /// left alone; files another registered source covers stay.
+    pub async fn remove_source(&self, source: &str) -> Result<u32> {
+        let _mutation = self.mutation_gate.write().await;
+        let _identity = self.identity_gate.lock().await;
+        self.ensure_source(source).await?;
+        let (ids, _) = self.files_only_in(source).await?;
+        let mut tx = self.db.begin().await?;
+        let mut thumbnails: Vec<String> = vec![];
+        for chunk in ids.chunks(400) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            let select = format!("SELECT path FROM cache_files WHERE asset_id IN ({marks})");
+            let mut files = sqlx::query_scalar::<_, String>(&select);
+            for id in chunk {
+                files = files.bind(id);
+            }
+            thumbnails.extend(files.fetch_all(&mut *tx).await?);
+            for table in ["DELETE FROM cache_files WHERE asset_id IN", "DELETE FROM assets WHERE id IN"] {
+                let statement = format!("{table} ({marks})");
+                let mut q = sqlx::query(&statement);
+                for id in chunk {
+                    q = q.bind(id);
+                }
+                q.execute(&mut *tx).await?;
+            }
+        }
+        // The watcher follows the sources table (watch_revision trigger).
+        sqlx::query("DELETE FROM sources WHERE path=?")
+            .bind(source)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        for file in thumbnails {
+            let _ = tokio::fs::remove_file(file).await;
+        }
+        Ok(ids.len() as u32)
+    }
+}

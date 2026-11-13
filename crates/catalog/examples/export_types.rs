@@ -20,6 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::collector::CollectorReply::export_all(&cfg)?;
     catalog::collector::CollectorPage::export_all(&cfg)?;
     catalog::Source::export_all(&cfg)?;
+    catalog::sources::SourceRemoval::export_all(&cfg)?;
     catalog::preferences::DisplayPreferences::export_all(&cfg)?;
     catalog::annotations::AnnotationPage::export_all(&cfg)?;
     catalog::annotations::AnnotationLayer::export_all(&cfg)?;

@@ -41,6 +41,7 @@ import type { SheetBook } from "./SheetBook";
 import type { SheetCell } from "./SheetCell";
 import type { SheetInfo } from "./SheetInfo";
 import type { Source } from "./Source";
+import type { SourceRemoval } from "./SourceRemoval";
 import type { Structure } from "./Structure";
 import type { TagEntry } from "./TagEntry";
 import type { TagGroup } from "./TagGroup";
@@ -105,6 +106,7 @@ export type Commands = {
   read_text_file: { args: { id: string }; result: TextFile; error: AppError };
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
   register_sources: { args: { paths: Array<string> }; result: string; error: AppError };
+  remove_source: { args: { path: string }; result: number; error: AppError };
   rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
   reorder_tag_groups: { args: { ids: Array<string> }; result: void; error: AppError };
   rescan: { args: Record<string, never>; result: string; error: AppError };
@@ -133,6 +135,7 @@ export type Commands = {
   sheet_restructure: { args: { session: string; change: Structure }; result: Array<SheetInfo>; error: AppError };
   sheet_save: { args: { session: string; force: boolean }; result: string; error: AppError };
   sheet_set: { args: { session: string; sheet: number; edits: Array<CellEdit> }; result: Array<SheetInfo>; error: AppError };
+  source_removal: { args: { path: string }; result: SourceRemoval; error: AppError };
   sources: { args: Record<string, never>; result: Array<Source>; error: AppError };
   tag_favorites: { args: Record<string, never>; result: Array<string>; error: AppError };
   tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };

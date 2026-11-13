@@ -231,6 +231,39 @@ try {
   report.checks.push(
     "real-folder create and recursive view; sidebar collection menu reaches existing editor",
   );
+  // Unregistering the source: asks with the file count, empties the library,
+  // leaves every file on disk (checked below).
+  await browser.waitUntil(
+    async () =>
+      (await ipc("list_jobs")).every((job) =>
+        ["completed", "cancelled", "failed"].includes(job.state),
+      ),
+    { timeout: 30000, timeoutMsg: "background jobs finished" },
+  );
+  await browser
+    .$('[aria-label="参照フォルダ"]')
+    .$("button*=References")
+    .click({ button: "right" });
+  await menu().$("button*=参照元から外す").click();
+  const confirm = await browser.$(".confirm-dialog");
+  await confirm.waitForDisplayed();
+  assert.match(await confirm.getText(), /4 件のファイルがライブラリから外れ/);
+  assert.match(await confirm.getText(), /ディスク上のファイルは削除されません/);
+  await browser.saveScreenshot(join(run, "remove-source.png"));
+  await confirm.$("button=参照元から外す").click();
+  await confirm.waitForExist({ reverse: true });
+  await browser.waitUntil(async () => (await ipc("sources")).length === 0, {
+    timeoutMsg: "source unregistered",
+  });
+  assert.equal((await ipc("search_assets", { request: {} })).total, 0);
+  await browser.waitUntil(
+    async () =>
+      !(await browser.$('[aria-label="参照フォルダ"]').$("button*=References").isExisting()),
+    { timeoutMsg: "source gone from the sidebar" },
+  );
+  report.checks.push(
+    "source unregister: confirmation with file count, library emptied, sidebar updated",
+  );
   for (const [path, bytes] of originals)
     assert.deepEqual(await readFile(path), bytes);
   assert.deepEqual(

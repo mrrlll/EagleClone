@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { ConfirmDialog, type ConfirmRequest } from "./app/ConfirmDialog";
 import { FileOperations } from "./Operations";
 import { BulkEdit } from "./BulkEdit";
 import { CollectionEditor } from "./CollectionEditor";
@@ -137,6 +138,11 @@ export function ContextActions({
     [editing, setEditing] = useState<Collection | null>(null);
   const [appearance, setAppearance] = useState<string | null>(null);
   const [deleteIntent, setDeleteIntent] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const sources = useQuery({
+    queryKey: ["sources"],
+    queryFn: () => invoke("sources"),
+  });
   const collections = useQuery({
     queryKey: ["collections"],
     queryFn: () => invoke("collections"),
@@ -435,6 +441,42 @@ export function ContextActions({
           },
         },
       ],
+      // Only registered roots (参照元) can be unregistered.
+      ...(sources.data?.some((s) => s.path === path)
+        ? [
+            [
+              {
+                id: "remove-source",
+                label: "参照元から外す…",
+                icon: "trash" as const,
+                run: async () => {
+                  const plan = await invoke("source_removal", { path });
+                  const name = path.split(/[\\/]/).at(-1) || path;
+                  setConfirm({
+                    title: `「${name}」を参照元から外しますか？`,
+                    message: plan.covered_by
+                      ? `このフォルダは参照元「${plan.covered_by.split(/[\\/]/).at(-1)}」に含まれているため、ファイルはライブラリに残ります。参照元の登録だけを外します。`
+                      : `${plan.assets.toLocaleString()} 件のファイルがライブラリから外れ、タグ・メモ・評価・フォルダへの所属も削除されます。ディスク上のファイルは削除されません。`,
+                    action: "参照元から外す",
+                    run: async () => {
+                      await invoke("remove_source", { path });
+                      // Leave the folder that is no longer registered.
+                      if (
+                        source &&
+                        (source === path ||
+                          source.startsWith(path.replace(/[\\/]$/, "") + "\\"))
+                      )
+                        onCollection(null);
+                      // Reloading every list can take a while; the dialog
+                      // closes now.
+                      void refresh();
+                    },
+                  });
+                },
+              },
+            ],
+          ]
+        : []),
       ...(controls
         ? [
             [
@@ -578,6 +620,9 @@ export function ContextActions({
         />
       )}
       {name && <NameDialog request={name} onClose={() => setName(null)} />}
+      {confirm && (
+        <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      )}
       {bulk && (
         <div hidden>
           <BulkEdit

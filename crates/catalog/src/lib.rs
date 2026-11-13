@@ -36,7 +36,7 @@ pub mod text_files;
 pub mod trash;
 pub mod tag_groups;
 mod used;
-mod sources;
+pub mod sources;
 mod storage;
 mod tracking;
 pub mod video;

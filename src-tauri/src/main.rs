@@ -734,6 +734,37 @@ async fn register_sources(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn source_removal(
+    cat: State<'_, SharedCatalog>,
+    path: String,
+) -> Result<catalog::sources::SourceRemoval, AppError> {
+    cat.source_removal(&path).await.map_err(command_error)
+}
+#[tauri::command]
+async fn remove_source(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    path: String,
+) -> Result<u32, AppError> {
+    // A scan in progress could register the folder's files again.
+    let scanning = jobs.list().iter().any(|job| {
+        !job.state.terminal()
+            && matches!(
+                job.kind,
+                catalog::jobs::JobKind::Register
+                    | catalog::jobs::JobKind::Rescan
+                    | catalog::jobs::JobKind::Changes
+            )
+    });
+    if scanning {
+        return Err(AppError::new(
+            catalog::error::ErrorCode::Busy,
+            "フォルダの読み込み中は参照元を外せません。完了してからもう一度お試しください",
+        ));
+    }
+    cat.remove_source(&path).await.map_err(command_error)
+}
+#[tauri::command]
 fn rescan(jobs: State<'_, Arc<JobManager>>) -> Result<String, AppError> {
     jobs.submit(JobRequest::Rescan).map_err(command_error)
 }
@@ -1019,6 +1050,8 @@ fn main() {
             find_duplicates,
             sources,
             register_sources,
+            source_removal,
+            remove_source,
             rescan,
             update_metadata,
             list_jobs,

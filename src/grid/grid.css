@@ -48,8 +48,25 @@
   color: var(--fg-faint);
   font-size: 28px;
 }
-.tile:hover .picture img {
-  filter: brightness(1.08);
+/* The tile under the mouse (what Space opens): a soft frame round the picture
+   and a brighter caption; selection keeps its blue frame on top. */
+.picture img {
+  transition:
+    outline-color 120ms ease,
+    filter 120ms ease;
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+}
+.tile:hover:not(:disabled, .selected, .asset-list) .picture img {
+  filter: brightness(1.1);
+  outline-color: #ffffff70;
+}
+.tile:hover:not(:disabled, .selected, .asset-list) .picture:has(> span:only-child) {
+  outline: 2px solid #ffffff70;
+  outline-offset: 1px;
+}
+.tile:hover:not(:disabled) .filename {
+  color: var(--fg);
 }
 .tile.selected .picture img,
 .tile:focus-visible .picture img {

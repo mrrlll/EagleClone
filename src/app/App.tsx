@@ -286,6 +286,22 @@ export function App() {
     setSelected(null);
     setPreviewOpen(false);
   }, [scope]);
+  // Whether the mouse, rather than the keyboard, points at a tile now.
+  const pointerAims = useRef(true);
+  useEffect(() => {
+    const moved = () => {
+      pointerAims.current = true;
+    };
+    window.addEventListener("pointermove", moved, { passive: true });
+    return () => window.removeEventListener("pointermove", moved);
+  }, []);
+  /** The tile under the mouse, if any. */
+  function hoveredTile() {
+    const element = [...document.querySelectorAll<HTMLElement>(".tile:hover")].at(-1);
+    const id = element?.dataset.assetId;
+    const index = id ? items.findIndex((item) => item.id === id) : -1;
+    return index < 0 ? null : { asset: items[index], index };
+  }
   function selectAsset(
     a: Asset,
     index: number,
@@ -551,6 +567,9 @@ export function App() {
     else return;
     e.preventDefault();
     e.stopPropagation();
+    // Moving by keyboard: Space should open what the keys reached, not the
+    // tile the resting mouse happens to be over.
+    pointerAims.current = false;
     focusGrid(target, {
       toggle,
       range: e.shiftKey,
@@ -618,7 +637,18 @@ export function App() {
         void trashAction("trash", selection);
         return;
       }
-      if (selected && (e.code === "Space" || e.key === "Enter")) {
+      // Space opens the file under the mouse (Eagle-like); Enter, or Space
+      // after moving by keyboard, opens the selected one.
+      const hovered =
+        e.code === "Space" && pointerAims.current ? hoveredTile() : null;
+      if (hovered) {
+        e.preventDefault();
+        // Within a multi-selection it only becomes the shown file.
+        if (!selectedAt(hovered.asset.id, hovered.index))
+          selectAsset(hovered.asset, hovered.index);
+        else setSelected(hovered.asset);
+        setPreviewOpen(true);
+      } else if (selected && (e.code === "Space" || e.key === "Enter")) {
         e.preventDefault();
         setPreviewOpen(true);
       }

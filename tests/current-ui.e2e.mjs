@@ -310,6 +310,44 @@ try {
   await browser.pause(300);
   assert.equal(await browser.$(".image-popup").isExisting(), false, "stays closed");
   report.checks.push("Space opens the image preview and Space closes it");
+  // Space opens the file under the mouse, not the selected one…
+  const gridTiles = await browser.$$(".tile");
+  const hoveredName = await gridTiles[2].$(".filename").getText();
+  await browser.waitUntil(
+    async () => {
+      await gridTiles[2].moveTo({ xOffset: 4, yOffset: 4 });
+      await gridTiles[2].moveTo();
+      return (await gridTiles[2].$(".picture img").getCSSProperty("outline-color")).parsed.alpha > 0;
+    },
+    { timeout: 5000, timeoutMsg: "the hovered tile is framed" },
+  );
+  await browser.pause(150);
+  await browser.saveScreenshot(join(run, "hover-tile.png"));
+  await browser.keys("Space");
+  await browser.$(".image-popup").waitForDisplayed();
+  assert.equal(
+    await browser.execute(() => document.querySelector(".image-popup h2")?.textContent),
+    hoveredName,
+    "Space opened the hovered file",
+  );
+  assert.equal(await browser.$(".tile.selected .filename").getText(), hoveredName);
+  await browser.keys("Space");
+  await browser.$(".image-popup").waitForExist({ reverse: true });
+  // …until the keyboard moves the selection: then Space opens what it reached.
+  await gridTiles[2].click();
+  await browser.keys("ArrowRight");
+  const keyed = await browser.$(".tile.selected .filename").getText();
+  assert.notEqual(keyed, hoveredName);
+  await browser.keys("Space");
+  await browser.$(".image-popup").waitForDisplayed();
+  assert.equal(
+    await browser.execute(() => document.querySelector(".image-popup h2")?.textContent),
+    keyed,
+    "after arrow keys, Space opens the keyboard selection",
+  );
+  await browser.keys("Escape");
+  await browser.$(".image-popup").waitForExist({ reverse: true });
+  report.checks.push("Space opens the hovered file; after arrow keys, the keyboard selection; hovered tile is framed");
   for (const name of ["Animated.gif", "Animated.png"]) {
     await browser.$(".library-header").moveTo();
     await browser.$('[aria-label="画像を検索"]').setValue(name);

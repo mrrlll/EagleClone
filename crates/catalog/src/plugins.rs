@@ -36,6 +36,17 @@ pub enum PluginPermission {
     Network,
 }
 
+impl PluginPermission {
+    /// Its name in `plugin.json`.
+    pub fn name(self) -> &'static str {
+        match self {
+            PluginPermission::LibraryRead => "library.read",
+            PluginPermission::LibraryWrite => "library.write",
+            PluginPermission::Network => "network",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginManifest {
@@ -170,6 +181,22 @@ pub struct PluginInfo {
     pub dir: String,
     pub enabled: bool,
     pub pinned: bool,
+    /// What an installed plugin asks for that the user has not agreed to
+    /// (permission names, and `programs` for running outside programs). It
+    /// stays off until the user turns it on, which agrees to all of them.
+    pub unapproved: Vec<String>,
+}
+
+/// A line a plugin page logged (console output and uncaught errors), shown
+/// in the developer options.
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+pub struct PluginLog {
+    pub time_ms: f64,
+    /// "log", "info", "warn" or "error".
+    pub level: String,
+    /// Which page: "window", "service" or "panel".
+    pub page: String,
+    pub text: String,
 }
 
 /// A folder that looked like a plugin but could not be loaded.
@@ -191,6 +218,10 @@ struct Switches {
     enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
+    /// What the user agreed to when turning an installed plugin on (see
+    /// [`requested_grants`]). An update asking for more waits for them again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    granted: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -239,6 +270,22 @@ pub fn runs_programs(manifest: &PluginManifest) -> bool {
     manifest.formats.iter().any(|f| f.thumbnail.is_some())
 }
 
+/// What turning on an installed plugin agrees to: its permissions, and
+/// `programs` when it runs outside programs.
+pub fn requested_grants(manifest: &PluginManifest) -> Vec<String> {
+    let mut grants: Vec<String> = manifest
+        .permissions
+        .iter()
+        .map(|p| p.name().into())
+        .collect();
+    if runs_programs(manifest) {
+        grants.push("programs".into());
+    }
+    grants.sort();
+    grants.dedup();
+    grants
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -257,7 +304,9 @@ fn inside(dir: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 fn check_page(dir: &Path, what: &str, entry: &str) -> Result<()> {
-    let path = inside(dir, entry).with_context(|| format!("{what} の entry はフォルダ内の相対パスにしてください: {entry}"))?;
+    let path = inside(dir, entry).with_context(|| {
+        format!("{what} の entry はフォルダ内の相対パスにしてください: {entry}")
+    })?;
     ensure!(path.is_file(), "{what} の entry が見つかりません: {entry}");
     Ok(())
 }
@@ -265,7 +314,11 @@ fn check_page(dir: &Path, what: &str, entry: &str) -> Result<()> {
 fn check_extensions(what: &str, extensions: &[String]) -> Result<()> {
     for ext in extensions {
         ensure!(
-            !ext.is_empty() && ext.len() <= 16 && ext.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
+            !ext.is_empty()
+                && ext.len() <= 16
+                && ext
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
             "{what} の拡張子は小文字の英数字で書いてください（. は付けない）: {ext}"
         );
     }
@@ -280,16 +333,31 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
         .with_context(|| format!("{MANIFEST} の書式が正しくありません"))?;
     // A misspelt key would otherwise be ignored without a word.
     const KEYS: &[&str] = &[
-        "id", "name", "version", "description", "author", "icon", "permissions", "window",
-        "service", "inspector", "formats", "contextMenu", "native", "enabledByDefault",
+        "id",
+        "name",
+        "version",
+        "description",
+        "author",
+        "icon",
+        "permissions",
+        "window",
+        "service",
+        "inspector",
+        "formats",
+        "contextMenu",
+        "native",
+        "enabledByDefault",
     ];
     if let Some(object) = value.as_object() {
         for key in object.keys() {
-            ensure!(KEYS.contains(&key.as_str()), "{MANIFEST} に知らない項目があります: {key}");
+            ensure!(
+                KEYS.contains(&key.as_str()),
+                "{MANIFEST} に知らない項目があります: {key}"
+            );
         }
     }
-    let manifest: PluginManifest =
-        serde_json::from_value(value).with_context(|| format!("{MANIFEST} の書式が正しくありません"))?;
+    let manifest: PluginManifest = serde_json::from_value(value)
+        .with_context(|| format!("{MANIFEST} の書式が正しくありません"))?;
     ensure!(
         valid_id(&manifest.id),
         "id は小文字の英数字と . - _ で、64 文字までにしてください: {}",
@@ -298,7 +366,10 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
     ensure!(!manifest.name.trim().is_empty(), "name がありません");
     ensure!(!manifest.version.trim().is_empty(), "version がありません");
     if manifest.native.is_some() {
-        ensure!(source == PluginSource::Builtin, "native はビルトインのプラグインだけが使えます");
+        ensure!(
+            source == PluginSource::Builtin,
+            "native はビルトインのプラグインだけが使えます"
+        );
     }
     if let Some(icon) = &manifest.icon {
         check_page(dir, "icon", icon)?;
@@ -314,7 +385,10 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
         check_extensions("inspector", &inspector.formats)?;
     }
     for format in &manifest.formats {
-        ensure!(!format.extensions.is_empty(), "formats の extensions が空です");
+        ensure!(
+            !format.extensions.is_empty(),
+            "formats の extensions が空です"
+        );
         check_extensions("formats", &format.extensions)?;
         if manifest.native.is_none() {
             for ext in &format.extensions {
@@ -329,7 +403,10 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
             );
         }
         if let Some(thumbnail) = &format.thumbnail {
-            ensure!(!thumbnail.command.is_empty(), "thumbnail の command が空です");
+            ensure!(
+                !thumbnail.command.is_empty(),
+                "thumbnail の command が空です"
+            );
             ensure!(
                 thumbnail.command.iter().any(|a| a.contains("{output}")),
                 "thumbnail の command に {{output}} がありません"
@@ -341,8 +418,15 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
     }
     let mut ids = BTreeSet::new();
     for item in &manifest.context_menu {
-        ensure!(ids.insert(&item.id), "contextMenu の id が重複しています: {}", item.id);
-        ensure!(!item.label.trim().is_empty(), "contextMenu の label がありません");
+        ensure!(
+            ids.insert(&item.id),
+            "contextMenu の id が重複しています: {}",
+            item.id
+        );
+        ensure!(
+            !item.label.trim().is_empty(),
+            "contextMenu の label がありません"
+        );
         check_extensions("contextMenu", &item.formats)?;
     }
     if !manifest.context_menu.is_empty() {
@@ -386,20 +470,27 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 
 /// Unpacks a zip into `to`, refusing names that would land outside it.
 fn unzip(file: &Path, to: &Path) -> Result<()> {
-    let mut archive = zip::ZipArchive::new(std::fs::File::open(file)?).context("zip を開けません")?;
+    let mut archive =
+        zip::ZipArchive::new(std::fs::File::open(file)?).context("zip を開けません")?;
     let mut total = 0u64;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        let name = entry
-            .enclosed_name()
-            .with_context(|| format!("zip の中に不正なパスがあります: {}", entry.name().unwrap_or_default()))?;
+        let name = entry.enclosed_name().with_context(|| {
+            format!(
+                "zip の中に不正なパスがあります: {}",
+                entry.name().unwrap_or_default()
+            )
+        })?;
         let target = to.join(name);
         if entry.is_dir() {
             std::fs::create_dir_all(&target)?;
             continue;
         }
         total += entry.size();
-        ensure!(total <= 512 * 1024 * 1024, "展開後のサイズが大きすぎます（512MB まで）");
+        ensure!(
+            total <= 512 * 1024 * 1024,
+            "展開後のサイズが大きすぎます（512MB まで）"
+        );
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -440,14 +531,20 @@ impl PluginRegistry {
             .iter()
             .map(|dir| (dir.clone(), PluginSource::Dev))
             .collect();
-        for (root, source) in [(&self.user, PluginSource::User), (&self.builtin, PluginSource::Builtin)] {
+        for (root, source) in [
+            (&self.user, PluginSource::User),
+            (&self.builtin, PluginSource::Builtin),
+        ] {
             let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
                 .map(|entries| {
                     entries
                         .flatten()
                         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
                         .map(|e| e.path())
-                        .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+                        .filter(|p| {
+                            !p.file_name()
+                                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -457,7 +554,8 @@ impl PluginRegistry {
         for (dir, source) in folders {
             match read_manifest(&dir, source) {
                 Ok(manifest) => {
-                    if let Some(first) = self.plugins.iter().find(|p| p.manifest.id == manifest.id) {
+                    if let Some(first) = self.plugins.iter().find(|p| p.manifest.id == manifest.id)
+                    {
                         self.problems.push(PluginProblem {
                             dir: dir.to_string_lossy().into(),
                             message: format!(
@@ -467,19 +565,34 @@ impl PluginRegistry {
                         });
                         continue;
                     }
-                    let switches = self.state.plugins.get(&manifest.id).cloned().unwrap_or_default();
-                    let enabled = switches.enabled.unwrap_or(match source {
-                        PluginSource::Builtin => manifest.enabled_by_default.unwrap_or(true),
-                        // One that runs outside programs waits for the user to turn it on.
-                        PluginSource::User => !runs_programs(&manifest),
-                        PluginSource::Dev => true,
-                    });
+                    let switches = self
+                        .state
+                        .plugins
+                        .get(&manifest.id)
+                        .cloned()
+                        .unwrap_or_default();
+                    // An installed plugin asking for anything waits for the user
+                    // to agree to it; built-ins come with the app, and folders
+                    // being developed are the user's own.
+                    let unapproved: Vec<String> = match source {
+                        PluginSource::User => requested_grants(&manifest)
+                            .into_iter()
+                            .filter(|g| !switches.granted.contains(g))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let enabled = unapproved.is_empty()
+                        && switches.enabled.unwrap_or(match source {
+                            PluginSource::Builtin => manifest.enabled_by_default.unwrap_or(true),
+                            _ => true,
+                        });
                     self.plugins.push(PluginInfo {
                         manifest,
                         source,
                         dir: dir.to_string_lossy().into(),
                         enabled,
                         pinned: switches.pinned,
+                        unapproved,
                     });
                 }
                 Err(error) => self.problems.push(PluginProblem {
@@ -503,7 +616,10 @@ impl PluginRegistry {
 
     /// Whether the plugin's switch was ever set (a choice to keep).
     pub fn has_choice(&self, id: &str) -> bool {
-        self.state.plugins.get(id).is_some_and(|s| s.enabled.is_some())
+        self.state
+            .plugins
+            .get(id)
+            .is_some_and(|s| s.enabled.is_some())
     }
 
     fn save(&self) -> Result<()> {
@@ -519,11 +635,23 @@ impl PluginRegistry {
         Ok(self.state.plugins.entry(id.into()).or_default())
     }
 
+    /// Turning an installed plugin on agrees to what it asks for.
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
-        self.switches(id)?.enabled = Some(enabled);
+        let grants = self
+            .get(id)
+            .filter(|p| enabled && p.source == PluginSource::User)
+            .map(|p| requested_grants(&p.manifest));
+        let switches = self.switches(id)?;
+        switches.enabled = Some(enabled);
+        if let Some(grants) = grants {
+            switches.granted = grants;
+        }
         self.save()?;
         if let Some(plugin) = self.plugins.iter_mut().find(|p| p.manifest.id == id) {
             plugin.enabled = enabled;
+            if enabled {
+                plugin.unapproved.clear();
+            }
         }
         Ok(())
     }
@@ -580,12 +708,20 @@ impl PluginRegistry {
     /// Removes an installed plugin (to the OS trash) or unlinks one being
     /// developed. Built-in plugins can only be turned off.
     pub fn remove(&mut self, id: &str) -> Result<()> {
-        let plugin = self.get(id).cloned().with_context(|| format!("プラグインが見つかりません: {id}"))?;
+        let plugin = self
+            .get(id)
+            .cloned()
+            .with_context(|| format!("プラグインが見つかりません: {id}"))?;
         match plugin.source {
-            PluginSource::Builtin => bail!("ビルトインのプラグインは削除できません。オフにしてください"),
+            PluginSource::Builtin => {
+                bail!("ビルトインのプラグインは削除できません。オフにしてください")
+            }
             PluginSource::User => {
                 let dir = PathBuf::from(&plugin.dir);
-                ensure!(dir.parent() == Some(self.user.as_path()), "プラグインのフォルダが想定外の場所にあります");
+                ensure!(
+                    dir.parent() == Some(self.user.as_path()),
+                    "プラグインのフォルダが想定外の場所にあります"
+                );
                 trash::delete(&dir).or_else(|_| std::fs::remove_dir_all(&dir))?;
             }
             PluginSource::Dev => {
@@ -631,14 +767,17 @@ impl PluginRegistry {
         for plugin in self.plugins.iter().filter(|p| p.enabled) {
             for format in &plugin.manifest.formats {
                 for ext in &format.extensions {
-                    formats.handlers.entry(ext.clone()).or_insert_with(|| FormatHandler {
-                        plugin: plugin.manifest.id.clone(),
-                        dir: PathBuf::from(&plugin.dir),
-                        kind: format.kind.clone(),
-                        thumbnail: format.thumbnail.clone(),
-                        viewer: format.viewer.as_ref().map(|v| v.entry.clone()),
-                        native: plugin.manifest.native.is_some(),
-                    });
+                    formats
+                        .handlers
+                        .entry(ext.clone())
+                        .or_insert_with(|| FormatHandler {
+                            plugin: plugin.manifest.id.clone(),
+                            dir: PathBuf::from(&plugin.dir),
+                            kind: format.kind.clone(),
+                            thumbnail: format.thumbnail.clone(),
+                            viewer: format.viewer.as_ref().map(|v| v.entry.clone()),
+                            native: plugin.manifest.native.is_some(),
+                        });
                 }
             }
         }
@@ -664,7 +803,9 @@ fn extension(path: &Path) -> String {
 
 impl Catalog {
     fn plugin_formats(&self) -> std::sync::RwLockReadGuard<'_, PluginFormats> {
-        self.plugin_formats.read().unwrap_or_else(|e| e.into_inner())
+        self.plugin_formats
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
     }
     pub fn sheets_enabled(&self) -> bool {
         !self.plugin_formats().hidden.contains("csv")
@@ -674,11 +815,15 @@ impl Catalog {
     pub fn supports(&self, path: &Path) -> bool {
         let formats = self.plugin_formats();
         let ext = extension(path);
-        (crate::jobs::supported(path) || formats.handlers.contains_key(&ext)) && !formats.hidden.contains(&ext)
+        (crate::jobs::supported(path) || formats.handlers.contains_key(&ext))
+            && !formats.hidden.contains(&ext)
     }
     /// The plugin handling a file's format, if any.
     pub fn format_handler(&self, path: &Path) -> Option<FormatHandler> {
-        self.plugin_formats().handlers.get(&extension(path)).cloned()
+        self.plugin_formats()
+            .handlers
+            .get(&extension(path))
+            .cloned()
     }
     /// Takes the formats of the enabled plugins. Returns whether files of
     /// some format may now be registered that were skipped before, so the
@@ -686,7 +831,9 @@ impl Catalog {
     pub async fn apply_plugin_formats(&self, formats: PluginFormats) -> Result<bool> {
         let before = self.plugin_formats().clone();
         let mut tx = self.db.begin().await?;
-        sqlx::query("DELETE FROM hidden_formats").execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM hidden_formats")
+            .execute(&mut *tx)
+            .await?;
         for format in &formats.hidden {
             sqlx::query("INSERT INTO hidden_formats VALUES(?)")
                 .bind(format)
@@ -695,12 +842,64 @@ impl Catalog {
         }
         tx.commit().await?;
         let newly = before.hidden.iter().any(|f| !formats.hidden.contains(f))
-            || formats.handlers.keys().any(|f| !before.handlers.contains_key(f));
+            || formats
+                .handlers
+                .keys()
+                .any(|f| !before.handlers.contains_key(f));
         if formats.hidden.contains("csv") {
             self.sheet_sessions.clear();
         }
-        *self.plugin_formats.write().unwrap_or_else(|e| e.into_inner()) = formats;
+        crate::documents::set_plugin_kinds(
+            formats
+                .handlers
+                .iter()
+                .filter(|(_, h)| !h.native)
+                .map(|(extension, h)| (extension.clone(), h.kind.clone()))
+                .collect(),
+        );
+        *self
+            .plugin_formats
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = formats;
         Ok(newly)
+    }
+}
+
+/// A path as other programs expect it: Windows' `\\?\` long-path prefix
+/// (which many tools cannot read) removed where the path does not need it.
+pub fn plain_path(path: &Path) -> std::ffi::OsString {
+    let text = path.to_string_lossy();
+    if cfg!(windows) && text.len() < 260 {
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{rest}").into();
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return rest.into();
+        }
+    }
+    path.as_os_str().to_owned()
+}
+
+/// How many thumbnail programs run at once (they are separate processes,
+/// so a large scan does not start one per file).
+static RUNNING: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+struct Slot;
+impl Slot {
+    fn take() -> Self {
+        let limit = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4));
+        let mut running = RUNNING.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *running >= limit {
+            running = RUNNING.1.wait(running).unwrap_or_else(|e| e.into_inner());
+        }
+        *running += 1;
+        Slot
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *RUNNING.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        RUNNING.1.notify_one();
     }
 }
 
@@ -718,10 +917,12 @@ pub fn run_thumbnail(
         .thumbnail
         .as_ref()
         .with_context(|| format!("{} プラグインはサムネイルを作りません", handler.plugin))?;
+    let (input, output) = (plain_path(source), plain_path(target));
     let fill = |arg: &str| {
-        arg.replace("{input}", &source.to_string_lossy())
-            .replace("{output}", &target.to_string_lossy())
+        arg.replace("{input}", &input.to_string_lossy())
+            .replace("{output}", &output.to_string_lossy())
     };
+    let _slot = Slot::take();
     // The program: a file in the plugin folder, or a command on the PATH.
     let program = &thumbnail.command[0];
     let program = inside(&handler.dir, program)
@@ -741,9 +942,25 @@ pub fn run_thumbnail(
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let _ = std::fs::remove_file(target);
-    let mut child = command
-        .spawn()
-        .with_context(|| format!("{} プラグインのサムネイル作成を起動できません", handler.plugin))?;
+    let mut child = command.spawn().with_context(|| {
+        format!(
+            "{} プラグインのサムネイル作成を起動できません",
+            handler.plugin
+        )
+    })?;
+    // Read what it writes to stderr as it goes: a full pipe would stall it.
+    let stderr = child.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            let mut kept = Vec::new();
+            let mut buffer = [0u8; 4096];
+            while let Ok(n @ 1..) = stderr.read(&mut buffer) {
+                if kept.len() < 2000 {
+                    kept.extend_from_slice(&buffer[..n.min(2000 - kept.len())]);
+                }
+            }
+            String::from_utf8_lossy(&kept).into_owned()
+        })
+    });
     let started = std::time::Instant::now();
     let limit = std::time::Duration::from_millis(thumbnail.timeout_ms.into());
     let status = loop {
@@ -758,15 +975,15 @@ pub fn run_thumbnail(
         if started.elapsed() > limit {
             let _ = child.kill();
             let _ = child.wait();
-            bail!("{} プラグインのサムネイル作成が時間内に終わりませんでした", handler.plugin);
+            bail!(
+                "{} プラグインのサムネイル作成が時間内に終わりませんでした",
+                handler.plugin
+            );
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     };
+    let message = stderr.and_then(|t| t.join().ok()).unwrap_or_default();
     if !status.success() {
-        let mut message = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            let _ = (&mut stderr).take(2000).read_to_string(&mut message);
-        }
         bail!(
             "{} プラグインのサムネイル作成に失敗しました（{status}）{}",
             handler.plugin,
@@ -781,7 +998,10 @@ pub fn run_thumbnail(
 /// A starting point for a new plugin: `plugin.json` and a page per kind
 /// ("window", "service", "inspector") that use the plugin API.
 pub fn write_template(dir: &Path, id: &str, name: &str, kinds: &[String]) -> Result<()> {
-    ensure!(valid_id(id), "id は小文字の英数字と . - _ で、64 文字までにしてください: {id}");
+    ensure!(
+        valid_id(id),
+        "id は小文字の英数字と . - _ で、64 文字までにしてください: {id}"
+    );
     ensure!(!name.trim().is_empty(), "名前を入力してください");
     ensure!(!kinds.is_empty(), "種類を選んでください");
     ensure!(!dir.exists(), "フォルダがすでにあります: {}", dir.display());
@@ -797,14 +1017,16 @@ pub fn write_template(dir: &Path, id: &str, name: &str, kinds: &[String]) -> Res
     let page = |title: &str, body: &str| {
         format!(
             "<!doctype html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>{title}</title>\n  \
-             <script src=\"/_api/eagleclone.js\"></script>\n  <style>\n    body {{ font: 13px system-ui, sans-serif; color: #e8e8ea; background: #1d1f22; margin: 12px; }}\n  </style>\n</head>\n<body>\n{body}\n</body>\n</html>\n"
+             <script src=\"/_api/eagleclone.js\"></script>\n  <style>\n    body {{ margin: 12px; }}\n  </style>\n</head>\n<body>\n{body}\n</body>\n</html>\n"
         )
     };
     for kind in kinds {
         match kind.as_str() {
             "window" => {
-                manifest["window"] = serde_json::json!({ "entry": "index.html", "width": 640, "height": 480 });
-                manifest["contextMenu"] = serde_json::json!([{ "id": "run", "label": name.trim() }]);
+                manifest["window"] =
+                    serde_json::json!({ "entry": "index.html", "width": 640, "height": 480 });
+                manifest["contextMenu"] =
+                    serde_json::json!([{ "id": "run", "label": name.trim() }]);
                 std::fs::write(
                     dir.join("index.html"),
                     page(
@@ -824,7 +1046,8 @@ pub fn write_template(dir: &Path, id: &str, name: &str, kinds: &[String]) -> Res
                 )?;
             }
             "inspector" => {
-                manifest["inspector"] = serde_json::json!({ "entry": "inspector.html", "height": 120 });
+                manifest["inspector"] =
+                    serde_json::json!({ "entry": "inspector.html", "height": 120 });
                 std::fs::write(
                     dir.join("inspector.html"),
                     page(
@@ -836,7 +1059,10 @@ pub fn write_template(dir: &Path, id: &str, name: &str, kinds: &[String]) -> Res
             other => bail!("知らない種類です: {other}"),
         }
     }
-    std::fs::write(dir.join(MANIFEST), serde_json::to_string_pretty(&manifest)? + "\n")?;
+    std::fs::write(
+        dir.join(MANIFEST),
+        serde_json::to_string_pretty(&manifest)? + "\n",
+    )?;
     read_manifest(dir, PluginSource::Dev)?;
     Ok(())
 }

@@ -160,7 +160,10 @@ async fn open_collector_page(
 fn open_link(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
     use tauri_plugin_opener::OpenerExt;
     let lower = url.to_ascii_lowercase();
-    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")) {
+    if !(lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:"))
+    {
         return Err(AppError::new(
             catalog::error::ErrorCode::InvalidInput,
             "http・https・mailto のリンクだけを開けます",
@@ -361,6 +364,15 @@ async fn selection_summary(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn selection_formats(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<Vec<String>, AppError> {
+    cat.selection_formats(&selection)
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
 async fn selection_preview(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
@@ -391,7 +403,9 @@ async fn restore_selection(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<u32, AppError> {
-    cat.restore_selection(selection).await.map_err(command_error)
+    cat.restore_selection(selection)
+        .await
+        .map_err(command_error)
 }
 #[tauri::command]
 async fn purge_selection(
@@ -428,13 +442,36 @@ async fn assign_selection(
         .map_err(command_error)
 }
 #[tauri::command]
-async fn font_info(cat:State<'_, SharedCatalog>,id:String)->Result<catalog::fonts::FontInfo,AppError>{cat.font_info(&id).await.map_err(command_error)}
+async fn font_info(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<catalog::fonts::FontInfo, AppError> {
+    cat.font_info(&id).await.map_err(command_error)
+}
 #[tauri::command]
-async fn audio_info(cat:State<'_, SharedCatalog>,id:String)->Result<catalog::audio::AudioInfo,AppError>{cat.audio_info(&id).await.map_err(command_error)}
+async fn audio_info(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<catalog::audio::AudioInfo, AppError> {
+    cat.audio_info(&id).await.map_err(command_error)
+}
 #[tauri::command]
-async fn create_subfolder(cat:State<'_,SharedCatalog>,parent:String,name:String)->Result<catalog::navigation::FolderEntry,AppError>{cat.create_subfolder(parent,name).await.map_err(command_error)}
+async fn create_subfolder(
+    cat: State<'_, SharedCatalog>,
+    parent: String,
+    name: String,
+) -> Result<catalog::navigation::FolderEntry, AppError> {
+    cat.create_subfolder(parent, name)
+        .await
+        .map_err(command_error)
+}
 #[tauri::command]
-async fn selection_paths(cat:State<'_,SharedCatalog>,selection:Selection)->Result<String,AppError>{cat.selection_paths(selection).await.map_err(command_error)}
+async fn selection_paths(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<String, AppError> {
+    cat.selection_paths(selection).await.map_err(command_error)
+}
 /// Paths as Explorer and other apps expect them (no `\?\` prefix).
 fn shell_path(path: &str) -> std::path::PathBuf {
     if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
@@ -517,7 +554,16 @@ async fn start_file_drag(
     Ok(count)
 }
 #[tauri::command]
-async fn open_folder(app:tauri::AppHandle,cat:State<'_,SharedCatalog>,path:String)->Result<(),AppError>{let path=cat.validated_folder(path).await.map_err(command_error)?;app.opener().open_path(path.to_string_lossy().to_string(),None::<&str>).map_err(command_error)}
+async fn open_folder(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    path: String,
+) -> Result<(), AppError> {
+    let path = cat.validated_folder(path).await.map_err(command_error)?;
+    app.opener()
+        .open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(command_error)
+}
 #[tauri::command]
 async fn list_folders(
     cat: State<'_, SharedCatalog>,
@@ -659,7 +705,9 @@ async fn sheet_cells(
     session: String,
     range: catalog::sheets::CellRange,
 ) -> Result<Vec<catalog::sheets::SheetCell>, AppError> {
-    cat.sheet_cells(&session, range).await.map_err(command_error)
+    cat.sheet_cells(&session, range)
+        .await
+        .map_err(command_error)
 }
 #[tauri::command]
 async fn sheet_set(
@@ -873,7 +921,9 @@ fn guard_plugins(
         if plugin_runtime::is_plugin_label(invoke.message.webview_ref().label())
             && invoke.message.command() != "plugin_call"
         {
-            invoke.resolver.reject("プラグインはこの操作を呼び出せません");
+            invoke
+                .resolver
+                .reject("プラグインはこの操作を呼び出せません");
             return true;
         }
         handler(invoke)
@@ -917,7 +967,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .register_uri_scheme_protocol("plugin", |context, request| {
-            plugin_runtime::serve(context.app_handle(), request.uri())
+            plugin_runtime::serve(context.app_handle(), &request)
         })
         .on_window_event(|window, event| match event {
             // Plugin services run in hidden windows: closing the main window ends the app.
@@ -1206,6 +1256,9 @@ fn main() {
             plugin_host::create_plugin_template,
             plugin_runtime::run_plugin,
             plugin_runtime::set_plugin_selection,
+            plugin_runtime::set_plugin_location,
+            plugin_runtime::plugin_library_changed,
+            plugin_runtime::plugin_logs,
             plugin_runtime::open_plugin_devtools,
             plugin_runtime::plugin_call,
             open_link,
@@ -1221,6 +1274,7 @@ fn main() {
             cache_stats,
             clear_cache,
             selection_summary,
+            selection_formats,
             selection_preview,
             update_selection,
             trash_selection,

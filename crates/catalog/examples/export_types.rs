@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::linking::LinkReviewPage::export_all(&cfg)?;
     catalog::linking::LinkChoice::export_all(&cfg)?;
     catalog::plugins::PluginList::export_all(&cfg)?;
+    catalog::plugins::PluginLog::export_all(&cfg)?;
     catalog::text_files::TextFile::export_all(&cfg)?;
     catalog::links::DocumentRef::export_all(&cfg)?;
     catalog::links::LinkedAsset::export_all(&cfg)?;

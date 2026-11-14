@@ -1,11 +1,11 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { open } from "@tauri-apps/plugin-dialog";
+import { useQuery } from "@tanstack/react-query";
+import { openDialog } from "../openDialog";
 import { Icon } from "../Icon";
 import { invoke } from "../ipc";
 import { ConfirmDialog, type ConfirmRequest } from "../app/ConfirmDialog";
 import type { PluginInfo } from "../generated/PluginInfo";
-import type { PluginPermission } from "../generated/PluginPermission";
 import type { Selection } from "../generated/Selection";
 import { PluginIcon } from "./PluginIcon";
 import { runPlugin } from "./PluginPanel";
@@ -41,11 +41,31 @@ const icons: Record<
   service: "refresh",
   dev: "code",
 };
-const permissionLabels: Record<PluginPermission, string> = {
-  "library.read": "ライブラリを読む",
-  "library.write": "ライブラリを変更",
-  network: "ネットワーク",
+/** What a plugin may be allowed (its permissions, and outside programs). */
+const grants: Record<string, { label: string; note: string }> = {
+  "library.read": {
+    label: "ライブラリを読む",
+    note: "ファイルの中身と、名前・タグ・フォルダなどの情報を読み取ります",
+  },
+  "library.write": {
+    label: "ライブラリを変更",
+    note: "名前・タグ・評価・メモを書き換え、ファイルを登録します",
+  },
+  network: { label: "ネットワーク", note: "ほかのサイトと通信します" },
+  programs: {
+    label: "外部プログラム",
+    note: "サムネイルを作るために外部のプログラムを実行します",
+  },
 };
+const grantLabel = (grant: string) => grants[grant]?.label ?? grant;
+
+/** What turning the plugin on agrees to (as `requested_grants` in Rust). */
+function requestedGrants(plugin: PluginInfo) {
+  return [
+    ...plugin.manifest.permissions,
+    ...(runsPrograms(plugin) ? ["programs"] : []),
+  ];
+}
 const sourceLabels = {
   builtin: "ビルトイン",
   user: "インストール済み",
@@ -82,28 +102,63 @@ export function PluginCenter({
         p.manifest.id.includes(needle)),
   );
   const fail = (e: unknown) => onError(String(e));
+  /**
+   * Asks before an installed plugin gets what it asks for. After an update
+   * asking for more, the new ones are marked.
+   */
+  const approval = (plugin: PluginInfo, added: boolean): ConfirmRequest => {
+    const name = plugin.manifest.name;
+    const asked = requestedGrants(plugin);
+    const update = !added && plugin.unapproved.length < asked.length;
+    return {
+      title: added
+        ? `${name}を追加しました。オンにしますか？`
+        : update
+          ? `${name}が新しい権限を求めています`
+          : `${name}をオンにしますか？`,
+      message: update
+        ? "更新で求める権限が増えたため、オフにしています。オンにすると次のことを許可します。"
+        : "オンにすると、このプラグインに次のことを許可します。作者を信頼できる場合だけオンにしてください。",
+      items: asked.map((grant) => ({
+        label:
+          grantLabel(grant) +
+          (update && plugin.unapproved.includes(grant) ? "（新規）" : ""),
+        note: grants[grant]?.note,
+      })),
+      warning:
+        asked.includes("library.read") && asked.includes("network")
+          ? "ライブラリの内容を外部へ送ることもできる組み合わせです。"
+          : undefined,
+      action: "オンにする",
+      run: () =>
+        actions.setEnabled.mutateAsync({
+          id: plugin.manifest.id,
+          enabled: true,
+        }),
+    };
+  };
   const toggle = (plugin: PluginInfo, enabled: boolean) => {
-    const go = () =>
-      actions.setEnabled.mutateAsync({ id: plugin.manifest.id, enabled });
-    if (enabled && runsPrograms(plugin) && plugin.source !== "builtin")
-      setConfirm({
-        title: `${plugin.manifest.name}をオンにしますか？`,
-        message:
-          "このプラグインはサムネイルを作るために外部のプログラムを実行します。作者を信頼できる場合だけオンにしてください。",
-        action: "オンにする",
-        run: go,
-      });
-    else go().catch(fail);
+    if (enabled && plugin.unapproved.length)
+      setConfirm(approval(plugin, false));
+    else
+      actions.setEnabled
+        .mutateAsync({ id: plugin.manifest.id, enabled })
+        .catch(fail);
   };
   const install = async (zip: boolean) => {
-    const path = await open(
+    const path = await openDialog(
       zip
         ? { filters: [{ name: "プラグイン", extensions: ["zip"] }] }
         : { directory: true },
     );
     if (typeof path !== "string") return;
     const id = await actions.install.mutateAsync(path);
-    onNotify(`プラグイン「${id}」を追加しました`);
+    const added = (await invoke("list_plugins")).plugins.find(
+      (p) => p.manifest.id === id,
+    );
+    // One asking for permissions stays off until the user agrees.
+    if (added?.unapproved.length) setConfirm(approval(added, true));
+    else onNotify(`プラグイン「${id}」を追加しました`);
   };
   return (
     <Dialog.Root
@@ -195,7 +250,7 @@ export function PluginCenter({
                       message:
                         plugin.source === "dev"
                           ? "開発用フォルダはそのまま残ります。"
-                          : "プラグインのフォルダをごみ箱へ移動します。登録済みのファイルとタグは残ります。",
+                          : "プラグインのフォルダをごみ箱へ移動し、プラグインが保存したデータを消します。登録済みのファイルとタグは残ります。",
                       action:
                         plugin.source === "dev" ? "読み込みをやめる" : "削除",
                       run: () => actions.remove.mutateAsync(plugin.manifest.id),
@@ -256,6 +311,13 @@ function PluginRow({
   const kinds = (["window", "format", "inspector", "service"] as const).filter(
     (c) => inCategory(plugin, c),
   );
+  const [showLog, setShowLog] = useState(false);
+  const hasPages = !!(
+    m.window ||
+    m.service ||
+    m.inspector ||
+    m.formats.some((f) => f.viewer)
+  );
   return (
     <li className="plugin-row" data-plugin-id={m.id}>
       <PluginIcon plugin={plugin} size={40} />
@@ -280,13 +342,22 @@ function PluginRow({
               {m.formats.flatMap((f) => f.extensions).join(", ")}
             </span>
           )}
-          {m.permissions.map((p) => (
-            <span key={p} className="plugin-chip permission">
-              {permissionLabels[p]}
+          {requestedGrants(plugin).map((g) => (
+            <span
+              key={g}
+              className="plugin-chip permission"
+              title={grants[g]?.note}
+            >
+              {grantLabel(g)}
             </span>
           ))}
-          {runsPrograms(plugin) && (
-            <span className="plugin-chip permission">外部プログラム</span>
+          {!plugin.enabled && plugin.unapproved.length > 0 && (
+            <span
+              className="plugin-chip pending"
+              title={`オンにすると許可します: ${plugin.unapproved.map(grantLabel).join("、")}`}
+            >
+              許可待ち
+            </span>
           )}
         </div>
       </div>
@@ -299,6 +370,11 @@ function PluginRow({
           (m.window || m.service) && (
             <button onClick={onDevTools}>DevTools</button>
           )}
+        {plugin.enabled && hasPages && (
+          <button aria-pressed={showLog} onClick={() => setShowLog(!showLog)}>
+            ログ
+          </button>
+        )}
         {plugin.source !== "builtin" && (
           <button className="plugin-remove" onClick={onRemove}>
             {plugin.source === "dev" ? "外す" : "削除"}
@@ -315,7 +391,44 @@ function PluginRow({
           <span />
         </label>
       </div>
+      {showLog && <PluginLogView id={m.id} />}
     </li>
+  );
+}
+
+const time = new Intl.DateTimeFormat("ja-JP", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+const pageLabels: Record<string, string> = {
+  window: "ウィンドウ",
+  service: "サービス",
+  panel: "パネル",
+};
+
+/** What the plugin's pages logged lately (console and uncaught errors). */
+function PluginLogView({ id }: { id: string }) {
+  const logs = useQuery({
+    queryKey: ["pluginLogs", id],
+    queryFn: () => invoke("plugin_logs", { id }),
+    refetchInterval: 1000,
+  });
+  const lines = logs.data ?? [];
+  return (
+    <div className="plugin-log" aria-label="プラグインのログ" role="log">
+      {lines.length === 0 ? (
+        <p className="plugin-log-empty">まだ何も記録されていません</p>
+      ) : (
+        lines.map((line, i) => (
+          <div key={i} className={`plugin-log-line ${line.level}`}>
+            <time>{time.format(line.time_ms)}</time>
+            <span>{pageLabels[line.page] ?? line.page}</span>
+            <code>{line.text}</code>
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 
@@ -333,13 +446,13 @@ function DeveloperOptions({
   const [kinds, setKinds] = useState<string[]>(["window"]);
   const fail = (e: unknown) => onError(String(e));
   const link = async () => {
-    const path = await open({ directory: true });
+    const path = await openDialog({ directory: true });
     if (typeof path !== "string") return;
     const added = await actions.addDev.mutateAsync(path);
     onNotify(`開発用に「${added}」を読み込みました`);
   };
   const create = async () => {
-    const parent = await open({ directory: true, title: "作成する場所" });
+    const parent = await openDialog({ directory: true, title: "作成する場所" });
     if (typeof parent !== "string") return;
     const dir = await invoke("create_plugin_template", {
       parent,

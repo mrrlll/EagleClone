@@ -6,4 +6,10 @@ export type PluginInfo = { manifest: PluginManifest, source: PluginSource,
 /**
  * The plugin folder.
  */
-dir: string, enabled: boolean, pinned: boolean, };
+dir: string, enabled: boolean, pinned: boolean, 
+/**
+ * What an installed plugin asks for that the user has not agreed to
+ * (permission names, and `programs` for running outside programs). It
+ * stays off until the user turns it on, which agrees to all of them.
+ */
+unapproved: Array<string>, };

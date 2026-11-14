@@ -361,6 +361,49 @@
 .plugin-row-actions > .plugin-remove {
   color: var(--danger);
 }
+.plugin-row-actions > button[aria-pressed="true"] {
+  background: var(--bg-control-hover) !important;
+  color: var(--fg);
+}
+.plugin-row {
+  flex-wrap: wrap;
+}
+.plugin-log {
+  flex: 1 0 100%;
+  max-height: 220px;
+  overflow: auto;
+  padding: var(--space-2);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  font-size: var(--text-m);
+}
+.plugin-log-empty {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.plugin-log-line {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: var(--space-2);
+  padding: 2px 0;
+}
+.plugin-log-line time,
+.plugin-log-line span {
+  color: var(--fg-faint);
+  white-space: nowrap;
+}
+.plugin-log-line code {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: Consolas, monospace;
+}
+.plugin-log-line.warn code {
+  color: var(--warning-fg);
+}
+.plugin-log-line.error code {
+  color: var(--danger);
+}
 .plugin-center-empty {
   padding: var(--space-5);
   color: var(--fg-muted);
@@ -504,4 +547,8 @@
 .switch input:focus-visible + span {
   outline: 2px solid var(--accent-hover);
   outline-offset: 2px;
+}
+.plugin-chip.pending {
+  background: color-mix(in srgb, #f5a623 18%, transparent);
+  color: #f5a623;
 }

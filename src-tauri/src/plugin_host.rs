@@ -59,7 +59,11 @@ async fn apply(
         let registry = registry(plugins);
         (registry.formats(), registry.list())
     };
-    if cat.apply_plugin_formats(formats).await.map_err(command_error)? {
+    if cat
+        .apply_plugin_formats(formats)
+        .await
+        .map_err(command_error)?
+    {
         jobs.submit(JobRequest::Rescan).map_err(command_error)?;
     }
     // Services of plugins turned on start; pages of those turned off close.
@@ -81,7 +85,9 @@ pub async fn set_plugin_enabled(
     id: String,
     enabled: bool,
 ) -> Result<PluginList, AppError> {
-    registry(&plugins).set_enabled(&id, enabled).map_err(command_error)?;
+    registry(&plugins)
+        .set_enabled(&id, enabled)
+        .map_err(command_error)?;
     apply(&app, &plugins, &cat, &jobs).await
 }
 
@@ -109,6 +115,7 @@ pub async fn install_plugin(
         .install(&PathBuf::from(path))
         .map_err(command_error)?;
     apply(&app, &plugins, &cat, &jobs).await?;
+    crate::plugin_runtime::reload_pages(&app, Some(&[id.clone()]));
     Ok(id)
 }
 
@@ -120,8 +127,17 @@ pub async fn remove_plugin(
     jobs: State<'_, Arc<JobManager>>,
     id: String,
 ) -> Result<PluginList, AppError> {
+    // A removed plugin's data goes too; a development folder that is only
+    // unlinked keeps it, to be linked again.
+    let installed = registry(&plugins)
+        .get(&id)
+        .is_some_and(|p| p.source == catalog::plugins::PluginSource::User);
     registry(&plugins).remove(&id).map_err(command_error)?;
-    apply(&app, &plugins, &cat, &jobs).await
+    let list = apply(&app, &plugins, &cat, &jobs).await?;
+    if installed {
+        crate::plugin_runtime::forget_plugin(&app, &id).await;
+    }
+    Ok(list)
 }
 
 /// Links a folder being developed, without copying it.
@@ -137,6 +153,7 @@ pub async fn add_dev_plugin(
         .add_dev(&PathBuf::from(path))
         .map_err(command_error)?;
     apply(&app, &plugins, &cat, &jobs).await?;
+    crate::plugin_runtime::reload_pages(&app, Some(&[id.clone()]));
     Ok(id)
 }
 
@@ -149,7 +166,9 @@ pub async fn reload_plugins(
     jobs: State<'_, Arc<JobManager>>,
 ) -> Result<PluginList, AppError> {
     registry(&plugins).reload();
-    apply(&app, &plugins, &cat, &jobs).await
+    let list = apply(&app, &plugins, &cat, &jobs).await?;
+    crate::plugin_runtime::reload_pages(&app, None);
+    Ok(list)
 }
 
 /// Writes a new plugin into `<parent>/<id>` from a template (a window, a

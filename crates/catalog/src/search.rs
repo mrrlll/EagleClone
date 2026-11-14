@@ -7,39 +7,108 @@ use ts_rs::TS;
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Filter {
-    All { rules: Vec<Filter> },
-    Any { rules: Vec<Filter> },
-    Text { value: String },
-    Tag { value: String },
-    Format { value: String },
-    Rating { min: i64, max: i64 },
-    Width { min: i64, max: i64 },
-    Height { min: i64, max: i64 },
-    Size { min: f64, max: f64 },
-    AspectRatio { min: f64, max: f64 },
-    Date { after: f64, before: f64 },
-    Source { path: String },
-    Directory { path: String },
-    Collection { id: String },
-    Color { hex: String, tolerance: f64 },
-    Missing { value: bool },
+    All {
+        rules: Vec<Filter>,
+    },
+    Any {
+        rules: Vec<Filter>,
+    },
+    Text {
+        value: String,
+    },
+    Tag {
+        value: String,
+    },
+    Format {
+        value: String,
+    },
+    Rating {
+        min: i64,
+        max: i64,
+    },
+    Width {
+        min: i64,
+        max: i64,
+    },
+    Height {
+        min: i64,
+        max: i64,
+    },
+    Size {
+        min: f64,
+        max: f64,
+    },
+    AspectRatio {
+        min: f64,
+        max: f64,
+    },
+    Date {
+        after: f64,
+        before: f64,
+    },
+    Source {
+        path: String,
+    },
+    Directory {
+        path: String,
+    },
+    Collection {
+        id: String,
+    },
+    Color {
+        hex: String,
+        tolerance: f64,
+    },
+    Missing {
+        value: bool,
+    },
     /// Inverts one rule, so any condition can be used as an exclusion.
-    Not { rule: Box<Filter> },
-    Name { op: TextOp, value: String },
-    Note { op: TextOp, value: String },
+    Not {
+        rule: Box<Filter>,
+    },
+    Name {
+        op: TextOp,
+        value: String,
+    },
+    Note {
+        op: TextOp,
+        value: String,
+    },
     /// Matches against the comma-separated tag list of each file.
-    Tags { op: SetOp, values: Vec<String> },
+    Tags {
+        op: SetOp,
+        values: Vec<String>,
+    },
     /// Membership in ordinary folders (collections), including their subfolders.
-    Folders { op: SetOp, ids: Vec<String> },
-    Formats { op: SetOp, values: Vec<String> },
-    Kinds { values: Vec<crate::MediaKind> },
-    Shape { value: Shape },
+    Folders {
+        op: SetOp,
+        ids: Vec<String>,
+    },
+    Formats {
+        op: SetOp,
+        values: Vec<String>,
+    },
+    Kinds {
+        values: Vec<crate::MediaKind>,
+    },
+    Shape {
+        value: Shape,
+    },
     /// When the file was added to the library, in Unix milliseconds.
-    Added { after: f64, before: f64 },
+    Added {
+        after: f64,
+        before: f64,
+    },
     /// A window ending now, re-evaluated on every search.
-    Recent { field: DateField, days: f64 },
+    Recent {
+        field: DateField,
+        days: f64,
+    },
     /// Playback length in milliseconds.
-    Duration { min: f64, max: f64 },
+    Duration {
+        min: f64,
+        max: f64,
+    },
     /// Files in the in-app trash. Without this rule, trashed files are hidden.
     Trash {},
     /// Files that have been opened (previewed or opened in another app).
@@ -129,11 +198,7 @@ fn mentions_trash(f: &Filter) -> bool {
 }
 /// Every search goes through here. Trashed files are left out unless the
 /// filter asks for the trash, and emptied (purged) files are never returned.
-fn scoped(
-    q: &mut QueryBuilder<'_, Sqlite>,
-    f: &Filter,
-    color_exists: bool,
-) -> Result<()> {
+fn scoped(q: &mut QueryBuilder<'_, Sqlite>, f: &Filter, color_exists: bool) -> Result<()> {
     q.push(if mentions_trash(f) {
         "a.purged=0 AND "
     } else {
@@ -273,6 +338,14 @@ fn predicate_with_color(
                         true,
                     ),
                 };
+                // Plugin formats count as the kind their plugin gives them.
+                let mut extensions: Vec<String> =
+                    extensions.into_iter().map(str::to_string).collect();
+                extensions.extend(crate::documents::plugin_extensions(if negate {
+                    None
+                } else {
+                    Some(kind)
+                }));
                 q.push(if negate {
                     "a.format NOT IN ("
                 } else {
@@ -337,7 +410,8 @@ fn predicate_with_color(
         }
         Filter::Directory { path } => {
             let prefix = format!("{}\\", path.trim_end_matches('\\'));
-            q.push("(instr(a.path,").push_bind(prefix.clone())
+            q.push("(instr(a.path,")
+                .push_bind(prefix.clone())
                 .push(")=1 AND instr(substr(a.path,")
                 .push_bind(prefix.chars().count() as i64 + 1)
                 .push("),'\\')=0)");
@@ -706,6 +780,6 @@ pub(crate) fn asset_from_row(r: &sqlx::sqlite::SqliteRow) -> Asset {
         thumbnail: r.get("thumbnail"),
         kind,
         duration_ms: r.get("duration_ms"),
-        indexed_ms:r.try_get("indexed_ms").unwrap_or(0.),
+        indexed_ms: r.try_get("indexed_ms").unwrap_or(0.),
     }
 }

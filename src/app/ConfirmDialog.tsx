@@ -4,6 +4,10 @@ import * as Dialog from "@radix-ui/react-dialog";
 export interface ConfirmRequest {
   title: string;
   message: string;
+  /** What the action agrees to, listed under the message. */
+  items?: { label: string; note?: string }[];
+  /** A further warning under the list. */
+  warning?: string;
   /** Label of the button that carries out the action. */
   action: string;
   run: () => Promise<unknown>;
@@ -31,14 +35,29 @@ export function ConfirmDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="confirm-dialog">
+        <Dialog.Overlay className="modal-overlay confirm-overlay" />
+        <Dialog.Content
+          className={`confirm-dialog${request.items?.length ? " wide" : ""}`}
+        >
           <span className="confirm-mark" aria-hidden="true">
             !
           </span>
           <div className="confirm-body">
             <Dialog.Title>{request.title}</Dialog.Title>
             <Dialog.Description>{request.message}</Dialog.Description>
+            {!!request.items?.length && (
+              <ul className="confirm-items">
+                {request.items.map((item) => (
+                  <li key={item.label}>
+                    <strong>{item.label}</strong>
+                    {item.note && <span>{item.note}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {request.warning && (
+              <p className="confirm-warning">{request.warning}</p>
+            )}
             {error && (
               <p role="alert" className="error">
                 {error}

@@ -4,14 +4,31 @@ import type { PluginInfo } from "../generated/PluginInfo";
 import type { PluginList } from "../generated/PluginList";
 import type { Asset } from "../generated/Asset";
 
-/** Where plugin pages and files are served from (`plugin://` in WebView2). */
+/**
+ * The app's host for plugins (`plugin://` in WebView2): plugin icons, and
+ * the outer pages of plugin windows. Plugin files are only on their own
+ * origins (`pluginOrigin`).
+ */
 export const PLUGIN_ORIGIN = "http://plugin.localhost";
 
-export function pluginUrl(id: string, path: string) {
-  return `${PLUGIN_ORIGIN}/${encodeURIComponent(id)}/${path
+/** A plugin's own origin, as the app serves it (FNV-1a of the id). */
+export function pluginOrigin(id: string) {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(id))
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  return `http://plugin.p${hash.toString(16).padStart(16, "0")}.localhost`;
+}
+
+/** One of a plugin's pages (an `entry` of its manifest) on its own origin. */
+export function pluginPageUrl(id: string, entry: string) {
+  return `${pluginOrigin(id)}/${entry
     .split("/")
     .map(encodeURIComponent)
     .join("/")}`;
+}
+
+export function pluginIconUrl(id: string) {
+  return `${PLUGIN_ORIGIN}/_icon/${encodeURIComponent(id)}`;
 }
 
 /** The tabs of the plugin panel and the plugin center. */
@@ -113,6 +130,39 @@ export async function selectionReady() {
 }
 /** Fired on window once plugins have the new selection. */
 export const SELECTION_SENT = "eagleclone-plugin-selection";
+/** Fired on window once plugins were told where the user is browsing. */
+export const LOCATION_SENT = "eagleclone-plugin-location";
+/** Fired on window when files, tags or folders changed. */
+export const LIBRARY_CHANGED = "eagleclone-plugin-library";
+
+/**
+ * Tells plugin pages when the library changed: whenever the app refreshes
+ * its lists of files, tags or folders (after edits, scans, imports), at most
+ * once every half second. Returns the stop function.
+ */
+export function watchLibraryForPlugins(
+  qc: ReturnType<typeof useQueryClient>,
+): () => void {
+  const lists = new Set(["assets", "tags", "folders", "collections"]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = qc.getQueryCache().subscribe((event) => {
+    if (
+      event.type !== "updated" ||
+      event.action.type !== "invalidate" ||
+      !lists.has(String(event.query.queryKey[0]))
+    )
+      return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      window.dispatchEvent(new Event(LIBRARY_CHANGED));
+      invoke("plugin_library_changed").catch(() => {});
+    }, 500);
+  });
+  return () => {
+    clearTimeout(timer);
+    stop();
+  };
+}
 
 /** Whether a plugin runs an outside program (its formats' thumbnails). */
 export function runsPrograms(plugin: PluginInfo) {

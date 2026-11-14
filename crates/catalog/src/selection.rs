@@ -168,6 +168,98 @@ impl Catalog {
         }
         Ok(Selection::Ids { ids: result })
     }
+    /// The formats (extensions) among the selected files, for menus that
+    /// depend on them, such as plugins for some formats only.
+    pub async fn selection_formats(&self, selection: &Selection) -> Result<Vec<String>> {
+        // A whole search result (select all): straight from SQL.
+        if let Selection::Query {
+            request,
+            ranges: None,
+            excluded,
+            included,
+        } = selection
+        {
+            if included.is_empty() && excluded.len() <= 500 {
+                let mut q = QueryBuilder::new("SELECT DISTINCT a.format FROM assets a WHERE ");
+                predicate(&mut q, &request.filter, 0)?;
+                if !excluded.is_empty() {
+                    q.push(" AND a.id NOT IN (");
+                    binds(&mut q, excluded);
+                }
+                q.push(" ORDER BY a.format");
+                return Ok(q.build_query_scalar().fetch_all(&self.db).await?);
+            }
+        }
+        let ids = self.resolve_selection(selection).await?;
+        let mut formats = std::collections::BTreeSet::new();
+        for chunk in ids.chunks(500) {
+            let mut q = QueryBuilder::new("SELECT DISTINCT format FROM assets WHERE id IN (");
+            binds(&mut q, chunk);
+            formats.extend(q.build_query_scalar::<String>().fetch_all(&self.db).await?);
+        }
+        Ok(formats.into_iter().collect())
+    }
+    /// The first `limit` selected files in order, without resolving the
+    /// whole selection (which may be every file of a large library).
+    pub async fn selection_head(&self, selection: &Selection, limit: usize) -> Result<Vec<String>> {
+        match selection {
+            Selection::Ids { ids } => {
+                let mut seen = HashSet::new();
+                let ids: Vec<String> = ids
+                    .iter()
+                    .filter(|id| seen.insert((*id).clone()))
+                    .take(limit)
+                    .cloned()
+                    .collect();
+                self.resolve_selection(&Selection::Ids { ids }).await
+            }
+            Selection::Query {
+                request,
+                ranges: None,
+                excluded,
+                included,
+            } if excluded.len() <= 500 => {
+                let mut q = QueryBuilder::new("SELECT a.id FROM assets a WHERE ");
+                predicate(&mut q, &request.filter, 0)?;
+                if !excluded.is_empty() {
+                    q.push(" AND a.id NOT IN (");
+                    binds(&mut q, excluded);
+                }
+                order(&mut q, request);
+                q.push(" LIMIT ").push_bind(limit as i64);
+                let mut ids: Vec<String> = q.build_query_scalar().fetch_all(&self.db).await?;
+                if ids.len() < limit && !included.is_empty() {
+                    let mut seen: HashSet<String> = ids.iter().cloned().collect();
+                    let excluded: HashSet<_> = excluded.iter().collect();
+                    for chunk in included.chunks(500) {
+                        let mut q = QueryBuilder::new("SELECT id FROM assets WHERE id IN (");
+                        binds(&mut q, chunk);
+                        let rows: Vec<String> = q.build_query_scalar().fetch_all(&self.db).await?;
+                        // In the order they were added, as resolve_selection has them.
+                        let rows: HashSet<String> = rows.into_iter().collect();
+                        for id in chunk {
+                            if rows.contains(id)
+                                && !excluded.contains(id)
+                                && seen.insert(id.clone())
+                            {
+                                ids.push(id.clone());
+                            }
+                        }
+                        if ids.len() >= limit {
+                            break;
+                        }
+                    }
+                    ids.truncate(limit);
+                }
+                Ok(ids)
+            }
+            _ => {
+                let mut ids = self.resolve_selection(selection).await?;
+                ids.truncate(limit);
+                Ok(ids)
+            }
+        }
+    }
     pub async fn resolve_selection(&self, selection: &Selection) -> Result<Vec<String>> {
         match selection {
             Selection::Ids { ids } => {
@@ -242,9 +334,11 @@ impl Catalog {
                     let mut q = QueryBuilder::new("SELECT id FROM assets WHERE id IN (");
                     binds(&mut q, chunk);
                     let rows: Vec<String> = q.build_query_scalar().fetch_all(&self.db).await?;
-                    for id in rows {
-                        if !excluded.contains(&id) && seen.insert(id.clone()) {
-                            ids.push(id);
+                    // In the order they were added.
+                    let rows: HashSet<String> = rows.into_iter().collect();
+                    for id in chunk {
+                        if rows.contains(id) && !excluded.contains(id) && seen.insert(id.clone()) {
+                            ids.push(id.clone());
                         }
                     }
                 }

@@ -142,6 +142,18 @@ export function ContextActions({
   const [appearance, setAppearance] = useState<string | null>(null);
   const [deleteIntent, setDeleteIntent] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  // The formats among several selected files, for plugins that take only
+  // some formats (one file's format is its own).
+  const fileTarget = target?.kind === "file" ? target : null;
+  const pluginFormats = useQuery({
+    queryKey: ["selectionFormats", fileTarget?.selection],
+    queryFn: () =>
+      invoke("selection_formats", { selection: fileTarget!.selection }),
+    enabled:
+      !!fileTarget &&
+      fileTarget.count > 1 &&
+      plugins.some((p) => p.manifest.contextMenu.some((m) => m.formats.length)),
+  });
   const sources = useQuery({
     queryKey: ["sources"],
     queryFn: () => invoke("sources"),
@@ -205,9 +217,12 @@ export function ContextActions({
       ],
       [
         (() => {
-          // Plugins that act on files: their menu items for this format and
-          // selection size, or a window plugin by its name.
-          const ext = extensionOf(asset.path);
+          // Plugins that act on files: their menu items for the selection's
+          // formats and size, or a window plugin by its name. Items for some
+          // formats only wait (disabled) while several files are checked.
+          const formats = single
+            ? [extensionOf(asset.path)]
+            : (pluginFormats.data ?? null);
           const items: MenuItem[] = plugins.flatMap((plugin) => {
             const m = plugin.manifest;
             if (m.contextMenu.length)
@@ -215,7 +230,9 @@ export function ContextActions({
                 .filter(
                   (item) =>
                     (item.multiSelect || single) &&
-                    (item.formats.length === 0 || item.formats.includes(ext)),
+                    (item.formats.length === 0 ||
+                      !formats ||
+                      formats.every((f) => item.formats.includes(f))),
                 )
                 .map((item) => ({
                   id: `${m.id}/${item.id}`,
@@ -223,6 +240,7 @@ export function ContextActions({
                     m.contextMenu.length > 1
                       ? `${m.name}: ${item.label}`
                       : item.label,
+                  disabled: item.formats.length > 0 && !formats,
                   run: () => runPlugin(plugin, selection, item.id),
                 }));
             return m.window

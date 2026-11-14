@@ -1,3 +1,4 @@
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { WindowControls } from "../WindowControls";
@@ -10,12 +11,33 @@ import type { Asset } from "../generated/Asset";
 import type { Collection } from "../generated/Collection";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
+import type { PluginInfo } from "../generated/PluginInfo";
 import { inspectorPlugins, useEnabledPlugins } from "../plugins/plugins";
 import { PluginFrame } from "../plugins/PluginFrame";
 import { PluginIcon } from "../plugins/PluginIcon";
 import "../plugins/plugins.css";
 import "./inspector.css";
 import "../smart/smart-folder.css";
+
+/**
+ * Plugin panels across a change of selection: while the next file is being
+ * read there is briefly no file, and dropping the panels then would load
+ * their pages again. They go only when there is still none a moment later.
+ */
+function useSteadyPanels(found: PluginInfo[]) {
+  const [kept, setKept] = useState(found);
+  const ids = found.map((p) => p.manifest.id).join(",");
+  useEffect(() => {
+    if (found.length) {
+      setKept(found);
+      return;
+    }
+    const timer = setTimeout(() => setKept([]), 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by plugin ids
+  }, [ids]);
+  return found.length ? found : kept;
+}
 
 export function Inspector({
   asset,
@@ -42,48 +64,58 @@ export function Inspector({
   onError: (message: string) => void;
 }) {
   // Panels of plugins for this kind of file (or for several files).
-  const panels = inspectorPlugins(useEnabledPlugins(), asset, selectedCount);
+  const panels = useSteadyPanels(
+    inspectorPlugins(useEnabledPlugins(), asset, selectedCount),
+  );
   const qc = useQueryClient();
+  // The file's own sections start afresh for each selection; plugin panels
+  // stay and are told the selection changed, so they do not load again.
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [contentKey]);
   return (
     <aside className="inspector">
       <div className="inspector-heading" data-tauri-drag-region="deep">
         <WindowControls onError={onError} />
       </div>
-      <div className="inspector-content" key={contentKey}>
-        {asset ? (
-          <MetadataEditor
-            asset={asset}
-            onPreview={() => onPreview(asset)}
-            onSave={async (edited) => {
-              try {
-                await invoke("update_metadata", { ...edited });
-                // The selection may already have moved on, so refresh by query
-                // instead of pushing this file back as the selected one.
-                await Promise.all(
-                  ["assets", "tags", "singleAsset"].map((key) =>
-                    qc.invalidateQueries({ queryKey: [key] }),
-                  ),
-                );
-                return true;
-              } catch (e) {
-                onError(String(e));
-                return false;
-              }
-            }}
-          />
-        ) : selectedCount > 1 ? (
-          <MultiInspector selection={selection} count={selectedCount} />
-        ) : (
-          <div className="hint">
-            画像を選択すると
-            <br />
-            情報を確認・編集できます
-          </div>
-        )}
-        {asset && (
-          <AssetCollections assetId={asset.id} onSelect={onOpenCollection} />
-        )}
-        <CollectorSources assetId={asset?.id ?? null} onError={onError} />
+      <div className="inspector-content" ref={content}>
+        <Fragment key={contentKey}>
+          {asset ? (
+            <MetadataEditor
+              asset={asset}
+              onPreview={() => onPreview(asset)}
+              onSave={async (edited) => {
+                try {
+                  await invoke("update_metadata", { ...edited });
+                  // The selection may already have moved on, so refresh by query
+                  // instead of pushing this file back as the selected one.
+                  await Promise.all(
+                    ["assets", "tags", "singleAsset"].map((key) =>
+                      qc.invalidateQueries({ queryKey: [key] }),
+                    ),
+                  );
+                  return true;
+                } catch (e) {
+                  onError(String(e));
+                  return false;
+                }
+              }}
+            />
+          ) : selectedCount > 1 ? (
+            <MultiInspector selection={selection} count={selectedCount} />
+          ) : (
+            <div className="hint">
+              画像を選択すると
+              <br />
+              情報を確認・編集できます
+            </div>
+          )}
+          {asset && (
+            <AssetCollections assetId={asset.id} onSelect={onOpenCollection} />
+          )}
+          <CollectorSources assetId={asset?.id ?? null} onError={onError} />
+        </Fragment>
         {panels.map((plugin) => (
           <details
             key={plugin.manifest.id}

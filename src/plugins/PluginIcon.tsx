@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PluginInfo } from "../generated/PluginInfo";
-import { pluginUrl } from "./plugins";
+import { pluginIconUrl } from "./plugins";
 
 /** The plugin's own icon, or its first letter on a tinted square. */
 export function PluginIcon({
@@ -18,7 +18,7 @@ export function PluginIcon({
       <img
         className="plugin-icon"
         style={style}
-        src={pluginUrl(id, icon)}
+        src={pluginIconUrl(id)}
         alt=""
         draggable={false}
         onError={() => setBroken(true)}

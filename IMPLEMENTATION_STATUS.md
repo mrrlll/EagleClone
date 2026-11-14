@@ -4,11 +4,29 @@
 
 - 独自形式のプラグイン（`plugin.json`）を追加。種類はウィンドウ・フォーマット・インスペクタ・サービス・開発。入手はローカルのみで、置き場所はビルトイン（リポジトリの`plugins/`をアプリに同梱し、起動時に`builtin-plugins`へ展開）、ユーザー（データフォルダの`plugins`。フォルダ／zip から入れる）、開発中（フォルダをそのまま参照）の3か所。オンオフとピン留めは`plugins/state.json`に保存する。CSV・Excel は最初のビルトイン`sheets`へ移し、旧設定画面は廃止した。
 - ツールバーのパズルボタンから種類別タブのパネルを開く。ピン留めしたプラグインはツールバーにボタンとして並ぶ。パネル下部からプラグインセンター（種類別一覧、オンオフ、追加・削除、再読み込み）と開発者オプション（開発用フォルダの読み込み、ひな形作成、DevTools）を開ける。処理系のプラグインはファイルの右クリック →「プラグイン」から選択に対して実行する。
-- プラグインのページは`plugin://`（WebView2 では`http://plugin.localhost`）から配信し、`/_api/eagleclone.js`で`eagleclone` API（選択・取得・検索・更新、タグ・フォルダ一覧、通知・表示・選択、ウィンドウ操作、保存領域、イベント）を使う。`plugin-*`ウィンドウからは`plugin_call`以外のアプリのコマンドを拒否し、`plugin_call`でマニフェストの権限（`library.read`／`library.write`／`network`）を確認する。インスペクタとビューアーは sandbox の iframe に入れ、メイン画面が postMessage を中継する。
+- プラグインのページは`plugin://`（WebView2 では`http://plugin.localhost`。のちにプラグインごとの配信元へ分けた。下記）から配信し、`/_api/eagleclone.js`で`eagleclone` API（選択・取得・検索・更新、タグ・フォルダ一覧、通知・表示・選択、ウィンドウ操作、保存領域、イベント）を使う。`plugin-*`ウィンドウからは`plugin_call`以外のアプリのコマンドを拒否し、`plugin_call`でマニフェストの権限（`library.read`／`library.write`／`network`）を確認する。インスペクタとビューアーは sandbox の iframe に入れ、メイン画面が postMessage を中継する。
 - フォーマットプラグインは外部コマンドでサムネイル PNG を作る（タイムアウト・取り消しあり）。外部プログラムを実行するユーザーのプラグインは最初オフで、オンにするときに確認を出す。オフにしたプラグインの形式は`hidden_formats`で一覧から隠し、オンにすると再走査する。
 - Rust 試験：`crates/catalog/tests/plugins.rs`の3件（マニフェスト検証、フォルダ／zip のインストールと zip の外への展開拒否、状態保存、開発用の優先、外部コマンドのサムネイルとオンオフ）と`documents.rs`の4件が成功。
 - 実アプリ試験：`pnpm test:plugins`（`tests/plugins.e2e.mjs`）が成功。プラグインセンターの一覧と確認付きのオン、`node`で PNG を作るフォーマットプラグインでの登録とサムネイル、パネルのタブとピン留め、右クリックからのウィンドウプラグイン実行（API でのタグ付けは通り、アプリの内部コマンドは拒否）、権限の無い書き込みの拒否、サービスの選択追従、SVG 選択時だけ出るインスペクタパネル（iframe から内部コマンドに届かない）、オフでの非表示を確認した。既存の`documents`・`context-menu`・`navigation`も成功。画面は`docs/verification/plugin-center.png`・`plugin-panel.png`・`plugin-inspector.png`。
-- 未対応：プラグインのログ表示（DevTools で代用）、API からのファイル追加、マニフェストで画像以外の種類を指定したフォーマットの検索上の種類（拡張子からの判定のまま）、プラグインページの配色をアプリのテーマに合わせること。
+- 見直しで見つけた穴を修正：
+  - 安全性：ウィンドウの移動先を前方一致ではなく配信元（スキーム・ホスト・ポート）と自分のプラグインのパスで判定（`plugin.localhost.example.com`のような紛らわしいアドレスへ出られた）。新しいウィンドウはプラグインのウィンドウからもパネルからも開けない（パネルの`allow-popups`を外した）。ライブラリのファイル（`media:`）の読み込みは`library.read`を持つプラグインだけに許す。`form-action`・`base-uri`も閉じ、オフのプラグインのファイルは配信しない。
+  - 入れ直し・開発用の追加・再読み込みのあと、開いているウィンドウとサービスは現在の入口ページを読み込み直し、パネルも作り直す。
+  - 右クリックの「プラグイン」で形式を限った項目は、選択したすべてのファイルの形式で判定する（`selection_formats`）。
+  - サムネイル用コマンドのエラー出力を実行中に読み続け（出力が多いと止まっていた）、`\\?\`を外したパスを渡し、同時に動かす数を CPU の半分（1〜4）までにした。
+  - インスペクタのパネルは選択のたびに作り直さず、`selectionChanged`で知らせる（読み込み中の一瞬で消えないよう、空になって 0.4 秒続いたときだけ消す）。
+- 追加した機能：`libraryChanged`イベント（ファイル・タグ・フォルダの一覧が更新されたとき）、`items.add(paths)`（`library.write`、ファイルをその場所のまま登録）、`items.search`の簡単な条件（`text`・`tags`・`formats`・`kinds`・`offset`）、`context().theme`、ページのコンソール出力と未処理エラーのログ（プラグインセンターの「ログ」、1 秒 20 行・300 行まで）、マニフェストの`kind`による種類の判定と種類フィルター、アプリの配色をページの既定値に（パネルは背景を透過）。
+- 試験：Rust は`plugins.rs`4件（画像以外の種類と種類フィルター、選択の形式、エラー出力の多いコマンドがすぐ失敗として終わること、`\\?\`の除去を追加）、`documents.rs`4件、`search.rs`4件が成功。`pnpm test:plugins`は 10 項目すべて成功（移動・別窓の拒否、`library.read`の無いサービスがファイルを読めないこと、パネルが選択の切り替えで読み込み直されないこと、入れ直しでの再読み込み、形式を限った項目、ログ、ファイル追加を追加）。画面に`docs/verification/plugin-log.png`を追加。
+- 残りを優先度順に対応：
+  - 配信元の分離：プラグインのファイルはプラグインごとの配信元`http://plugin.p<idのFNV-1a 16桁>.localhost`だけから配信し、共有の`http://plugin.localhost`はアイコン（`/_icon/<id>`）とウィンドウ・サービスの外枠ページ（`/_host/<id>/<entry>`）だけにした。ウィンドウとサービスは外枠ページの中の sandbox iframe（`allow-scripts allow-same-origin allow-modals`、自分の配信元）で動き、外枠が`plugin_call`へ中継する。プラグインのページは Tauri の呼び出し口を持たず、ウィンドウを別の場所へ移せない（`allow-top-navigation`なし、外枠の`frame-src`は自分の配信元だけ）。インスペクタとビューアーはメイン画面の中の直接の iframe（`allow-scripts`のみの不透明な配信元）。WebView2 は孫フレームの読み込みをアプリに渡さないため、メイン画面では外枠を挟まない。CORS のヘッダーは`Origin`の無い（中身をページが読めない）読み込みにだけ付けるので、`network`権限があってもほかのプラグインのファイルは読めない。保存領域（localStorage など）もプラグインごとに分かれる。
+  - 大量選択：`items.selected`と`context().selection`は選択の先頭 1000 件だけを SQL の`LIMIT`で取る（`selection_head`）。`context().count`で総数を返す。`selection_formats`もすべて選択のときは SQL で集計する。手で足したファイルは足した順に並べるようにした（`resolve_selection`も同じ順）。
+  - 元に戻す操作：アプリ自体にメタデータ編集の取り消しが無い（取り消しは注釈・表の編集内とゴミ箱の復元だけ）ため、プラグインの変更も手での変更と同じ扱いで、対応は不要と判断した。
+  - 削除時の後片付け：ユーザーのプラグインを削除すると、`plugin-data/<id>.json`、ログ、配信元のブラウザー保存領域（localStorage・sessionStorage・IndexedDB・Cache Storage。外枠と同じサイトの下で消す）を消す。開発用フォルダを外すときは開発を続けられるよう残す。確認ダイアログの文言も変えた。
+  - `context().location`（`library.read`のとき）：`{ title, view, folder, includeSubfolders, collection: { id, name }, tag }`。場所が変わると`locationChanged`イベントを送る。
+  - フォーマットのビューアーを開いているあいだはアプリ自身のプレビューを開かない（裏で「この形式は表示できません」が重なっていた）。Esc で一覧に戻る。
+  - プラグインセンターのファイル選択を`src/openDialog.ts`にまとめ、試験が前もって答えを置けるようにした（`window.__eaglecloneDialogAnswers`。OS のダイアログは画面から操作できないため）。
+- 試験：Rust は`plugins.rs`4件（すべて選択からの`selection_head`・`selection_formats`、足したファイルの順、除外が勝つことを追加）、`selection.rs`6件が成功。`pnpm test:plugins`は 13 項目すべて成功（自分のファイルは読めてほかのプラグインのファイルは`network`があっても読めない、保存領域を共有しない、`context()`の場所と件数、削除と入れ直しで保存領域が空から始まる、ボタンからの zip 追加、開発者ページからのひな形作成、ビューアーの表示と Esc を追加）。既存の`documents`・`context-menu`・`navigation`・`tags-inspector`も成功。画面に`docs/verification/plugin-viewer.png`を追加し、ほかのプラグインの画面も更新。
+- 残り：パネル（不透明な配信元）は自分のファイルも`fetch`では読めない（画像・スクリプト・CSS の読み込みはできる）。プラグインごとの配信元の名前は id から決まるので、同じ id を入れ直すと同じ配信元になる（削除時に保存領域を消すことで対応）。
+- 権限の確認：インストールしたプラグインは、権限（`library.read`・`library.write`・`network`）か外部プログラムを求めるあいだオフで始まり、オンにするときに求めるものを説明付きで並べた確認を出す（ライブラリを読む＋ネットワークには外部へ送れる旨の注意も）。オンにすると承認した内容を`state.json`の`granted`に残し、更新で求めるものが増えたら再びオフにして新しいものに「（新規）」を付けて確認する。削除すると承認も消える。ボタンから追加したときはその場で確認を出し、一覧には「許可待ち」を表示する。ビルトインと開発中のフォルダは対象外。確認ダイアログがプラグインセンターの裏に隠れていた不具合（重なり順）も直した。試験は Rust の`installed_plugins_wait_for_their_permissions`、`pnpm test:plugins`（確認の内容、更新時の再確認、ダイアログが前面にあること）、`context-menu`・`trash-tags`が成功。画面は`docs/verification/plugin-permissions.png`。
 
 ## 計画との最終照合と現行アプリ（2026-11-10）
 

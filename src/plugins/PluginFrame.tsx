@@ -1,14 +1,24 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "../ipc";
 import type { PluginInfo } from "../generated/PluginInfo";
-import { pluginUrl, selectionReady, SELECTION_SENT } from "./plugins";
+import {
+  LIBRARY_CHANGED,
+  LOCATION_SENT,
+  pluginPageUrl,
+  selectionReady,
+  SELECTION_SENT,
+} from "./plugins";
 
 /**
- * A plugin page inside the main window (inspector panel, viewer). It is a
- * sandboxed frame that cannot reach the app itself: its requests come here
- * by message and go to `plugin_call` in its plugin's name, which checks the
+ * A plugin page inside the main window (inspector panel, viewer): a
+ * sandboxed frame from the plugin's own origin that cannot reach the app
+ * itself. (Not inside an outer page as in plugin windows: WebView2 does not
+ * pass a nested frame's requests to the app.) Its requests come here by
+ * message and go to `plugin_call` in its plugin's name, which checks the
  * plugin's permissions. Requests wait until plugins have the current
- * selection, and the page hears `selectionChanged` when it changes.
+ * selection; the page hears `selectionChanged` and `libraryChanged`, and
+ * loads again when its plugin is read again (reinstalled, edited).
  */
 export function PluginFrame({
   plugin,
@@ -27,6 +37,7 @@ export function PluginFrame({
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const id = plugin.manifest.id;
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     const relay = (e: MessageEvent) => {
       const target = frame.current?.contentWindow;
@@ -52,27 +63,45 @@ export function PluginFrame({
           (error) => reply({ error: String(error?.message ?? error) }),
         );
     };
-    const changed = () =>
+    const send = (type: string) => () =>
       frame.current?.contentWindow?.postMessage(
-        { eagleclone: "event", event: { type: "selectionChanged" } },
+        { eagleclone: "event", event: { type } },
         "*",
       );
+    const selectionChanged = send("selectionChanged");
+    const libraryChanged = send("libraryChanged");
+    const locationChanged = send("locationChanged");
     window.addEventListener("message", relay);
-    window.addEventListener(SELECTION_SENT, changed);
+    window.addEventListener(LOCATION_SENT, locationChanged);
+    window.addEventListener(SELECTION_SENT, selectionChanged);
+    window.addEventListener(LIBRARY_CHANGED, libraryChanged);
+    const reloaded = listen<{ ids: string[] | null }>(
+      "plugin-reloaded",
+      (e) => {
+        if (!e.payload.ids || e.payload.ids.includes(id))
+          setRevision((r) => r + 1);
+      },
+    );
     return () => {
       window.removeEventListener("message", relay);
-      window.removeEventListener(SELECTION_SENT, changed);
+      window.removeEventListener(SELECTION_SENT, selectionChanged);
+      window.removeEventListener(LIBRARY_CHANGED, libraryChanged);
+      window.removeEventListener(LOCATION_SENT, locationChanged);
+      void reloaded.then((stop) => stop());
     };
   }, [id]);
   const search = query ? `?${new URLSearchParams(query)}` : "";
   return (
     <iframe
+      key={revision}
       ref={frame}
       className={className}
       style={style}
       title={title}
-      src={pluginUrl(id, entry) + search}
-      sandbox="allow-scripts allow-popups"
+      src={pluginPageUrl(id, entry) + search}
+      // An opaque origin: no storage or files of the plugin's own origin
+      // either, and nothing of the main window's.
+      sandbox="allow-scripts"
     />
   );
 }

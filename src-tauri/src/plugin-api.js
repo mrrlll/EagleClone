@@ -1,7 +1,7 @@
 // The API for plugin pages: <script src="/_api/eagleclone.js"></script>
-// makes `eagleclone` available. In a plugin window it talks to the app
-// directly; in an inspector or viewer panel (a frame in the main window) the
-// main window passes the requests on.
+// makes `eagleclone` available. Every plugin page is a frame on its plugin's
+// own origin inside an outer page of the app's, which passes the requests on
+// (to the app in a plugin window, to the main window in a panel).
 (() => {
   if (window.eagleclone) return;
   const framed = window.parent !== window;
@@ -9,15 +9,20 @@
   let serial = 0;
   const listeners = new Map();
 
+  // The app's look as the starting point (the page's own styles win): dark,
+  // its colours as variables, and see-through (the outer page paints the
+  // window).
+  const look = document.createElement("style");
+  look.textContent = `:where(:root){color-scheme:dark;--ec-bg:#1f2023;--ec-control:#2b2c2f;--ec-border:#303134;--ec-fg:#f8f9fb;--ec-fg-muted:#a1a2a5;--ec-accent:#2f8ae9;--ec-danger:#e5484d;background:transparent;color:var(--ec-fg);font:13px "Segoe UI Variable Text","Segoe UI","Yu Gothic UI",sans-serif}`;
+  document.documentElement.prepend(look);
+
   function call(name, args) {
-    if (!framed) {
-      // The app's errors arrive as { code, message }: plugins get an Error.
-      return window.__TAURI_INTERNALS__
-        .invoke("plugin_call", { call: name, args: args ?? null })
-        .catch((error) => {
-          throw new Error(error?.message ?? String(error));
-        });
-    }
+    if (!framed)
+      return Promise.reject(
+        new Error(
+          "eagleclone はアプリが開いたプラグインのページでだけ使えます",
+        ),
+      );
     const id = ++serial;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
@@ -27,6 +32,42 @@
       );
     });
   }
+
+  // Console output and uncaught errors go to the developer options' log
+  // (at most 20 lines a second, so a loop cannot flood the app).
+  let budget = 20;
+  setInterval(() => (budget = 20), 1000);
+  const text = (values) =>
+    values
+      .map((v) =>
+        v instanceof Error
+          ? v.stack || v.message
+          : typeof v === "object"
+            ? (() => {
+                try {
+                  return JSON.stringify(v);
+                } catch {
+                  return String(v);
+                }
+              })()
+            : String(v),
+      )
+      .join(" ");
+  const log = (level, values) => {
+    if (budget-- <= 0) return;
+    call("log", { level, text: text(values) }).catch(() => {});
+  };
+  for (const level of ["log", "info", "warn", "error"]) {
+    const original = console[level].bind(console);
+    console[level] = (...values) => {
+      original(...values);
+      log(level, values);
+    };
+  }
+  window.addEventListener("error", (e) => log("error", [e.error ?? e.message]));
+  window.addEventListener("unhandledrejection", (e) =>
+    log("error", ["Unhandled rejection:", e.reason]),
+  );
 
   function receive(event) {
     for (const listener of listeners.get(event.type) ?? []) {
@@ -39,37 +80,55 @@
   }
   window.__eaglecloneReceive = receive;
 
-  if (framed) {
-    window.addEventListener("message", (e) => {
-      if (e.source !== window.parent) return;
-      const data = e.data;
-      if (!data || typeof data !== "object") return;
-      if (data.eagleclone === "result" && pending.has(data.id)) {
-        const { resolve, reject } = pending.get(data.id);
-        pending.delete(data.id);
-        if ("error" in data) reject(new Error(data.error));
-        else resolve(data.value);
-      } else if (data.eagleclone === "event" && data.event) {
-        receive(data.event);
-      }
-    });
-  }
+  // Only the outer page (the parent) answers and sends events.
+  window.addEventListener("message", (e) => {
+    if (e.source !== window.parent) return;
+    const data = e.data;
+    if (!data || typeof data !== "object") return;
+    if (data.eagleclone === "result" && pending.has(data.id)) {
+      const { resolve, reject } = pending.get(data.id);
+      pending.delete(data.id);
+      if ("error" in data) reject(new Error(data.error));
+      else resolve(data.value);
+    } else if (data.eagleclone === "event" && data.event) {
+      receive(data.event);
+    }
+  });
 
   const media =
-    framed || location.protocol === "http:"
+    location.protocol === "http:"
       ? "http://media.localhost/"
       : "media://localhost/";
 
   const api = {
-    /** The selected file ids and the plugin's id. */
+    /**
+     * { plugin, selection (the first 1000 ids), count (all selected),
+     *   location, theme }. location (with library.read, otherwise null) is
+     * { title, view, folder, includeSubfolders, collection: { id, name },
+     *   tag }.
+     */
     context: () => call("context"),
     items: {
       selected: () => call("items.selected"),
       get: (ids) => call("items.get", { ids }),
-      /** Same request as the library's search (filter, sort, offset). */
-      search: (request = {}) => call("items.search", { request }),
+      /**
+       * A simple query { text, tags, formats, kinds, offset }, or the
+       * library's own search request ({ filter, sort, descending, offset }).
+       * Returns { items (up to 256), total }.
+       */
+      search: (query = {}) =>
+        call(
+          "items.search",
+          "filter" in query || "sort" in query ? { request: query } : { query },
+        ),
       /** patch: { name?, tags? (array or "a,b"), note?, rating? } */
       update: (id, patch) => call("items.update", { id, patch }),
+      /**
+       * Registers files where they are (absolute paths). Returns the id of
+       * the background job; "libraryChanged" follows when they are in.
+       */
+      add: (paths) => call("items.add", { paths: [].concat(paths) }),
+      /** Need library.read. */
       fileUrl: (id) => media + encodeURIComponent(id),
       thumbnailUrl: (id) => media + encodeURIComponent(id) + "?animate=0",
     },
@@ -91,7 +150,7 @@
       set: (value) => call("storage.set", { value }),
     },
     events: {
-      /** "run" | "selectionChanged" */
+      /** "run" | "selectionChanged" | "libraryChanged" | "locationChanged" */
       on(type, listener) {
         if (!listeners.has(type)) listeners.set(type, new Set());
         listeners.get(type).add(listener);

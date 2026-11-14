@@ -62,9 +62,11 @@ import { readerKind } from "./readers";
 import {
   pluginExtensions,
   pluginViewer,
+  LOCATION_SENT,
   SELECTION_SENT,
   sendingSelection,
   useEnabledPlugins,
+  watchLibraryForPlugins,
 } from "../plugins/plugins";
 import { PluginCenter } from "../plugins/PluginCenter";
 import { PluginToolbar } from "../plugins/PluginPanel";
@@ -288,6 +290,25 @@ export function App() {
       sent();
     };
   }, [selection, pendingSelection, hasPluginPages]);
+  useEffect(
+    () => (hasPluginPages ? watchLibraryForPlugins(qc) : undefined),
+    [hasPluginPages, qc],
+  );
+  // Plugins hear where the user is browsing (context().location).
+  const pluginLocation = JSON.stringify({
+    title: locationTitle(library.location),
+    view: libraryView,
+    folder: source,
+    includeSubfolders,
+    collection: collection && { id: collection.id, name: collection.name },
+    tag,
+  });
+  useEffect(() => {
+    if (!hasPluginPages) return;
+    invoke("set_plugin_location", { location: JSON.parse(pluginLocation) })
+      .then(() => window.dispatchEvent(new Event(LOCATION_SENT)))
+      .catch(() => {});
+  }, [pluginLocation, hasPluginPages]);
   useEffect(() => {
     const stops = [
       listen<{ plugin: string; text: string }>("plugin-notify", (e) =>
@@ -677,10 +698,26 @@ export function App() {
     assets.hasNextPage,
     assets.isFetching,
   ]);
+  // A plugin's viewer closes with Escape like the app's own readers (while
+  // the main window has the keys; inside the viewer they are the plugin's).
+  const viewerOpen = !!viewer;
+  useEffect(() => {
+    if (!viewerOpen) return;
+    function close(e: KeyboardEvent) {
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector('[role="dialog"]')
+      )
+        setPreviewOpen(false);
+    }
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [viewerOpen]);
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if (
-        (previewOpen && readerKind(selected)) ||
+        (previewOpen && (readerKind(selected) || viewerOpen)) ||
         e.isComposing ||
         dragActive.current ||
         e.defaultPrevented ||
@@ -729,6 +766,7 @@ export function App() {
     selected,
     scope,
     previewOpen,
+    viewerOpen,
     selection,
     inTrash,
     pendingSelection,
@@ -1186,7 +1224,8 @@ export function App() {
         <ColumnResizer side="right" />
         <Preview
           asset={selected}
-          open={previewOpen}
+          // A plugin's viewer shows the file in the list's place instead.
+          open={previewOpen && !viewer}
           onClose={() => setPreviewOpen(false)}
           onNavigate={navigatePreview}
           canPrevious={previewEdge === null && selectedIndex > 0}

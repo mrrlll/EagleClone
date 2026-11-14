@@ -63,7 +63,15 @@
 
 /* Controls inside any dialog. */
 :is(.operation-dialog, .smart-dialog)
-  :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), textarea) {
+  :is(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="color"],
+      [type="range"]
+    ),
+    textarea
+  ) {
   min-height: 32px;
   padding: 6px 10px;
   background: var(--bg-input);
@@ -96,7 +104,8 @@
 :is(.operation-dialog, .smart-dialog) button:hover:not(:disabled) {
   background: var(--bg-control-hover);
 }
-:is(.operation-dialog, .smart-dialog) :is(button[type="submit"], button.primary) {
+:is(.operation-dialog, .smart-dialog)
+  :is(button[type="submit"], button.primary) {
   background: var(--accent);
   color: var(--fg-on-accent);
 }
@@ -273,11 +282,16 @@
 }
 
 /* Confirmation, as in docs/reference/eagle-trash-empty-confirm.png. */
+/* A confirmation asks over whatever dialog opened it (the plugin center is
+   above the usual dialogs). */
+.modal-overlay.confirm-overlay {
+  z-index: 75;
+}
 .confirm-dialog {
   position: fixed;
   left: 50%;
   top: 50%;
-  z-index: 31;
+  z-index: 76;
   transform: translate(-50%, -50%);
   display: flex;
   gap: var(--space-3);
@@ -314,6 +328,33 @@
   margin: 0;
   color: var(--fg-secondary);
   line-height: 1.6;
+}
+.confirm-dialog.wide {
+  width: min(400px, calc(100vw - 48px));
+}
+.confirm-items {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  background: var(--bg-input);
+  border-radius: var(--radius-m);
+}
+.confirm-items li {
+  display: grid;
+  gap: 2px;
+}
+.confirm-items strong {
+  font-weight: var(--weight-label);
+}
+.confirm-items span {
+  color: var(--fg-secondary);
+  font-size: var(--text-s);
+}
+.confirm-dialog p.confirm-warning {
+  margin-top: var(--space-2);
+  color: #f5a623;
 }
 .confirm-actions {
   display: grid;

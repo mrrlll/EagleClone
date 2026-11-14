@@ -29,9 +29,37 @@ pub fn is_sheet(path: &Path) -> bool {
 pub fn is_csv(path: &Path) -> bool {
     matches!(extension(path).as_str(), "csv" | "tsv")
 }
-/// The kind of a file, from its extension.
+/// The kinds that enabled format plugins give their extensions, set when the
+/// plugins change (`Catalog::apply_plugin_formats`). Process-wide, like the
+/// app's own extension lists.
+static PLUGIN_KINDS: std::sync::RwLock<std::collections::BTreeMap<String, MediaKind>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+pub(crate) fn set_plugin_kinds(kinds: std::collections::BTreeMap<String, MediaKind>) {
+    *PLUGIN_KINDS.write().unwrap_or_else(|e| e.into_inner()) = kinds;
+}
+/// Plugin extensions of `kind` (or, with `None`, of any kind but images).
+pub(crate) fn plugin_extensions(kind: Option<&MediaKind>) -> Vec<String> {
+    PLUGIN_KINDS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(_, k)| match kind {
+            Some(kind) => *k == kind,
+            None => **k != MediaKind::Image,
+        })
+        .map(|(extension, _)| extension.clone())
+        .collect()
+}
+
+/// The kind of a file, from its extension (or the plugin that reads it).
 pub fn kind_of(path: &Path) -> MediaKind {
-    if crate::audio::supported(path) {
+    if let Some(kind) = PLUGIN_KINDS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&extension(path))
+    {
+        kind.clone()
+    } else if crate::audio::supported(path) {
         MediaKind::Audio
     } else if crate::fonts::supported(path) {
         MediaKind::Font
@@ -102,7 +130,11 @@ pub fn decode(bytes: &[u8]) -> Decoded {
     };
     let crlf = text.contains("\r\n");
     Decoded {
-        text: if crlf { text.replace("\r\n", "\n") } else { text },
+        text: if crlf {
+            text.replace("\r\n", "\n")
+        } else {
+            text
+        },
         layout: TextLayout { encoding, crlf },
         lossy,
     }
@@ -127,10 +159,7 @@ pub fn encode(text: &str, layout: TextLayout) -> Result<Vec<u8>> {
             .collect(),
         TextEncoding::ShiftJis => {
             let (bytes, _, unmappable) = encoding_rs::SHIFT_JIS.encode(&text);
-            anyhow::ensure!(
-                !unmappable,
-                "Shift_JIS で保存できない文字が含まれています"
-            );
+            anyhow::ensure!(!unmappable, "Shift_JIS で保存できない文字が含まれています");
             bytes.into_owned()
         }
     })
@@ -224,19 +253,19 @@ pub(crate) fn text_thumbnail(path: &Path, file: File, target: &Path) -> Result<(
             let level = trimmed.chars().take_while(|c| *c == '#').count();
             if !in_code && (1..=6).contains(&level) && trimmed[level..].starts_with(' ') {
                 let size = [48.0, 42.0, 36.0, 32.0, 30.0, 30.0][level - 1];
-                (trimmed[level + 1..].to_string(), size, true, "#1f2328", false)
-            } else if !in_code
-                && (trimmed.starts_with("- ") || trimmed.starts_with("* "))
-            {
+                (
+                    trimmed[level + 1..].to_string(),
+                    size,
+                    true,
+                    "#1f2328",
+                    false,
+                )
+            } else if !in_code && (trimmed.starts_with("- ") || trimmed.starts_with("* ")) {
                 let indent = line.len() - trimmed.len();
                 let task = trimmed[2..]
                     .strip_prefix("[ ] ")
                     .map(|t| format!("☐ {t}"))
-                    .or_else(|| {
-                        trimmed[2..]
-                            .strip_prefix("[x] ")
-                            .map(|t| format!("☑ {t}"))
-                    })
+                    .or_else(|| trimmed[2..].strip_prefix("[x] ").map(|t| format!("☑ {t}")))
                     .unwrap_or_else(|| format!("• {}", &trimmed[2..]));
                 (
                     format!("{}{task}", " ".repeat(indent)),
@@ -250,10 +279,22 @@ pub(crate) fn text_thumbnail(path: &Path, file: File, target: &Path) -> Result<(
                     .trim_start_matches("> ")
                     .replace("**", "")
                     .replace('`', "");
-                (plain, 28.0, false, if in_code { "#6b4e16" } else { "#30343a" }, in_code)
+                (
+                    plain,
+                    28.0,
+                    false,
+                    if in_code { "#6b4e16" } else { "#30343a" },
+                    in_code,
+                )
             }
         } else {
-            (line.clone(), if json { 24.0 } else { 28.0 }, false, "#30343a", json)
+            (
+                line.clone(),
+                if json { 24.0 } else { 28.0 },
+                false,
+                "#30343a",
+                json,
+            )
         };
         let fitted = fit(&text, 452.0, size);
         if !fitted.trim().is_empty() {
@@ -338,7 +379,10 @@ mod tests {
         let samples: Vec<Vec<u8>> = vec![
             "a\nあ\n".as_bytes().to_vec(),
             b"\xEF\xBB\xBFa\r\n\xE3\x81\x82\r\n".to_vec(),
-            encoding_rs::SHIFT_JIS.encode("日本語\r\nテキスト").0.into_owned(),
+            encoding_rs::SHIFT_JIS
+                .encode("日本語\r\nテキスト")
+                .0
+                .into_owned(),
             [0xFF, 0xFE]
                 .into_iter()
                 .chain("ab\nう".encode_utf16().flat_map(u16::to_le_bytes))
@@ -350,9 +394,15 @@ mod tests {
             assert!(!decoded.text.contains('\r'));
             assert_eq!(encode(&decoded.text, decoded.layout)?, bytes);
         }
-        assert_eq!(decode("日本語".as_bytes()).layout.encoding, TextEncoding::Utf8);
+        assert_eq!(
+            decode("日本語".as_bytes()).layout.encoding,
+            TextEncoding::Utf8
+        );
         let sjis = decode(&encoding_rs::SHIFT_JIS.encode("全角").0);
-        assert_eq!((sjis.text.as_str(), sjis.layout.encoding), ("全角", TextEncoding::ShiftJis));
+        assert_eq!(
+            (sjis.text.as_str(), sjis.layout.encoding),
+            ("全角", TextEncoding::ShiftJis)
+        );
         assert!(encode("😀", sjis.layout).is_err());
         Ok(())
     }

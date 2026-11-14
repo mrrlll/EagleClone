@@ -44,7 +44,7 @@ export function Subfolders({
       </label>
       <details className="subfolder-section" open key={path}>
         <summary>
-          サブフォルダ <small>({query.data.length})</small>
+          サブフォルダー <small>({query.data.length})</small>
         </summary>
         <div className="subfolder-grid">
           {query.data.map((folder) => (
@@ -63,7 +63,10 @@ export function Subfolders({
                 <FolderCover path={folder.path} previews={folder.previews} />
               </span>
               <strong>{folder.name}</strong>
-              <small>フォルダ</small>
+              <small>
+                {folder.files} 項目
+                {folder.subfolders > 0 && `、${folder.subfolders} サブフォルダー`}
+              </small>
             </button>
           ))}
         </div>
@@ -89,13 +92,13 @@ function FolderCover({
   });
   if (!query.data?.thumbnail)
     return previews.length ? (
-      <PreviewStack previews={previews} />
+      <FirstPreview previews={previews} />
     ) : (
       <FolderSymbol id={path} />
     );
   return (
     <img
-      className="folder-cover-image"
+      className="folder-preview folder-cover-image"
       src={convertFileSrc(query.data.thumbnail)}
       alt="フォルダカバー"
       onError={() => {
@@ -107,26 +110,22 @@ function FolderCover({
   );
 }
 
-/** The first few files inside, stacked like prints with the first on top. */
-function PreviewStack({ previews }: { previews: string[] }) {
+/**
+ * The first file inside, like Eagle's folder cards; when a thumbnail cannot
+ * be shown, the next one stands in.
+ */
+function FirstPreview({ previews }: { previews: string[] }) {
   const [broken, setBroken] = useState<string[]>([]);
-  const shown = previews.filter((p) => !broken.includes(p));
-  if (!shown.length) return <Icon name="folder" />;
+  const shown = previews.find((p) => !broken.includes(p));
+  if (!shown) return <Icon name="folder" />;
   return (
-    <span className="folder-stack" data-count={shown.length}>
-      {shown
-        .map((thumbnail, i) => (
-          <img
-            key={thumbnail}
-            className="folder-stack-image"
-            data-layer={i}
-            src={convertFileSrc(thumbnail)}
-            alt=""
-            draggable={false}
-            onError={() => setBroken((old) => [...old, thumbnail])}
-          />
-        ))
-        .reverse()}
-    </span>
+    <img
+      key={shown}
+      className="folder-preview"
+      src={convertFileSrc(shown)}
+      alt=""
+      draggable={false}
+      onError={() => setBroken((old) => [...old, shown])}
+    />
   );
 }

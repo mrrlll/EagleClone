@@ -6,6 +6,14 @@ export type FolderEntry = { path: string, name: string,
  */
 has_children: boolean, 
 /**
+ * How many subfolders it has directly.
+ */
+subfolders: number, 
+/**
+ * How many files shown in the library it holds directly.
+ */
+files: number, 
+/**
  * Thumbnails of the first few files inside, subfolders included.
  */
 previews: Array<string>, };

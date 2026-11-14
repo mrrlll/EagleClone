@@ -8,6 +8,10 @@ pub struct FolderEntry {
     pub name: String,
     /// The folder has subfolders of its own (the tree shows a toggle).
     pub has_children: bool,
+    /// How many subfolders it has directly.
+    pub subfolders: u32,
+    /// How many files shown in the library it holds directly.
+    pub files: u32,
     /// Thumbnails of the first few files inside, subfolders included.
     pub previews: Vec<String>,
 }
@@ -27,11 +31,12 @@ fn plain_dir(path: &std::path::Path, directory: &std::path::Path) -> bool {
     meta.is_dir() && !reparse && !path.starts_with(directory)
 }
 
-fn has_subfolder(path: &std::path::Path, directory: &std::path::Path) -> bool {
-    std::fs::read_dir(path).is_ok_and(|entries| {
+fn count_subfolders(path: &std::path::Path, directory: &std::path::Path) -> u32 {
+    std::fs::read_dir(path).map_or(0, |entries| {
         entries
             .flatten()
-            .any(|entry| plain_dir(&entry.path(), directory))
+            .filter(|entry| plain_dir(&entry.path(), directory))
+            .count() as u32
     })
 }
 #[derive(Clone, Serialize, ts_rs::TS)]
@@ -53,10 +58,13 @@ impl Catalog {
             for entry in std::fs::read_dir(path)? {
                 let entry = entry?;
                 if plain_dir(&entry.path(), &directory) {
+                    let subfolders = count_subfolders(&entry.path(), &directory);
                     folders.push(FolderEntry {
                         path: entry.path().to_string_lossy().into(),
                         name: entry.file_name().to_string_lossy().into(),
-                        has_children: has_subfolder(&entry.path(), &directory),
+                        has_children: subfolders > 0,
+                        subfolders,
+                        files: 0,
                         previews: vec![],
                     });
                 }
@@ -72,8 +80,27 @@ impl Catalog {
         .await??;
         for folder in &mut folders {
             folder.previews = self.folder_previews(&folder.path).await?;
+            folder.files = self.folder_file_count(&folder.path).await?;
         }
         Ok(folders)
+    }
+
+    /// Files shown in the library that sit directly in `folder`: within its
+    /// path range (see `folder_previews`) with no further `\` after it.
+    async fn folder_file_count(&self, folder: &str) -> Result<u32> {
+        let folder = folder.trim_end_matches(['\\', '/']);
+        let count: i64 = sqlx::query_scalar(
+            r"SELECT COUNT(*) FROM assets WHERE path>? AND path<?
+              AND instr(substr(path, ?), '\')=0
+              AND deleted_ms IS NULL AND purged=0 AND missing=0
+              AND format NOT IN (SELECT format FROM hidden_formats)",
+        )
+        .bind(format!(r"{folder}\"))
+        .bind(format!("{folder}]"))
+        .bind(folder.chars().count() as i64 + 2)
+        .fetch_one(&self.db)
+        .await?;
+        Ok(count as u32)
     }
 
     /// Thumbnails of the first files (by path) anywhere under `folder`.
@@ -161,7 +188,7 @@ impl Catalog {
    crate::operations::validate_filename(&name)?;
    let parent=self.validated_folder(parent).await?;let target=parent.join(&name);
    tokio::fs::create_dir(&target).await?;
-   Ok(FolderEntry{path:target.to_string_lossy().into(),name,has_children:false,previews:vec![]})
+   Ok(FolderEntry{path:target.to_string_lossy().into(),name,has_children:false,subfolders:0,files:0,previews:vec![]})
  }
  pub async fn selection_paths(&self,selection:crate::selection::Selection)->Result<String>{
    let ids=self.resolve_selection(&selection).await?;let mut paths=std::collections::HashMap::new();

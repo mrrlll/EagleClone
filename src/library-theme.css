@@ -650,52 +650,106 @@ summary {
   margin: 0;
   color: var(--fg-muted);
 }
+/* Folder cards as in Eagle: a dark box with the edges of the sheets behind
+   it, the first file inside (or the chosen cover), then the name and how
+   many files and subfolders it holds directly. */
 .subfolder-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
-  gap: 12px;
-  max-height: 32vh;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px 16px;
+  max-height: 40vh;
   overflow: auto;
-  padding: 2px;
+  padding: 10px 2px 2px;
 }
 .subfolder-card {
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 8px;
+  gap: 2px;
+  padding: 0;
   background: transparent;
-  border: 1px solid transparent;
+  border: 0;
 }
-.subfolder-card:focus,
-.subfolder-card:hover {
-  background: var(--bg-control);
-  border-color: var(--border-strong);
+.subfolder-card:hover:not(:disabled) {
+  background: transparent;
 }
 .folder-art {
+  position: relative;
   display: grid;
   place-items: center;
-  height: 75px;
   width: 100%;
+  aspect-ratio: 160 / 118;
+  margin-bottom: 8px;
+  padding: 6px;
+  overflow: visible;
+  background: linear-gradient(180deg, #2c2d31, #212225);
+  border: 1px solid #ffffff17;
+  border-radius: 8px;
   color: var(--fg-secondary);
+  transition: border-color 120ms ease;
+}
+.folder-art::before,
+.folder-art::after {
+  content: "";
+  position: absolute;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: #ffffff1c;
+}
+.folder-art::before {
+  top: -5px;
+  left: 7px;
+  right: 7px;
+}
+.folder-art::after {
+  top: -9px;
+  left: 15px;
+  right: 15px;
+  background: #ffffff12;
+}
+.subfolder-card:hover .folder-art {
+  border-color: #ffffff45;
+}
+.subfolder-card:focus-visible {
+  outline: 0;
+}
+.subfolder-card:focus-visible .folder-art {
+  border-color: var(--selection-border);
+  box-shadow: 0 0 0 1px var(--selection-border);
+}
+/* Placed inside the box so a tall picture cannot stretch it. */
+.folder-art .folder-preview {
+  position: absolute;
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  object-fit: contain;
+  border-radius: 3px;
 }
 .folder-art .icon {
-  width: 76px;
-  height: 65px;
-  stroke-width: 0.65;
+  width: 52px;
+  height: 44px;
+  stroke-width: 0.8;
   fill: var(--fg-faint);
+  opacity: 0.6;
 }
 .subfolder-card strong {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
 }
 .subfolder-card small {
-  font-size: 10px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 600;
   margin: 0;
   color: var(--fg-muted);
 }
@@ -1236,58 +1290,6 @@ summary {
     gap: 2px;
     flex-wrap: wrap;
   }
-}
-
-.folder-art:has(.folder-cover-image) {
-  height: 140px;
-  background: #ffffff08;
-  border: 1px solid #ffffff10;
-  border-radius: 7px;
-  box-shadow:
-    0 -4px 0 -1px var(--border),
-    0 -8px 0 -3px var(--border);
-}
-.folder-art .folder-cover-image {
-  max-width: 90%;
-  height: 130px;
-  object-fit: contain;
-  border-radius: 3px;
-}
-/* The first files inside, stacked: the first on top, the others fanned out
-   behind it. */
-.folder-art:has(.folder-stack) {
-  height: 112px;
-}
-.folder-stack {
-  position: relative;
-  width: 104px;
-  height: 104px;
-}
-.folder-stack-image {
-  position: absolute;
-  inset: 12px;
-  width: 80px;
-  height: 80px;
-  object-fit: cover;
-  border-radius: 4px;
-  border: 2px solid var(--bg-app);
-  background: var(--bg-control);
-  box-shadow: 0 2px 6px #0006;
-}
-.folder-stack[data-count="2"] .folder-stack-image[data-layer="0"] {
-  transform: translate(-5px, 3px) rotate(-4deg);
-}
-.folder-stack[data-count="2"] .folder-stack-image[data-layer="1"] {
-  transform: translate(6px, -4px) rotate(6deg);
-}
-.folder-stack[data-count="3"] .folder-stack-image[data-layer="1"] {
-  transform: translate(-9px, -2px) rotate(-8deg);
-}
-.folder-stack[data-count="3"] .folder-stack-image[data-layer="2"] {
-  transform: translate(9px, -5px) rotate(8deg);
-}
-.subfolder-card:has(.folder-cover-image) {
-  padding-top: 12px;
 }
 
 .appearance-picker {

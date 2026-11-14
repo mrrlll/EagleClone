@@ -40,6 +40,9 @@ async fn folders_are_scoped_and_tag_counts_are_per_asset() -> Result<()> {
     assert_eq!(previews.len(), 3, "{previews:?}");
     assert!(previews.iter().all(|p| std::path::Path::new(p).exists()));
     assert!(find("写真").has_children);
+    // Counts are direct: 写真 holds a–d itself and one subfolder (奥).
+    assert_eq!((find("写真").files, find("写真").subfolders), (4, 1));
+    assert_eq!((find("写真2").files, find("写真2").subfolders), (1, 0));
     assert!(!find("写真2").has_children);
     assert_eq!(find("写真2").previews.len(), 1);
     assert!(find("空フォルダ").previews.is_empty());

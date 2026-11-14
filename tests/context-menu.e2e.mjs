@@ -219,23 +219,52 @@ try {
     { timeoutMsg: "reopened with subfolder contents" },
   );
   assert.equal(await recursiveBox().isSelected(), true);
+  // Turning the setting on and off is not a step back: back goes Child →
+  // References once, then on to wherever came before References.
+  const title = () => browser.$(".location-title strong").getText();
+  const back = () => browser.$('[aria-label="前の場所に戻る"]');
+  await back().click();
+  await browser.waitUntil(async () => (await title()) === "Child");
+  await back().click();
+  await browser.waitUntil(
+    async () => (await title()) === "References" && (await heading()).includes("(4)"),
+    { timeoutMsg: "back to References with its subfolders' files" },
+  );
+  if (await back().isEnabled()) {
+    await back().click();
+    await browser.waitUntil(async () => (await title()) !== "References", {
+      timeoutMsg: "the checkbox toggles left no history entries",
+    });
+    await browser.$('[aria-label="次の場所に進む"]').click();
+    await browser.waitUntil(async () => (await title()) === "References");
+  }
+  assert.equal(await recursiveBox().isSelected(), true);
   report.checks.push(
-    "subfolder checkbox: same setting as the menu, saved per folder and restored on reopening",
+    "subfolder checkbox: same setting as the menu, saved per folder and restored on reopening, not kept in back/forward history",
   );
   // Subfolder cards show the files inside; an empty folder keeps its icon.
   await browser.waitUntil(
     async () =>
       browser.execute(() => {
         const images = [
-          ...document.querySelectorAll('[aria-label="Childを開く"] .folder-stack-image'),
+          ...document.querySelectorAll('[aria-label="Childを開く"] .folder-preview'),
         ];
         return images.length === 1 && images[0].complete && images[0].naturalWidth > 0;
       }),
     { timeoutMsg: "Child shows the thumbnail of Nested.svg" },
   );
   assert.equal(
-    await browser.$('[aria-label="New childを開く"] .folder-stack').isExisting(),
+    await browser.$('[aria-label="New childを開く"] .folder-preview').isExisting(),
     false,
+  );
+  // Under the name: the files it holds directly, as in Eagle.
+  assert.equal(
+    await browser.$('[aria-label="Childを開く"] small').getText(),
+    "1 項目",
+  );
+  assert.equal(
+    await browser.$('[aria-label="New childを開く"] small').getText(),
+    "0 項目",
   );
   // The tree only offers a toggle where there are subfolders.
   const tree = () => browser.$('[aria-label="参照フォルダ"]');

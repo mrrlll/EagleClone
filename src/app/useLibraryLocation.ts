@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "../ipc";
 import type { Collection } from "../generated/Collection";
 import type { Filter } from "../generated/Filter";
+import { showsSubfolders } from "../folderSubfolders";
 import { useLocationHistory } from "../useLocationHistory";
 
 export type LibraryView =
@@ -142,9 +143,15 @@ export function useLibraryLocation(onNavigate: () => void) {
       location.collection?.id,
       location.tag,
       location.libraryView,
-      location.includeSubfolders,
     ]),
-    (visited) => change(() => visited),
+    // A folder comes back the way it is set to be shown now, which may have
+    // changed since (the setting is kept per folder).
+    (visited) =>
+      change(() =>
+        visited.source
+          ? { ...visited, includeSubfolders: showsSubfolders(visited.source) }
+          : visited,
+      ),
   );
   return {
     location,

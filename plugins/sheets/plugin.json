@@ -1,0 +1,12 @@
+{
+  "id": "sheets",
+  "name": "CSV・Excel",
+  "version": "1.0.0",
+  "description": "CSV と Excel をシートで表示し、数式を計算します。CSV は編集して保存できます。",
+  "author": "EagleClone",
+  "native": "sheets",
+  "enabledByDefault": false,
+  "formats": [
+    { "extensions": ["csv", "tsv", "xlsx", "xlsm"], "kind": "sheet" }
+  ]
+}

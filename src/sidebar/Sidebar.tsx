@@ -9,7 +9,6 @@ import { ClipboardCapture } from "../ClipboardCapture";
 import { ScreenshotCapture } from "../ScreenshotCapture";
 import { CollectorPanel } from "../Collector";
 import { CacheSettings } from "../CacheSettings";
-import { PluginSettingsDialog } from "../settings/PluginSettingsDialog";
 import type { FolderControls } from "../ContextActions";
 import type { Collection } from "../generated/Collection";
 import type { Filter } from "../generated/Filter";
@@ -274,7 +273,6 @@ export function Sidebar({
               <ClipboardCapture />
               <ScreenshotCapture />
               <CollectorPanel onError={onError} />
-              <PluginSettingsDialog />
               <CacheSettings />
             </div>
           </details>

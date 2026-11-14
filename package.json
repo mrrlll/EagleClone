@@ -22,6 +22,7 @@
     "test:tags-inspector": "node tests/tags-inspector.e2e.mjs",
     "test:image-popup": "node tests/image-popup.e2e.mjs",
     "test:navigation": "node tests/navigation.e2e.mjs",
+    "test:plugins": "node tests/plugins.e2e.mjs",
     "test:pdf-reader": "node tests/pdf-reader.e2e.mjs",
     "test:smart-folders": "node tests/smart-folders.e2e.mjs",
     "test:filter-bar": "node tests/filter-bar.e2e.mjs",

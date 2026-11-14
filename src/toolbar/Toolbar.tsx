@@ -34,6 +34,7 @@ export function Toolbar({
   onFindDuplicates,
   onRescan,
   onReshuffle,
+  plugins,
 }: {
   /** The PDF or font shown in the centre pane, which replaces the library controls. */
   reader: Asset | null;
@@ -59,6 +60,8 @@ export function Toolbar({
   onRescan: () => void;
   /** Shown in the random view: shuffle again (R). */
   onReshuffle?: () => void;
+  /** The plugin button and pinned plugins. */
+  plugins?: React.ReactNode;
 }) {
   const preferences = usePreferences();
   const { sort, descending, size } = preferences;
@@ -227,6 +230,7 @@ export function Toolbar({
             </div>
           </div>
         </details>
+        {plugins}
         <button
           aria-label="絞り込み"
           title="フィルター"

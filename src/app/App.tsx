@@ -57,9 +57,18 @@ import { Toast, type ToastMessage } from "./Toast";
 import { ContextMenu } from "../ContextMenu";
 import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
-import { sheetExtensions, supportedExtensions } from "./supportedExtensions";
+import { supportedExtensions } from "./supportedExtensions";
 import { readerKind } from "./readers";
-import { usePluginSettings } from "../settings/plugins";
+import {
+  pluginExtensions,
+  pluginViewer,
+  SELECTION_SENT,
+  sendingSelection,
+  useEnabledPlugins,
+} from "../plugins/plugins";
+import { PluginCenter } from "../plugins/PluginCenter";
+import { PluginToolbar } from "../plugins/PluginPanel";
+import { PluginFrame } from "../plugins/PluginFrame";
 import { useDismissMenus } from "./useDismissMenus";
 import {
   locationTitle,
@@ -159,8 +168,11 @@ export function App() {
   } | null>(null);
   const audioQueue = useRef<Asset[]>([]);
   const audioSerial = useRef(0);
-  const inlinePreview = previewOpen && readerKind(selected) ? selected : null;
-  const plugins = usePluginSettings();
+  const plugins = useEnabledPlugins();
+  // A format added by a plugin may come with its own viewer page.
+  const viewer = previewOpen ? pluginViewer(plugins, selected) : null;
+  const inlinePreview =
+    previewOpen && (readerKind(selected) || viewer) ? selected : null;
   /**
    * `recursive` given (checkbox, context menu) changes the folder's saved
    * setting; otherwise the folder opens the way it was last shown.
@@ -254,6 +266,50 @@ export function App() {
     queryFn: () => invoke("selection_summary", { selection }),
     enabled: hasSelection && !pendingSelection,
   });
+  const hasPluginPages = plugins.some(
+    (p) => p.manifest.window || p.manifest.service || p.manifest.inspector,
+  );
+  useEffect(() => {
+    if (!hasPluginPages || pendingSelection) return;
+    let sent!: () => void;
+    sendingSelection(new Promise<void>((resolve) => (sent = resolve)));
+    const timer = setTimeout(
+      () =>
+        invoke("set_plugin_selection", { selection })
+          .catch(() => {})
+          .finally(() => {
+            sent();
+            window.dispatchEvent(new Event(SELECTION_SENT));
+          }),
+      150,
+    );
+    return () => {
+      clearTimeout(timer);
+      sent();
+    };
+  }, [selection, pendingSelection, hasPluginPages]);
+  useEffect(() => {
+    const stops = [
+      listen<{ plugin: string; text: string }>("plugin-notify", (e) =>
+        notify(`${e.payload.plugin}: ${e.payload.text}`),
+      ),
+      listen<{ id: string }>("plugin-open", (e) =>
+        invoke("get_asset", { id: e.payload.id }).then(previewAsset, (error) =>
+          setError(String(error)),
+        ),
+      ),
+      listen<{ ids: string[] }>("plugin-select", (e) =>
+        useSelectionStore.setState((state) => ({
+          selection: { kind: "ids", ids: e.payload.ids },
+          anchorId: e.payload.ids[0] ?? null,
+          pending: false,
+          sequence: state.sequence + 1,
+        })),
+      ),
+      listen("plugin-changed", () => qc.invalidateQueries()),
+    ];
+    return () => stops.forEach((stop) => stop.then((f) => f()));
+  }, []);
   const selectedCount =
     hasSelection && !pendingSelection ? (summary.data?.count ?? 0) : 0;
   const single = useQuery({
@@ -308,7 +364,9 @@ export function App() {
   }, []);
   /** The tile under the mouse, if any. */
   function hoveredTile() {
-    const element = [...document.querySelectorAll<HTMLElement>(".tile:hover")].at(-1);
+    const element = [
+      ...document.querySelectorAll<HTMLElement>(".tile:hover"),
+    ].at(-1);
     const id = element?.dataset.assetId;
     const index = id ? items.findIndex((item) => item.id === id) : -1;
     return index < 0 ? null : { asset: items[index], index };
@@ -422,7 +480,8 @@ export function App() {
     if (!place.source) return;
     const path = place.source;
     const root = sources.data.find(
-      (s) => path === s.path || path.startsWith(s.path.replace(/[\\/]$/, "") + "\\"),
+      (s) =>
+        path === s.path || path.startsWith(s.path.replace(/[\\/]$/, "") + "\\"),
     );
     if (!root) {
       library.goHome();
@@ -745,9 +804,10 @@ export function App() {
         : [
             {
               name: "対応ファイル",
-              extensions: plugins.data?.sheets
-                ? [...supportedExtensions, ...sheetExtensions]
-                : supportedExtensions,
+              extensions: [
+                ...supportedExtensions,
+                ...pluginExtensions(plugins),
+              ],
             },
           ],
     });
@@ -931,6 +991,7 @@ export function App() {
             }
             onRescan={() => void rescan()}
             onReshuffle={random ? reshuffle : undefined}
+            plugins={<PluginToolbar selection={selection} onError={setError} />}
           />
           {filterBarOpen && !inlinePreview && !tagManager && (
             <FilterBar
@@ -1067,7 +1128,16 @@ export function App() {
                 </div>
               }
             >
-              {inlinePreview.kind === "font" ? (
+              {viewer ? (
+                <PluginFrame
+                  key={inlinePreview.id}
+                  plugin={viewer.plugin}
+                  entry={viewer.entry}
+                  query={{ id: inlinePreview.id }}
+                  title={inlinePreview.name}
+                  className="plugin-frame plugin-viewer"
+                />
+              ) : inlinePreview.kind === "font" ? (
                 <FontReader
                   key={inlinePreview.id}
                   asset={inlinePreview}
@@ -1159,6 +1229,11 @@ export function App() {
       {confirm && (
         <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
       )}
+      <PluginCenter
+        selection={selection}
+        onError={setError}
+        onNotify={notify}
+      />
       {toast && <Toast toast={toast} onDismiss={dismissToast} />}
       {trashMenu && (
         <ContextMenu

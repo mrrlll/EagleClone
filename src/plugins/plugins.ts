@@ -1,0 +1,161 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invoke } from "../ipc";
+import type { PluginInfo } from "../generated/PluginInfo";
+import type { PluginList } from "../generated/PluginList";
+import type { Asset } from "../generated/Asset";
+
+/** Where plugin pages and files are served from (`plugin://` in WebView2). */
+export const PLUGIN_ORIGIN = "http://plugin.localhost";
+
+export function pluginUrl(id: string, path: string) {
+  return `${PLUGIN_ORIGIN}/${encodeURIComponent(id)}/${path
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/")}`;
+}
+
+/** The tabs of the plugin panel and the plugin center. */
+export type PluginCategory =
+  "window" | "format" | "inspector" | "service" | "dev";
+export const categoryLabels: Record<PluginCategory, string> = {
+  window: "ウィンドウ",
+  format: "フォーマット",
+  inspector: "インスペクタ",
+  service: "サービス",
+  dev: "開発",
+};
+export function inCategory(plugin: PluginInfo, category: PluginCategory) {
+  const m = plugin.manifest;
+  switch (category) {
+    case "window":
+      return !!m.window;
+    case "format":
+      return m.formats.length > 0;
+    case "inspector":
+      return !!m.inspector;
+    case "service":
+      return !!m.service;
+    case "dev":
+      return plugin.source === "dev";
+  }
+}
+
+const KEY = ["plugins"];
+
+export function usePlugins() {
+  return useQuery({
+    queryKey: KEY,
+    queryFn: () => invoke("list_plugins"),
+    staleTime: Infinity,
+  });
+}
+
+/** Enabled plugins, or none while loading. */
+export function useEnabledPlugins(): PluginInfo[] {
+  return usePlugins().data?.plugins.filter((p) => p.enabled) ?? [];
+}
+
+/**
+ * Turning a plugin on or off, installing or removing one changes which
+ * files are listed, so every list is refreshed.
+ */
+export function usePluginActions() {
+  const qc = useQueryClient();
+  const done = async (list?: PluginList) => {
+    if (list) qc.setQueryData(KEY, list);
+    await qc.invalidateQueries();
+  };
+  const changed = { onSuccess: done };
+  return {
+    setEnabled: useMutation({
+      mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+        invoke("set_plugin_enabled", { id, enabled }),
+      ...changed,
+    }),
+    setPinned: useMutation({
+      mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
+        invoke("set_plugin_pinned", { id, pinned }),
+      onSuccess: (list: PluginList) => qc.setQueryData(KEY, list),
+    }),
+    install: useMutation({
+      mutationFn: (path: string) => invoke("install_plugin", { path }),
+      onSuccess: () => done(),
+    }),
+    addDev: useMutation({
+      mutationFn: (path: string) => invoke("add_dev_plugin", { path }),
+      onSuccess: () => done(),
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => invoke("remove_plugin", { id }),
+      ...changed,
+    }),
+    reload: useMutation({
+      mutationFn: () => invoke("reload_plugins"),
+      ...changed,
+    }),
+  };
+}
+
+/**
+ * The selection reaches plugins a moment after it changes (App sends it to
+ * the app shortly after). Frames' calls wait for it, so a panel that loads
+ * for a new file never reads the previous selection.
+ */
+let selectionSent: Promise<void> = Promise.resolve();
+export function sendingSelection(sent: Promise<void>) {
+  selectionSent = sent;
+}
+export async function selectionReady() {
+  for (let sent = selectionSent; ; sent = selectionSent) {
+    await sent;
+    if (sent === selectionSent) return;
+  }
+}
+/** Fired on window once plugins have the new selection. */
+export const SELECTION_SENT = "eagleclone-plugin-selection";
+
+/** Whether a plugin runs an outside program (its formats' thumbnails). */
+export function runsPrograms(plugin: PluginInfo) {
+  return plugin.manifest.formats.some((f) => f.thumbnail);
+}
+
+export function extensionOf(path: string) {
+  return path.split(".").at(-1)?.toLowerCase() ?? "";
+}
+
+/** Extensions added by enabled plugins (for the register dialog). */
+export function pluginExtensions(plugins: PluginInfo[]) {
+  return plugins.flatMap((p) =>
+    p.manifest.formats.flatMap((f) => f.extensions),
+  );
+}
+
+/** The enabled plugin that shows this file in the main area, if any. */
+export function pluginViewer(plugins: PluginInfo[], asset: Asset | null) {
+  if (!asset) return null;
+  const ext = extensionOf(asset.path);
+  for (const plugin of plugins) {
+    const format = plugin.manifest.formats.find(
+      (f) => f.viewer && f.extensions.includes(ext),
+    );
+    if (format?.viewer) return { plugin, entry: format.viewer.entry };
+  }
+  return null;
+}
+
+/** Inspector panels for the selection: one file, or several if allowed. */
+export function inspectorPlugins(
+  plugins: PluginInfo[],
+  asset: Asset | null,
+  count: number,
+) {
+  return plugins.filter((p) => {
+    const panel = p.manifest.inspector;
+    if (!panel || count === 0) return false;
+    if (count > 1) return panel.multiSelect;
+    return (
+      panel.formats.length === 0 ||
+      (!!asset && panel.formats.includes(extensionOf(asset.path)))
+    );
+  });
+}

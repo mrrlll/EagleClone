@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::navigation::TagEntry::export_all(&cfg)?;
     catalog::linking::LinkReviewPage::export_all(&cfg)?;
     catalog::linking::LinkChoice::export_all(&cfg)?;
-    catalog::plugins::PluginSettings::export_all(&cfg)?;
+    catalog::plugins::PluginList::export_all(&cfg)?;
     catalog::text_files::TextFile::export_all(&cfg)?;
     catalog::links::DocumentRef::export_all(&cfg)?;
     catalog::links::LinkedAsset::export_all(&cfg)?;
@@ -51,7 +51,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::sheets::CellEdit::export_all(&cfg)?;
     catalog::sheets::Structure::export_all(&cfg)?;
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let source = std::fs::read_to_string(workspace.join("src-tauri/src/main.rs"))?;
+    // Commands live in main.rs and the modules beside it; read them as one.
+    let mut source = String::new();
+    let mut files: Vec<_> = std::fs::read_dir(workspace.join("src-tauri/src"))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .collect();
+    files.sort();
+    for file in files {
+        // Inner attributes and docs (`#![…]`, `//!`) may only open a file.
+        for line in std::fs::read_to_string(file)?.lines() {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with("//!") && !trimmed.starts_with("#![") {
+                source.push_str(line);
+                source.push('\n');
+            }
+        }
+    }
     commands::export(&source, &workspace.join("src/generated"))?;
     Ok(())
 }

@@ -5,6 +5,8 @@ fn command_error(error: impl Into<anyhow::Error>) -> AppError {
 }
 
 mod clipboard_capture;
+mod plugin_host;
+mod plugin_runtime;
 mod screenshot_capture;
 #[tauri::command]
 async fn prepare_screen_capture(
@@ -617,24 +619,6 @@ async fn assign_tag_group(
         .map_err(command_error)
 }
 #[tauri::command]
-async fn plugin_settings(
-    cat: State<'_, SharedCatalog>,
-) -> Result<catalog::plugins::PluginSettings, AppError> {
-    cat.plugin_settings().await.map_err(command_error)
-}
-#[tauri::command]
-async fn save_plugin_settings(
-    cat: State<'_, SharedCatalog>,
-    jobs: State<'_, Arc<JobManager>>,
-    settings: catalog::plugins::PluginSettings,
-) -> Result<(), AppError> {
-    // A plugin that was just turned on picks up files skipped while it was off.
-    if cat.save_plugin_settings(settings).await.map_err(command_error)? {
-        jobs.submit(JobRequest::Rescan).map_err(command_error)?;
-    }
-    Ok(())
-}
-#[tauri::command]
 async fn read_text_file(
     cat: State<'_, SharedCatalog>,
     id: String,
@@ -881,6 +865,20 @@ async fn update_metadata(
         .await
         .map_err(command_error)
 }
+/// Plugin windows may call `plugin_call` and nothing else of the app.
+fn guard_plugins(
+    handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if plugin_runtime::is_plugin_label(invoke.message.webview_ref().label())
+            && invoke.message.command() != "plugin_call"
+        {
+            invoke.resolver.reject("プラグインはこの操作を呼び出せません");
+            return true;
+        }
+        handler(invoke)
+    }
+}
 fn main() {
     #[cfg(any(debug_assertions, feature = "test-support"))]
     let started_at_ms = std::time::SystemTime::now()
@@ -918,6 +916,15 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol("plugin", |context, request| {
+            plugin_runtime::serve(context.app_handle(), request.uri())
+        })
+        .on_window_event(|window, event| match event {
+            // Plugin services run in hidden windows: closing the main window ends the app.
+            tauri::WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
+            tauri::WindowEvent::CloseRequested { api, .. } => plugin_runtime::on_close(window, api),
+            _ => {}
+        })
         .register_asynchronous_uri_scheme_protocol("media", |context, request, responder| {
             let cat = context
                 .app_handle()
@@ -1040,6 +1047,9 @@ fn main() {
             });
         })
         .on_page_load(|_webview, _| {
+            if _webview.label() != "main" {
+                return;
+            }
             // WebView2 does not take the keyboard until it is clicked, so keys
             // such as Space did nothing right after start-up.
             let _ = _webview.set_focus();
@@ -1098,6 +1108,8 @@ fn main() {
                     }
                 }
             });
+            app.manage(plugin_runtime::Runtime::new(&dir));
+            app.manage(plugin_host::load(&dir, &cat)?);
             app.manage(cat);
             app.manage(jobs);
             app.manage(watcher);
@@ -1106,6 +1118,8 @@ fn main() {
                 for window in app.config().app.windows.clone() {
                     let mut builder = tauri::WebviewWindowBuilder::from_config(app, &window)?
                         .data_directory(dir.join("webview"));
+                    *app.state::<plugin_runtime::SharedRuntime>().webview_data.lock().unwrap() =
+                        Some(dir.join("webview"));
                     if std::env::var_os("EAGLECLONE_CAPTURE_PERF").is_some() {
                         builder = builder.initialization_script(format!(
                             "window.__EAGLE_START_MS={started_at_ms};\n{}",
@@ -1115,9 +1129,11 @@ fn main() {
                     builder.build()?;
                 }
             }
+            // Services start once the main window exists.
+            plugin_runtime::sync_pages(app.handle());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guard_plugins(tauri::generate_handler![
             prepare_clipboard_capture,
             prepare_screen_capture,
             discard_screen_capture,
@@ -1180,8 +1196,18 @@ fn main() {
             reorder_tag_groups,
             tag_favorites,
             set_tag_favorite,
-            plugin_settings,
-            save_plugin_settings,
+            plugin_host::list_plugins,
+            plugin_host::set_plugin_enabled,
+            plugin_host::set_plugin_pinned,
+            plugin_host::install_plugin,
+            plugin_host::remove_plugin,
+            plugin_host::add_dev_plugin,
+            plugin_host::reload_plugins,
+            plugin_host::create_plugin_template,
+            plugin_runtime::run_plugin,
+            plugin_runtime::set_plugin_selection,
+            plugin_runtime::open_plugin_devtools,
+            plugin_runtime::plugin_call,
             open_link,
             read_text_file,
             write_text_file,
@@ -1217,7 +1243,7 @@ fn main() {
             link_review_count,
             link_reviews,
             resolve_link_review
-        ])
+        ]))
         .run(context)
         .expect("アプリを起動できません");
 }

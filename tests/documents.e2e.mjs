@@ -266,12 +266,12 @@ try {
   await backToList();
   report.checks.push("markdown: images from the library, [[links]] resolved and opened with Ctrl+click");
 
-  // Plugin on: the sheets are found by a rescan.
-  await browser.$(".library-tools summary").click();
-  await browser.$("button=プラグイン").click();
-  const dialog = await browser.$(".plugin-dialog");
+  // Plugin on in the plugin center: the sheets are found by a rescan.
+  await browser.$('[aria-label="プラグイン"]').click();
+  await browser.$("button=プラグインセンター").click();
+  const dialog = await browser.$(".plugin-center");
   await dialog.waitForDisplayed();
-  await dialog.$('[aria-label="CSV・Excel プラグイン"]').click();
+  await dialog.$('[aria-label="CSV・Excelを有効にする"]').click();
   await browser.waitUntil(
     async () => (await ipc("search_assets", { request: {} })).total === 9,
     { timeout: 30000, timeoutMsg: "sheets registered after turning the plugin on" },

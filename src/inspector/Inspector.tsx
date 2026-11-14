@@ -10,6 +10,10 @@ import type { Asset } from "../generated/Asset";
 import type { Collection } from "../generated/Collection";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
+import { inspectorPlugins, useEnabledPlugins } from "../plugins/plugins";
+import { PluginFrame } from "../plugins/PluginFrame";
+import { PluginIcon } from "../plugins/PluginIcon";
+import "../plugins/plugins.css";
 import "./inspector.css";
 import "../smart/smart-folder.css";
 
@@ -37,6 +41,8 @@ export function Inspector({
   onOpenCollection: (collection: Collection) => void;
   onError: (message: string) => void;
 }) {
+  // Panels of plugins for this kind of file (or for several files).
+  const panels = inspectorPlugins(useEnabledPlugins(), asset, selectedCount);
   const qc = useQueryClient();
   return (
     <aside className="inspector">
@@ -78,6 +84,25 @@ export function Inspector({
           <AssetCollections assetId={asset.id} onSelect={onOpenCollection} />
         )}
         <CollectorSources assetId={asset?.id ?? null} onError={onError} />
+        {panels.map((plugin) => (
+          <details
+            key={plugin.manifest.id}
+            className="plugin-inspector-panel"
+            open
+          >
+            <summary>
+              <PluginIcon plugin={plugin} size={16} />
+              {plugin.manifest.name}
+            </summary>
+            <PluginFrame
+              plugin={plugin}
+              entry={plugin.manifest.inspector!.entry}
+              title={plugin.manifest.name}
+              className="plugin-frame"
+              style={{ height: plugin.manifest.inspector!.height }}
+            />
+          </details>
+        ))}
       </div>
       <details className="original-actions">
         <summary>元ファイルの操作</summary>

@@ -72,6 +72,8 @@ fn render(ty: &Type, imports: &mut BTreeSet<String>, folder: &Path) -> Result<St
     match ident.as_str() {
         "String" | "str" => Ok("string".into()),
         "bool" => Ok("boolean".into()),
+        // serde_json::Value: any JSON.
+        "Value" => Ok("unknown".into()),
         "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" | "f32"
         | "f64" => Ok("number".into()),
         "Vec" if types.len() == 1 => Ok(format!("Array<{}>", render(types[0], imports, folder)?)),

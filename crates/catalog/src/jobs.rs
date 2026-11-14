@@ -679,7 +679,7 @@ impl JobManager {
         });
         let directory = self.catalog.directory.clone();
         let scan_cancel = cancel.clone();
-        let sheets = self.catalog.sheets_enabled();
+        let catalog = self.catalog.clone();
         let (files, errors) = tokio::task::spawn_blocking(move || {
             let mut files = HashSet::new();
             let mut errors = vec![];
@@ -722,7 +722,7 @@ impl JobManager {
             }
             let mut files: Vec<_> = files
                 .into_iter()
-                .filter(|p| supported(p) && (sheets || !crate::documents::is_sheet(p)))
+                .filter(|p| catalog.supports(p))
                 .collect();
             files.sort();
             (files, errors)

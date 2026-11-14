@@ -1,0 +1,173 @@
+//! The app's side of plugins: where they live, and the commands the plugin
+//! center uses to list, switch, install and remove them.
+use crate::command_error;
+use catalog::{
+    error::AppError,
+    jobs::{JobManager, JobRequest},
+    plugins::{PluginList, PluginRegistry},
+    SharedCatalog,
+};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+use tauri::State;
+
+pub type SharedPlugins = Arc<Mutex<PluginRegistry>>;
+
+/// Built-in plugins are compiled into the app and written out on start-up,
+/// so a single exe carries them.
+static BUILTIN: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../plugins");
+
+fn unpack_builtin(target: &Path) -> anyhow::Result<()> {
+    if target.exists() {
+        std::fs::remove_dir_all(target)?;
+    }
+    std::fs::create_dir_all(target)?;
+    BUILTIN.extract(target)?;
+    Ok(())
+}
+
+/// Loads the plugins from `data` (the app's data folder) and hands the formats
+/// of the enabled ones to the library.
+pub fn load(data: &Path, cat: &SharedCatalog) -> anyhow::Result<SharedPlugins> {
+    let builtin = data.join("builtin-plugins");
+    unpack_builtin(&builtin)?;
+    let mut registry = PluginRegistry::load(&builtin, &data.join("plugins"))?;
+    // CSV・Excel used to be switched per library; keep that choice once.
+    if !registry.has_choice("sheets") && registry.get("sheets").is_some() {
+        registry.set_enabled("sheets", cat.sheets_enabled())?;
+    }
+    // At start-up nothing new is rescanned: sources are scanned as usual.
+    tauri::async_runtime::block_on(cat.apply_plugin_formats(registry.formats()))?;
+    Ok(Arc::new(Mutex::new(registry)))
+}
+
+pub(crate) fn registry(plugins: &SharedPlugins) -> std::sync::MutexGuard<'_, PluginRegistry> {
+    plugins.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// After a change: the library takes the new formats, and files of a format
+/// that just became available are picked up by a rescan.
+async fn apply(
+    app: &tauri::AppHandle,
+    plugins: &SharedPlugins,
+    cat: &SharedCatalog,
+    jobs: &Arc<JobManager>,
+) -> Result<PluginList, AppError> {
+    let (formats, list) = {
+        let registry = registry(plugins);
+        (registry.formats(), registry.list())
+    };
+    if cat.apply_plugin_formats(formats).await.map_err(command_error)? {
+        jobs.submit(JobRequest::Rescan).map_err(command_error)?;
+    }
+    // Services of plugins turned on start; pages of those turned off close.
+    crate::plugin_runtime::sync_pages(app);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn list_plugins(plugins: State<'_, SharedPlugins>) -> PluginList {
+    registry(&plugins).list()
+}
+
+#[tauri::command]
+pub async fn set_plugin_enabled(
+    app: tauri::AppHandle,
+    plugins: State<'_, SharedPlugins>,
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+    enabled: bool,
+) -> Result<PluginList, AppError> {
+    registry(&plugins).set_enabled(&id, enabled).map_err(command_error)?;
+    apply(&app, &plugins, &cat, &jobs).await
+}
+
+#[tauri::command]
+pub fn set_plugin_pinned(
+    plugins: State<'_, SharedPlugins>,
+    id: String,
+    pinned: bool,
+) -> Result<PluginList, AppError> {
+    let mut registry = registry(&plugins);
+    registry.set_pinned(&id, pinned).map_err(command_error)?;
+    Ok(registry.list())
+}
+
+/// Installs from a folder or a zip (copied into the app's plugin folder).
+#[tauri::command]
+pub async fn install_plugin(
+    app: tauri::AppHandle,
+    plugins: State<'_, SharedPlugins>,
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    path: String,
+) -> Result<String, AppError> {
+    let id = registry(&plugins)
+        .install(&PathBuf::from(path))
+        .map_err(command_error)?;
+    apply(&app, &plugins, &cat, &jobs).await?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn remove_plugin(
+    app: tauri::AppHandle,
+    plugins: State<'_, SharedPlugins>,
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+) -> Result<PluginList, AppError> {
+    registry(&plugins).remove(&id).map_err(command_error)?;
+    apply(&app, &plugins, &cat, &jobs).await
+}
+
+/// Links a folder being developed, without copying it.
+#[tauri::command]
+pub async fn add_dev_plugin(
+    app: tauri::AppHandle,
+    plugins: State<'_, SharedPlugins>,
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    path: String,
+) -> Result<String, AppError> {
+    let id = registry(&plugins)
+        .add_dev(&PathBuf::from(path))
+        .map_err(command_error)?;
+    apply(&app, &plugins, &cat, &jobs).await?;
+    Ok(id)
+}
+
+/// Reads every plugin folder again (after editing one being developed).
+#[tauri::command]
+pub async fn reload_plugins(
+    app: tauri::AppHandle,
+    plugins: State<'_, SharedPlugins>,
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+) -> Result<PluginList, AppError> {
+    registry(&plugins).reload();
+    apply(&app, &plugins, &cat, &jobs).await
+}
+
+/// Writes a new plugin into `<parent>/<id>` from a template (a window, a
+/// service and/or an inspector panel) and links it for development.
+#[tauri::command]
+pub async fn create_plugin_template(
+    app: tauri::AppHandle,
+    plugins: State<'_, SharedPlugins>,
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    parent: String,
+    id: String,
+    name: String,
+    kinds: Vec<String>,
+) -> Result<String, AppError> {
+    let dir = PathBuf::from(parent).join(&id);
+    catalog::plugins::write_template(&dir, &id, &name, &kinds).map_err(command_error)?;
+    registry(&plugins).add_dev(&dir).map_err(command_error)?;
+    apply(&app, &plugins, &cat, &jobs).await?;
+    Ok(dir.to_string_lossy().into())
+}

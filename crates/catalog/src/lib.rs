@@ -71,7 +71,7 @@ pub struct Catalog {
     pub(crate) collector_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) capture_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) render_queue: Arc<render_queue::RenderQueue>,
-    pub(crate) sheets_enabled: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) plugin_formats: Arc<std::sync::RwLock<plugins::PluginFormats>>,
     pub(crate) sheet_sessions: Arc<sheets::Sessions>,
     index_locks: Arc<
         std::sync::Mutex<
@@ -135,10 +135,10 @@ impl Catalog {
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM external_locations WHERE retired=0)")
                 .fetch_one(&db)
                 .await?;
-        let sheets_enabled: bool =
-            sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM hidden_formats WHERE format='csv')")
-                .fetch_one(&db)
-                .await?;
+        // Until the app passes the plugins in, formats hidden last time stay hidden.
+        let hidden: Vec<String> = sqlx::query_scalar("SELECT format FROM hidden_formats")
+            .fetch_all(&db)
+            .await?;
         let catalog = Self {
             db,
             cache,
@@ -156,7 +156,10 @@ impl Catalog {
             collector_gate: Default::default(),
             capture_gate: Default::default(),
             render_queue: Arc::new(render_queue::RenderQueue::new()),
-            sheets_enabled: Arc::new(std::sync::atomic::AtomicBool::new(sheets_enabled)),
+            plugin_formats: Arc::new(std::sync::RwLock::new(plugins::PluginFormats {
+                handlers: Default::default(),
+                hidden: hidden.into_iter().collect(),
+            })),
             sheet_sessions: Default::default(),
         };
         catalog.recover_operations().await?;
@@ -359,6 +362,7 @@ impl Catalog {
         let is_font = fonts::supported(&path);
         let is_text = documents::is_text(&path);
         let is_sheet = documents::is_sheet(&path);
+        let plugin = self.format_handler(&path).filter(|h| !h.native);
         // Documents are often open in an editor: read them without blocking
         // its saves (the snapshot check below catches a change mid-render).
         let held = if is_text || is_sheet {
@@ -388,7 +392,10 @@ impl Catalog {
         // of the async caller cannot admit extra decoders or cache maintenance.
         let (decoded, decoder, cache_guard) = tokio::task::spawn_blocking(move || {
             (
-                if is_text {
+                if let Some(plugin) = &plugin {
+                    plugins::run_thumbnail(plugin, &source_path, &target, cancelled.as_deref())
+                        .map(|(w, h)| (i64::from(w), i64::from(h), None))
+                } else if is_text {
                     documents::text_thumbnail(&source_path, image_file, &target).map(|(w, h)| (w, h, None))
                 } else if is_sheet {
                     documents::sheet_thumbnail(&source_path, image_file, &target).map(|(w, h)| (w, h, None))

@@ -14,6 +14,8 @@ import { collectionPath } from "./collectionModel";
 import type { Asset } from "./generated/Asset";
 import type { Selection } from "./generated/Selection";
 import type { Collection } from "./generated/Collection";
+import { extensionOf, useEnabledPlugins } from "./plugins/plugins";
+import { runPlugin } from "./plugins/PluginPanel";
 export type FolderControls = {
   toggle: () => void;
   collapseAll: () => void;
@@ -129,6 +131,7 @@ export function ContextActions({
   ) => void;
 }) {
   const qc = useQueryClient();
+  const plugins = useEnabledPlugins();
   const [name, setName] = useState<NameRequest | null>(null),
     [bulk, setBulk] = useState<{
       selection: Selection;
@@ -199,6 +202,47 @@ export function ContextActions({
           disabled: !single,
           run: () => invoke("open_asset", { id: asset.id, reveal: true }),
         },
+      ],
+      [
+        (() => {
+          // Plugins that act on files: their menu items for this format and
+          // selection size, or a window plugin by its name.
+          const ext = extensionOf(asset.path);
+          const items: MenuItem[] = plugins.flatMap((plugin) => {
+            const m = plugin.manifest;
+            if (m.contextMenu.length)
+              return m.contextMenu
+                .filter(
+                  (item) =>
+                    (item.multiSelect || single) &&
+                    (item.formats.length === 0 || item.formats.includes(ext)),
+                )
+                .map((item) => ({
+                  id: `${m.id}/${item.id}`,
+                  label:
+                    m.contextMenu.length > 1
+                      ? `${m.name}: ${item.label}`
+                      : item.label,
+                  run: () => runPlugin(plugin, selection, item.id),
+                }));
+            return m.window
+              ? [
+                  {
+                    id: m.id,
+                    label: m.name,
+                    run: () => runPlugin(plugin, selection),
+                  },
+                ]
+              : [];
+          });
+          return {
+            id: "plugins",
+            label: "プラグイン",
+            icon: "puzzle" as const,
+            items,
+            disabled: items.length === 0,
+          };
+        })(),
       ],
       [
         {

@@ -1,7 +1,7 @@
 use anyhow::Result;
 use catalog::{
     error::{AppError, ErrorCode},
-    plugins::PluginSettings,
+    plugins::PluginRegistry,
     search::{Filter, SearchRequest},
     sheets::{CellEdit, CellRange},
     Catalog, MediaKind,
@@ -33,6 +33,12 @@ async fn id(cat: &Catalog, name: &str) -> Result<String> {
         .unwrap()
         .id)
 }
+/// Turns the built-in CSV・Excel plugin on or off for `cat`, as the app does.
+async fn sheets(cat: &Catalog, plugins: &std::path::Path, on: bool) -> Result<bool> {
+    let mut registry = PluginRegistry::load(Path::new("../../plugins"), plugins)?;
+    registry.set_enabled("sheets", on)?;
+    cat.apply_plugin_formats(registry.formats()).await
+}
 fn write(dir: &Path, name: &str, bytes: impl AsRef<[u8]>) {
     std::fs::write(dir.join(name), bytes).unwrap();
 }
@@ -51,7 +57,7 @@ async fn documents_register_and_sheets_follow_the_plugin_switch() -> Result<()> 
         originals.join("book.xlsx"),
     )?;
     let cat = Catalog::open(&dir.path().join("library")).await?;
-    assert!(!cat.plugin_settings().await?.sheets);
+    assert!(!cat.sheets_enabled());
     cat.register(vec![originals.to_string_lossy().into()]).await?;
     assert_eq!(
         names(&cat, ALL).await?,
@@ -74,7 +80,7 @@ async fn documents_register_and_sheets_follow_the_plugin_switch() -> Result<()> 
     );
 
     // Turning the plugin on asks for a rescan, which registers the sheets.
-    assert!(cat.save_plugin_settings(PluginSettings { sheets: true }).await?);
+    assert!(sheets(&cat, &dir.path().join("plugins"), true).await?);
     cat.rescan().await?;
     assert_eq!(
         names(
@@ -89,17 +95,17 @@ async fn documents_register_and_sheets_follow_the_plugin_switch() -> Result<()> 
     assert_eq!(cat.count(&ALL).await?, 5);
 
     // Off again: the sheets stay registered but out of sight, then come back.
-    assert!(!cat.save_plugin_settings(PluginSettings { sheets: false }).await?);
+    assert!(!sheets(&cat, &dir.path().join("plugins"), false).await?);
     assert_eq!(names(&cat, ALL).await?.len(), 3);
     assert_eq!(cat.count(&ALL).await?, 3);
     assert!(cat.sheet_open(&id(&cat, "memo.md").await?).await.is_err());
-    cat.save_plugin_settings(PluginSettings { sheets: true }).await?;
+    sheets(&cat, &dir.path().join("plugins"), true).await?;
     assert_eq!(names(&cat, ALL).await?.len(), 5);
 
     // The setting is kept with the library.
     drop(cat);
     let cat = Catalog::open(&dir.path().join("library")).await?;
-    assert!(cat.plugin_settings().await?.sheets);
+    assert!(cat.sheets_enabled());
     Ok(())
 }
 
@@ -153,7 +159,7 @@ async fn excel_formulas_match_excel_and_csv_edits_save() -> Result<()> {
     )?;
     write(&originals, "sum.csv", "品名,数\nA,1\nB,2\n合計,=SUM(B2:B3)\n");
     let cat = Catalog::open(&dir.path().join("library")).await?;
-    cat.save_plugin_settings(PluginSettings { sheets: true }).await?;
+    sheets(&cat, &dir.path().join("plugins"), true).await?;
     cat.register(vec![originals.to_string_lossy().into()]).await?;
 
     let book = cat.sheet_open(&id(&cat, "book.xlsx").await?).await?;

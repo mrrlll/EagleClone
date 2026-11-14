@@ -21,7 +21,8 @@ import {
   type LibraryLocation,
   type LibraryView,
 } from "../app/useLibraryLocation";
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
+import { fixedViews, useHiddenViews, ViewsMenu } from "./ViewsMenu";
 import "./sidebar.css";
 
 /**
@@ -148,116 +149,146 @@ export function Sidebar({
   onError: (message: string) => void;
 }) {
   const counts = useViewCounts();
+  const hidden = useHiddenViews((state) => state.hidden);
+  const [viewsMenu, setViewsMenu] = useState<{ x: number; y: number } | null>(
+    null,
+  );
   return (
-    <aside
-      className="sidebar"
-      onClickCapture={onInteract}
-      onMouseDown={keepFocusOnList}
-    >
-      <div className="sidebar-topbar" data-tauri-drag-region="deep">
-        <span className="toolbar-spacer" />
-        <button
-          aria-label="参照フォルダを追加"
-          title="参照元のフォルダを追加"
-          onClick={onAddFolder}
-        >
-          <Icon name="plus" />
-        </button>
-        <button
-          aria-label="フォルダを再走査"
-          title="再走査"
-          disabled={busy}
-          onClick={onRescan}
-        >
-          <Icon name="refresh" />
-        </button>
-      </div>
-      <h1 className="library-name">
-        <span className="brand-mark">
-          <Icon name="library" />
-        </span>
-        EagleClone
-      </h1>
-      <nav className="sidebar-views" aria-label="ライブラリ">
-        {views.map(({ view, icon, label }) => (
+    <>
+      <aside
+        className="sidebar"
+        onClickCapture={onInteract}
+        onMouseDown={keepFocusOnList}
+      >
+        <div className="sidebar-topbar" data-tauri-drag-region="deep">
+          <span className="toolbar-spacer" />
           <button
-            key={view}
-            className={
-              (
-                view === "all"
-                  ? isHome(location)
-                  : location.libraryView === view
-              )
-                ? "nav-row active"
-                : "nav-row"
-            }
-            onClick={() => onShowView(view)}
-            onContextMenu={view === "trash" ? onTrashContextMenu : undefined}
+            aria-label="参照フォルダを追加"
+            title="参照元のフォルダを追加"
+            onClick={onAddFolder}
           >
-            <Icon name={icon} />
-            <span>{label}</span>
-            <small className="nav-count">
-              {counts[view] ? counts[view].toLocaleString() : ""}
-            </small>
+            <Icon name="plus" />
           </button>
-        ))}
-      </nav>
-      <div className="sidebar-scroll">
-        <SmartFolderPanel
-          active={location.collection?.id ?? null}
-          onSelect={onOpenCollection}
-          onContextMenu={onCollectionContext}
-        />
-        <CollectionPanel
-          active={location.collection?.id ?? null}
-          onSelect={onOpenCollection}
-          onContextMenu={onCollectionContext}
-          selection={selection}
-          selectedCount={selectedCount}
-          onError={onError}
-        />
-        <section aria-label="参照元">
-          <div className="section-heading">
-            <span className="eyebrow folder-heading">
-              参照元{roots.length ? ` (${roots.length})` : ""}
-            </span>
-            <button
-              aria-label="参照元のフォルダを追加"
-              title="参照元のフォルダを追加"
-              onClick={onAddFolder}
-            >
-              <Icon name="plus" />
-            </button>
-          </div>
-          {roots.length === 0 && (
-            <p className="smart-folder-empty">
-              ディスク上のフォルダを登録すると、中のファイルを一覧できます
-            </p>
-          )}
-          <FolderTree
-            roots={roots}
-            active={location.source}
-            onSelect={onOpenFolder}
-            onContextMenu={onFolderContext}
+          <button
+            aria-label="フォルダを再走査"
+            title="再走査"
+            disabled={busy}
+            onClick={onRescan}
+          >
+            <Icon name="refresh" />
+          </button>
+        </div>
+        <h1 className="library-name">
+          <span className="brand-mark">
+            <Icon name="library" />
+          </span>
+          EagleClone
+        </h1>
+        <nav
+          className="sidebar-views"
+          aria-label="ライブラリ"
+          onContextMenu={(e) => {
+            // ゴミ箱 has its own menu.
+            if (e.defaultPrevented) return;
+            e.preventDefault();
+            setViewsMenu({ x: e.clientX, y: e.clientY });
+          }}
+        >
+          {views
+            .filter(
+              ({ view }) => fixedViews.has(view) || !hidden.includes(view),
+            )
+            .map(({ view, icon, label }) => (
+              <button
+                key={view}
+                className={
+                  (
+                    view === "all"
+                      ? isHome(location)
+                      : location.libraryView === view
+                  )
+                    ? "nav-row active"
+                    : "nav-row"
+                }
+                onClick={() => onShowView(view)}
+                onContextMenu={
+                  view === "trash" ? onTrashContextMenu : undefined
+                }
+              >
+                <Icon name={icon} />
+                <span>{label}</span>
+                <small className="nav-count">
+                  {counts[view] ? counts[view].toLocaleString() : ""}
+                </small>
+              </button>
+            ))}
+        </nav>
+        <div className="sidebar-scroll">
+          <SmartFolderPanel
+            active={location.collection?.id ?? null}
+            onSelect={onOpenCollection}
+            onContextMenu={onCollectionContext}
           />
-        </section>
-      </div>
-      <div className="foot">
-        <JobsPanel onError={onError} onDuplicates={onDuplicates} />
-        <details className="library-tools">
-          <summary>
-            <Icon name="settings" />
-            収集と設定
-          </summary>
-          <div className="library-tools-content">
-            <ClipboardCapture />
-            <ScreenshotCapture />
-            <CollectorPanel onError={onError} />
-            <PluginSettingsDialog />
-            <CacheSettings />
-          </div>
-        </details>
-      </div>
-    </aside>
+          <CollectionPanel
+            active={location.collection?.id ?? null}
+            onSelect={onOpenCollection}
+            onContextMenu={onCollectionContext}
+            selection={selection}
+            selectedCount={selectedCount}
+            onError={onError}
+          />
+          <section className="source-section" aria-label="参照元">
+            <div className="section-heading">
+              <span className="eyebrow folder-heading">
+                参照元{roots.length ? ` (${roots.length})` : ""}
+              </span>
+              <button
+                aria-label="参照元のフォルダを追加"
+                title="参照元のフォルダを追加"
+                onClick={onAddFolder}
+              >
+                <Icon name="plus" />
+              </button>
+            </div>
+            {roots.length === 0 && (
+              <p className="smart-folder-empty">
+                ディスク上のフォルダを登録すると、中のファイルを一覧できます
+              </p>
+            )}
+            <FolderTree
+              roots={roots}
+              active={location.source}
+              onSelect={onOpenFolder}
+              onContextMenu={onFolderContext}
+            />
+          </section>
+        </div>
+        <div className="foot">
+          <JobsPanel onError={onError} onDuplicates={onDuplicates} />
+          <details className="library-tools">
+            <summary>
+              <Icon name="settings" />
+              収集と設定
+            </summary>
+            <div className="library-tools-content">
+              <ClipboardCapture />
+              <ScreenshotCapture />
+              <CollectorPanel onError={onError} />
+              <PluginSettingsDialog />
+              <CacheSettings />
+            </div>
+          </details>
+        </div>
+      </aside>
+      {/* Outside the aside, so its clicks don't leave a reader or move focus. */}
+      {viewsMenu && (
+        <ViewsMenu
+          x={viewsMenu.x}
+          y={viewsMenu.y}
+          rows={views}
+          onClose={() => setViewsMenu(null)}
+        />
+      )}
+    </>
   );
 }

@@ -99,8 +99,25 @@
 .sidebar-scroll {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden auto;
   padding: 0 var(--space-3) var(--space-3);
+}
+.sidebar-scroll > * {
+  flex-shrink: 0;
+}
+/* The source tree takes whatever height is left down to the footer; when the
+   folders above leave too little, the whole column scrolls instead. */
+.sidebar-scroll > .source-section {
+  flex: 1 0 200px;
+  display: flex;
+  flex-direction: column;
+  min-height: 200px;
+}
+.source-section > .navigation-scroll {
+  flex: 1 1 0;
+  max-height: none;
 }
 
 /* Section headings: "スマートフォルダ", "フォルダ (3)". */

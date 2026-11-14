@@ -27,9 +27,77 @@ await withApp(
     },
   },
   async (app) => {
-    const { browser, ipc, run } = app;
+    let { browser } = app;
+    const { ipc, run } = app;
     await app.waitTiles(8);
     assert.equal(await browser.$(".tile .format-label").getText(), "SVG");
+    // The source tree reaches down to the sidebar footer: no empty band.
+    const gap = await browser.execute(
+      () =>
+        document.querySelector(".sidebar .foot").getBoundingClientRect().top -
+        document.querySelector(".navigation-scroll").getBoundingClientRect()
+          .bottom,
+    );
+    assert.ok(
+      gap >= 0 && gap < 24,
+      `source tree ends ${gap}px above the footer`,
+    );
+
+    // The fixed rows at the top turn on and off from their right-click menu;
+    // すべて stays, and the choice survives a restart.
+    const views = () => browser.$('nav[aria-label="ライブラリ"]');
+    const rowLabels = () =>
+      browser.execute(() =>
+        [
+          ...document.querySelectorAll(
+            'nav[aria-label="ライブラリ"] .nav-row span',
+          ),
+        ].map((s) => s.textContent),
+      );
+    await views().$("button*=最近使用").click({ button: "right" });
+    const viewsMenu = () =>
+      browser.$('[role="menu"][aria-label="表示する項目"]');
+    await viewsMenu().waitForDisplayed();
+    assert.equal(
+      await viewsMenu().$('[role="menuitemcheckbox"]*=すべて').isEnabled(),
+      false,
+      "すべて cannot be turned off",
+    );
+    await viewsMenu().$('[role="menuitemcheckbox"]*=ランダム').click();
+    await viewsMenu().$('[role="menuitemcheckbox"]*=リンク切れ').click();
+    assert.equal(
+      await viewsMenu()
+        .$('[role="menuitemcheckbox"]*=ランダム')
+        .getAttribute("aria-checked"),
+      "false",
+      "the menu stays open and shows the row unchecked",
+    );
+    await browser.waitUntil(async () => {
+      const labels = await rowLabels();
+      return (
+        !labels.includes("ランダム") &&
+        !labels.includes("リンク切れ") &&
+        labels.includes("ゴミ箱")
+      );
+    });
+    await browser.saveScreenshot(join(run, "sidebar-views-menu.png"));
+    await browser.keys("Escape");
+    await viewsMenu().waitForExist({ reverse: true });
+    browser = await app.restart();
+    await app.waitTiles(8);
+    assert.ok(
+      !(await rowLabels()).includes("ランダム"),
+      "hidden rows stay hidden after restart",
+    );
+    await views().$("button*=すべて").click({ button: "right" });
+    await viewsMenu().$('[role="menuitemcheckbox"]*=ランダム').click();
+    await browser.keys("Escape");
+    await browser.waitUntil(async () =>
+      (await rowLabels()).includes("ランダム"),
+    );
+    app.check(
+      "sidebar fixed rows: right-click menu turns them on and off, kept after restart",
+    );
 
     // A registered folder shows its subfolders as cards and only its own
     // files; opening a card follows in the sidebar tree, and back returns.

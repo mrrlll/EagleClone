@@ -66,6 +66,7 @@ export type Commands = {
   collection_counts: { args: Record<string, never>; result: Array<CollectionCount>; error: AppError };
   collections: { args: Record<string, never>; result: Array<Collection>; error: AppError };
   collector_entries: { args: { assetId?: string | null; offset: number }; result: CollectorPage; error: AppError };
+  collector_folder: { args: Record<string, never>; result: string | null; error: AppError };
   count_assets: { args: { filter: Filter }; result: number; error: AppError };
   create_plugin_template: { args: { parent: string; id: string; name: string; kinds: Array<string> }; result: string; error: AppError };
   create_subfolder: { args: { parent: string; name: string }; result: FolderEntry; error: AppError };
@@ -141,6 +142,7 @@ export type Commands = {
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
   selection_summary: { args: { selection: Selection }; result: SelectionSummary; error: AppError };
+  set_collector_folder: { args: { path: string }; result: string; error: AppError };
   set_plugin_enabled: { args: { id: string; enabled: boolean }; result: PluginList; error: AppError };
   set_plugin_location: { args: { location: unknown }; result: void; error: never };
   set_plugin_pinned: { args: { id: string; pinned: boolean }; result: PluginList; error: AppError };

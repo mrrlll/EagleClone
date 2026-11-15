@@ -136,6 +136,21 @@ async fn collector_entries(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn collector_folder(cat: State<'_, SharedCatalog>) -> Result<Option<String>, AppError> {
+    Ok(cat
+        .collector_folder()
+        .await
+        .map_err(command_error)?
+        .map(|p| p.to_string_lossy().to_string()))
+}
+#[tauri::command]
+async fn set_collector_folder(
+    cat: State<'_, SharedCatalog>,
+    path: String,
+) -> Result<String, AppError> {
+    cat.set_collector_folder(&path).await.map_err(command_error)
+}
+#[tauri::command]
 async fn retry_collector(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
     cat.retry_collector(&id).await.map_err(command_error)
 }
@@ -1125,6 +1140,19 @@ fn main() {
                 .unwrap_or(dir);
             let (cat, jobs, watcher) = tauri::async_runtime::block_on(async {
                 let cat = Arc::new(Catalog::open(&dir).await?);
+                // Browser captures move out of Downloads into ピクチャ\EagleClone
+                // (beside the library for isolated test runs) unless the user
+                // chose another folder.
+                if cat.collector_folder().await?.is_none() {
+                    let default = if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
+                        dir.parent().unwrap_or(&dir).join("Collected")
+                    } else {
+                        app.path().picture_dir()?.join("EagleClone")
+                    };
+                    if let Err(error) = cat.set_collector_folder(&default.to_string_lossy()).await {
+                        eprintln!("collector folder: {error:#}");
+                    }
+                }
                 let jobs = JobManager::new(cat.clone());
                 let watcher = catalog::watch::start(jobs.clone())?;
                 Ok::<_, anyhow::Error>((cat, jobs, watcher))
@@ -1205,6 +1233,8 @@ fn main() {
             recover_capture_imports,
             annotation_layers,
             collector_entries,
+            collector_folder,
+            set_collector_folder,
             retry_collector,
             discard_collector,
             open_collector_page,

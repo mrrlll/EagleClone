@@ -682,6 +682,9 @@ button:focus-visible {
 
 
 .collector-dialog { max-height: 85vh; overflow-y: auto; }
+.collector-folder { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.collector-folder > span { flex: none; color: var(--fg-muted); }
+.collector-folder code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-s); }
 .collector-items article { padding: 14px 0; border-bottom: 1px solid var(--border); }
 .capture-source { display: grid; gap: 7px; margin: 10px 0; }
 .capture-source small, .collector-items small { color: var(--border-strong); }

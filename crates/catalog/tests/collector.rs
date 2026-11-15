@@ -11,6 +11,8 @@ fn request(path: &std::path::Path) -> CollectorRequest {
         page_url: Some("https://example.test/gallery".into()),
         page_title: "画像のページ".into(),
         kind: CaptureKind::Image,
+        folders: vec![],
+        tags: vec![],
     }
 }
 #[test]
@@ -292,5 +294,209 @@ async fn relink_merges_capture_sources_and_path_reuse_keeps_them_with_the_physic
         .unwrap();
     assert_eq!(cat.collector_entries(Some(&previous.id), 0).await?.total, 2);
     assert_eq!(std::fs::read(moved)?, bytes);
+    Ok(())
+}
+
+fn downloaded(dir: &std::path::Path, id: &str, name: &str) -> Result<std::path::PathBuf> {
+    let downloads = dir.join("Downloads").join("EagleClone");
+    std::fs::create_dir_all(&downloads)?;
+    let path = downloads.join(format!("{id}-{name}"));
+    image::RgbImage::new(6, 4).save(&path)?;
+    Ok(path)
+}
+fn capture(dir: &std::path::Path, name: &str) -> Result<CollectorRequest> {
+    let mut req = request(std::path::Path::new("."));
+    req.file_path = downloaded(dir, &req.id, name)?.to_string_lossy().into();
+    Ok(req)
+}
+async fn folder(
+    cat: &Catalog,
+    name: &str,
+    filter: Option<catalog::search::Filter>,
+) -> Result<String> {
+    Ok(cat
+        .save_collection(catalog::collections::Collection {
+            id: String::new(),
+            name: name.into(),
+            parent_id: None,
+            filter,
+        })
+        .await?
+        .id)
+}
+#[tokio::test]
+async fn captures_move_to_the_collector_folder_with_their_folders_and_tags() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let directory = temp.path().join("library");
+    let cat = Catalog::open(&directory).await?;
+    let collected = std::path::PathBuf::from(
+        cat.set_collector_folder(&temp.path().join("Collected").to_string_lossy())
+            .await?,
+    );
+    image::RgbImage::new(2, 2).save(collected.join("画像.png"))?;
+    let board = folder(&cat, "参考", None).await?;
+    let smart = folder(&cat, "条件", Some(catalog::search::Filter::Trash {})).await?;
+
+    let mut sorted = capture(temp.path(), "画像.png")?;
+    sorted.folders = vec![board.clone(), smart, "存在しない".into(), board.clone()];
+    sorted.tags = vec!["参考".into(), " 色 ".into(), "参考".into(), "".into()];
+    enqueue(&directory, sorted.clone())?;
+    let loose = capture(temp.path(), "そのまま.png")?;
+    enqueue(&directory, loose.clone())?;
+
+    let batch = cat.process_collector().await?;
+    assert_eq!(batch.paths.len(), 2);
+    assert_eq!(batch.warnings.len(), 2, "{:?}", batch.warnings);
+    // Moved out of Downloads without replacing the file already there.
+    assert!(!std::path::Path::new(&sorted.file_path).exists());
+    assert!(!std::path::Path::new(&loose.file_path).exists());
+    assert!(collected.join("画像 (2).png").exists());
+    assert!(collected.join("そのまま.png").exists());
+    let entries = cat.collector_entries(None, 0).await?.items;
+    let entry = entries.iter().find(|e| e.id == sorted.id).unwrap();
+    assert!(entry.file_path.ends_with("画像 (2).png"));
+    let asset = cat.asset(entry.asset_id.as_ref().unwrap()).await?;
+    assert_eq!(asset.tags, "参考,色");
+    assert_eq!(asset.name, "収集した画像😀.png");
+    assert_eq!(
+        cat.asset_collections(&asset.id)
+            .await?
+            .iter()
+            .map(|c| c.id.clone())
+            .collect::<Vec<_>>(),
+        vec![board]
+    );
+    // Without a folder it waits in 「インポート」.
+    let inbox = cat
+        .search(catalog::search::SearchRequest {
+            filter: catalog::search::Filter::Inbox {},
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(inbox.total, 1);
+    assert!(inbox.items[0].path.ends_with("そのまま.png"));
+    // Too many folders or a tag with a comma is refused by the host.
+    let mut bad = capture(temp.path(), "x.png")?;
+    bad.tags = vec!["a,b".into()];
+    assert!(enqueue(&directory, bad.clone()).is_err());
+    bad.tags = vec![];
+    bad.folders = (0..21).map(|i| i.to_string()).collect();
+    assert!(enqueue(&directory, bad).is_err());
+    Ok(())
+}
+#[tokio::test]
+async fn an_interrupted_move_finishes_after_a_restart() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let directory = temp.path().join("library");
+    let cat = Catalog::open(&directory).await?;
+    let collected = std::path::PathBuf::from(
+        cat.set_collector_folder(&temp.path().join("Collected").to_string_lossy())
+            .await?,
+    );
+    let moved = capture(temp.path(), "移動済み.png")?;
+    let copied = capture(temp.path(), "コピー済み.png")?;
+    // As if the app stopped right after moving one file, and after copying the
+    // other to another drive while the original is still there.
+    for (req, name, keep) in [
+        (&moved, "移動済み.png", false),
+        (&copied, "コピー済み.png", true),
+    ] {
+        enqueue(&directory, req.clone())?;
+        let target = collected.join(name);
+        std::fs::copy(&req.file_path, &target)?;
+        if !keep {
+            std::fs::remove_file(&req.file_path)?;
+        }
+        let envelope = std::fs::read_to_string(
+            directory
+                .join("collector-inbox")
+                .join(format!("{}.json", req.id)),
+        )?;
+        sqlx::query(
+            "INSERT INTO collector_imports(id,payload,received_ms,destination) VALUES(?,?,0,?)",
+        )
+        .bind(&req.id)
+        .bind(envelope)
+        .bind(target.to_string_lossy().as_ref())
+        .execute(&cat.db)
+        .await?;
+    }
+    cat.db.close().await;
+    let cat = Catalog::open(&directory).await?;
+    let batch = cat.process_collector().await?;
+    assert_eq!(batch.paths.len(), 2, "{:?}", batch.warnings);
+    assert!(!std::path::Path::new(&copied.file_path).exists());
+    assert_eq!(cat.query("".into(), 0, None).await?.total, 2);
+    for name in ["移動済み.png", "コピー済み.png"] {
+        assert!(collected.join(name).exists());
+    }
+    Ok(())
+}
+#[tokio::test]
+async fn the_host_reads_folders_and_tags_while_the_app_is_closed() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let directory = temp.path().join("library");
+    // The host is a plain program, so it reads outside any async runtime.
+    let read = |directory: std::path::PathBuf| {
+        tokio::task::spawn_blocking(move || read_catalog(&directory))
+    };
+    assert_eq!(read(directory.clone()).await??, CollectorCatalog::default());
+    let cat = Catalog::open(&directory).await?;
+    let parent = folder(&cat, "作品", None).await?;
+    cat.save_collection(catalog::collections::Collection {
+        id: String::new(),
+        name: "人物".into(),
+        parent_id: Some(parent),
+        filter: None,
+    })
+    .await?;
+    folder(&cat, "条件", Some(catalog::search::Filter::Trash {})).await?;
+    let mut tx = cat.db.begin().await?;
+    for (i, tags) in ["青,赤", "青", "青,緑"].iter().enumerate() {
+        sqlx::query("INSERT INTO assets(id,path,name,tags) VALUES(?,?,?,?)")
+            .bind(i.to_string())
+            .bind(format!("C:\\x\\{i}.png"))
+            .bind("x")
+            .bind(tags)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    cat.db.close().await;
+    let catalog = read(directory.clone()).await??;
+    assert_eq!(
+        catalog
+            .folders
+            .iter()
+            .map(|f| (f.name.as_str(), f.parent_id.is_some()))
+            .collect::<Vec<_>>(),
+        vec![("人物", true), ("作品", false)]
+    );
+    assert_eq!(catalog.tags, vec!["青", "緑", "赤"]);
+    let reply = serde_json::to_value(CollectorReply {
+        catalog: Some(catalog),
+        ..CollectorReply::success(None)
+    })?;
+    assert_eq!(reply["catalog"]["tags"][0], "青");
+    assert!(serde_json::to_value(CollectorReply::success(None))?
+        .get("catalog")
+        .is_none());
+    Ok(())
+}
+#[tokio::test]
+async fn upgrading_puts_earlier_captures_without_a_folder_in_imports() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let directory = temp.path().join("library");
+    let path = temp.path().join("download.png");
+    image::RgbImage::new(2, 3).save(&path)?;
+    enqueue(&directory, request(&path))?;
+    let cat = Catalog::open(&directory).await?;
+    cat.process_collector().await?;
+    sqlx::raw_sql("UPDATE assets SET inbox_ms=NULL; PRAGMA user_version=19;")
+        .execute(&cat.db)
+        .await?;
+    cat.db.close().await;
+    let cat = Catalog::open(&directory).await?;
+    assert_eq!(cat.count(&catalog::search::Filter::Inbox {}).await?, 1);
     Ok(())
 }

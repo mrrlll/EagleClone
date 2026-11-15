@@ -250,7 +250,7 @@ pub(crate) fn validate_filename(name: &str) -> Result<()> {
     Ok(())
 }
 #[cfg(windows)]
-fn move_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn move_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     let from: Vec<_> = source.as_os_str().encode_wide().chain(Some(0)).collect();
     let to: Vec<_> = target.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -264,11 +264,11 @@ fn move_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 #[cfg(not(windows))]
-fn move_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn move_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
     std::fs::hard_link(source, target)?;
     std::fs::remove_file(source)
 }
-fn same_volume_error(error: &std::io::Error) -> bool {
+pub(crate) fn same_volume_error(error: &std::io::Error) -> bool {
     #[cfg(windows)]
     {
         error.raw_os_error() == Some(17)

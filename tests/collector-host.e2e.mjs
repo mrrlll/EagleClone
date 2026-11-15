@@ -55,6 +55,11 @@ test("実Nativeホストは許可Originだけを受け付け、状態確認や�
   assert.equal((await host(directory, origin, oversized)).ok, false);
   assert.equal((await host(directory, origin, Buffer.from([1, 0]))).ok, false);
   assert.equal((await host(directory, origin, frame({ command: "status", unexpected: true }))).ok, false);
+  // The folders and tags to save into; with no library yet, an empty list and nothing created.
+  const listed = await host(directory, origin, frame({ command: "catalog" }));
+  assert.equal(listed.ok, true, listed.error);
+  assert.deepEqual(listed.catalog, { folders: [], tags: [] });
+  assert.equal((await host(directory, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/", frame({ command: "catalog" }))).catalog, undefined);
   assert.deepEqual(await readdir(directory), []);
   console.log(`Native host verification: ${directory}`);
 });

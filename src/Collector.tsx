@@ -1,5 +1,6 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import type { CollectorPage } from "./generated/CollectorPage";
@@ -87,6 +88,21 @@ export function CollectorPanel({
     enabled: open,
     refetchInterval: open ? 2000 : false,
   });
+  const folder = useQuery({
+    queryKey: ["collectorFolder"],
+    queryFn: () => invoke("collector_folder"),
+    enabled: open,
+  });
+  async function chooseFolder() {
+    try {
+      const path = await openDialog({ directory: true, multiple: false });
+      if (!path || Array.isArray(path)) return;
+      await invoke("set_collector_folder", { path });
+      await qc.invalidateQueries({ queryKey: ["collectorFolder"] });
+    } catch (error) {
+      setMessage(String(error));
+    }
+  }
   async function perform(
     command: "retry_collector" | "discard_collector",
     id: string,
@@ -131,8 +147,21 @@ export function CollectorPanel({
         <Dialog.Content className="operation-dialog collector-dialog">
           <Dialog.Title>ブラウザーからの収集</Dialog.Title>
           <Dialog.Description>
-            保存済みの画像を自動で参照登録します。アプリが閉じている間の受信も起動後に取り込みます。保存済みファイルはここから削除しません。
+            ブラウザーで保存した画像は、ダウンロードフォルダから下の保存先へ移して登録します。アプリが閉じている間の受信も起動後に取り込みます。フォルダを選ばずに保存したものは「インポート」に入ります。
           </Dialog.Description>
+          <div className="collector-folder">
+            <span>保存先</span>
+            <code title={folder.data ?? ""}>
+              {folder.data ?? "ダウンロードした場所のまま"}
+            </code>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void chooseFolder()}
+            >
+              変更…
+            </button>
+          </div>
           <div className="collection-actions">
             <button disabled={busy} onClick={() => void setup(false)}>
               Chrome／Edgeとの連携を設定
@@ -152,7 +181,7 @@ export function CollectorPanel({
               <article key={entry.id}>
                 <CaptureLink entry={entry} onError={onError} />
                 <span className="capture-url" title={entry.file_path}>
-                  収集時の保存先: {entry.file_path}
+                  保存先: {entry.file_path}
                 </span>
                 {entry.error ? (
                   <>

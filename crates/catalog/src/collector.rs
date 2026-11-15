@@ -40,13 +40,36 @@ pub struct CollectorRequest {
     pub page_url: Option<String>,
     pub page_title: String,
     pub kind: CaptureKind,
+    /// Folders (collection ids) to put the file in. None: 「インポート」.
+    #[serde(default)]
+    pub folders: Vec<String>,
+    /// Tags added to the file.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 #[derive(Serialize, Deserialize, TS)]
 #[serde(tag = "command", rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 pub enum CollectorMessage {
     Status {},
-    Collect { request: CollectorRequest },
+    Collect {
+        request: CollectorRequest,
+    },
+    /// The folders and tags to choose from when saving.
+    Catalog {},
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+pub struct CollectorFolder {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS, PartialEq)]
+pub struct CollectorCatalog {
+    /// Ordinary folders (smart folders choose their files by rule).
+    pub folders: Vec<CollectorFolder>,
+    /// Tags in use, most used first.
+    pub tags: Vec<String>,
 }
 #[derive(Serialize, Deserialize, TS)]
 pub struct CollectorReply {
@@ -55,6 +78,9 @@ pub struct CollectorReply {
     pub error: Option<String>,
     pub version: String,
     pub isolated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub catalog: Option<CollectorCatalog>,
 }
 impl CollectorReply {
     pub fn success(id: Option<String>) -> Self {
@@ -64,6 +90,7 @@ impl CollectorReply {
             error: None,
             version: env!("CARGO_PKG_VERSION").into(),
             isolated: false,
+            catalog: None,
         }
     }
     pub fn error(error: String) -> Self {
@@ -73,8 +100,125 @@ impl CollectorReply {
             error: Some(error.chars().take(2000).collect()),
             version: env!("CARGO_PKG_VERSION").into(),
             isolated: false,
+            catalog: None,
         }
     }
+}
+/// `ui_state` key of the folder browser captures are moved to.
+pub const FOLDER_KEY: &str = "collector-folder";
+/// A name in `folder` that is not taken: "name.png", "name (2).png", ...
+fn free_name(folder: &Path, name: &str) -> PathBuf {
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if r#"<>:"/\|?*"#.contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let path = Path::new(&name);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "image".into());
+    let extension = path
+        .extension()
+        .map(|s| format!(".{}", s.to_string_lossy()))
+        .unwrap_or_default();
+    let mut candidate = folder.join(format!("{stem}{extension}"));
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = folder.join(format!("{stem} ({n}){extension}"));
+        n += 1;
+    }
+    candidate
+}
+/// Moves without replacing anything; across drives it copies, flushes, and
+/// only then removes the original.
+fn move_capture(from: &Path, to: &Path) -> Result<()> {
+    match crate::operations::move_no_replace(from, to) {
+        Ok(()) => return Ok(()),
+        Err(error) if !crate::operations::same_volume_error(&error) => {
+            return Err(error).context("保存先のフォルダへ移せません")
+        }
+        Err(_) => {}
+    }
+    let parent = to.parent().context("保存先がありません")?;
+    let partial = parent.join(format!(".{}.part", uuid::Uuid::new_v4()));
+    let result = (|| -> Result<()> {
+        let mut input = File::open(from)?;
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&partial)?;
+        let copied = std::io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
+        drop(output);
+        ensure!(
+            copied == std::fs::metadata(from)?.len(),
+            "コピーが途中で終わりました"
+        );
+        crate::operations::move_no_replace(&partial, to)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    result?;
+    std::fs::remove_file(from)?;
+    Ok(())
+}
+const MAX_FOLDERS: usize = 20;
+const MAX_TAGS: usize = 64;
+/// Reads the folders and tags straight from the library file, so the browser
+/// can offer them while the app is closed. Nothing is written.
+pub fn read_catalog(directory: &Path) -> Result<CollectorCatalog> {
+    let file = directory.join("catalog.sqlite");
+    if !file.exists() {
+        return Ok(CollectorCatalog::default());
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&file)
+            .read_only(true)
+            .busy_timeout(std::time::Duration::from_secs(2));
+        let db = sqlx::SqlitePool::connect_with(options).await?;
+        let folders = sqlx::query(
+            "SELECT id,name,parent_id FROM collections WHERE filter IS NULL ORDER BY name COLLATE NOCASE LIMIT 5000",
+        )
+        .fetch_all(&db)
+        .await?
+        .iter()
+        .map(|r| CollectorFolder {
+            id: r.get("id"),
+            name: r.get("name"),
+            parent_id: r.get("parent_id"),
+        })
+        .collect();
+        let mut counts = std::collections::HashMap::<String, u32>::new();
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL",
+        )
+        .fetch_all(&db)
+        .await?;
+        for tags in rows {
+            for tag in tags.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+                *counts.entry(tag.to_owned()).or_default() += 1;
+            }
+        }
+        db.close().await;
+        let mut tags: Vec<_> = counts.into_iter().collect();
+        tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        Ok(CollectorCatalog {
+            folders,
+            tags: tags.into_iter().take(500).map(|(tag, _)| tag).collect(),
+        })
+    })
 }
 pub fn read_frame(reader: &mut impl Read) -> Result<Option<Vec<u8>>> {
     let mut header = [0; 4];
@@ -147,6 +291,33 @@ fn validate(mut request: CollectorRequest) -> Result<CollectorRequest> {
     request.display_name = request.display_name.trim().into();
     request.image_url = web_url(request.image_url)?;
     request.page_url = web_url(request.page_url)?;
+    ensure!(
+        request.folders.len() <= MAX_FOLDERS
+            && request
+                .folders
+                .iter()
+                .all(|f| !f.is_empty() && f.len() <= 64),
+        "保存先のフォルダは{MAX_FOLDERS}個まで指定できます"
+    );
+    let mut unique = std::collections::HashSet::new();
+    request.folders.retain(|f| unique.insert(f.clone()));
+    ensure!(
+        request.tags.len() <= MAX_TAGS,
+        "タグは{MAX_TAGS}個まで指定できます"
+    );
+    let mut unique = std::collections::HashSet::new();
+    let mut tags = vec![];
+    for tag in &request.tags {
+        let tag = tag.trim();
+        ensure!(
+            tag.chars().count() <= 64 && !tag.contains(','),
+            "タグは64文字までで、カンマは使えません"
+        );
+        if !tag.is_empty() && unique.insert(tag.to_owned()) {
+            tags.push(tag.to_owned());
+        }
+    }
+    request.tags = tags;
     Ok(request)
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -366,7 +537,10 @@ impl Catalog {
             let r = envelope.request;
             items.push(CollectorEntry {
                 id: r.id,
-                file_path: r.file_path,
+                // Where the file is now, once it has been moved.
+                file_path: row
+                    .get::<Option<String>, _>("destination")
+                    .unwrap_or(r.file_path),
                 display_name: r.display_name,
                 page_title: r.page_title,
                 image_url: r.image_url,
@@ -382,26 +556,138 @@ impl Catalog {
             items,
         })
     }
-    async fn import_envelope(&self, envelope: &Envelope) -> Result<String> {
-        let (path, _held, fingerprint) = source(&self.directory, &envelope.request)?;
+    /// Where browser captures are moved after download. Without a setting they
+    /// stay where the browser saved them.
+    pub async fn collector_folder(&self) -> Result<Option<PathBuf>> {
+        Ok(self
+            .ui_state(FOLDER_KEY)
+            .await?
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from))
+    }
+    pub async fn set_collector_folder(&self, path: &str) -> Result<String> {
+        let path = PathBuf::from(path);
+        ensure!(
+            path.is_absolute(),
+            "保存先のフォルダを絶対パスで指定してください"
+        );
+        std::fs::create_dir_all(&path).context("保存先のフォルダを作れません")?;
+        let path = path.canonicalize()?;
+        ensure!(
+            !path.starts_with(&self.directory) && !storage::is_recycle_path(&path),
+            "アプリの管理フォルダやごみ箱は保存先にできません"
+        );
+        let text = path.to_string_lossy().to_string();
+        self.save_ui_state(FOLDER_KEY, &text).await?;
+        Ok(text)
+    }
+    /// Moves a downloaded capture into the collector folder. The destination is
+    /// recorded first, so a move cut short by a crash is finished next time.
+    async fn settle(&self, envelope: &Envelope) -> Result<PathBuf> {
+        let request = &envelope.request;
+        let folder = self.collector_folder().await?;
+        let recorded: Option<String> =
+            sqlx::query_scalar("SELECT destination FROM collector_imports WHERE id=?")
+                .bind(&request.id)
+                .fetch_optional(&self.db)
+                .await?
+                .flatten();
+        let original = Path::new(&request.file_path);
+        if let Some(target) = recorded.map(PathBuf::from) {
+            let arrived = std::fs::metadata(&target)
+                .is_ok_and(|m| m.is_file() && m.len() == envelope.fingerprint.size);
+            if arrived && !original.exists() {
+                return Ok(target);
+            }
+            if arrived {
+                // Copied across drives but the original was not removed yet.
+                let (path, held, fingerprint) = source(&self.directory, request)?;
+                ensure!(
+                    fingerprint == envelope.fingerprint,
+                    "収集後にファイルが変更されました。内容を確認して現在のファイルで再試行してください"
+                );
+                drop(held);
+                std::fs::remove_file(path)?;
+                return Ok(target);
+            }
+        }
+        let (path, held, fingerprint) = source(&self.directory, request)?;
         ensure!(
             fingerprint == envelope.fingerprint,
             "収集後にファイルが変更されました。内容を確認して現在のファイルで再試行してください"
         );
+        let Some(folder) = folder else {
+            return Ok(path);
+        };
+        if path.parent() == Some(folder.as_path()) {
+            return Ok(path);
+        }
+        std::fs::create_dir_all(&folder).context("保存先のフォルダを作れません")?;
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let name = name
+            .strip_prefix(&format!("{}-", request.id))
+            .unwrap_or(&name)
+            .to_owned();
+        let target = free_name(&folder, &name);
+        sqlx::query("INSERT INTO collector_imports(id,payload,received_ms,asset_id,error,destination) VALUES(?,?,?,NULL,NULL,?) ON CONFLICT(id) DO UPDATE SET destination=excluded.destination")
+            .bind(&request.id).bind(serde_json::to_string(envelope)?).bind(envelope.received_ms).bind(target.to_string_lossy().as_ref()).execute(&self.db).await?;
+        drop(held);
+        let (from, to) = (path.clone(), target.clone());
+        tokio::task::spawn_blocking(move || move_capture(&from, &to)).await??;
+        Ok(target)
+    }
+    async fn import_envelope(&self, envelope: &Envelope) -> Result<(String, Vec<String>)> {
+        let request = &envelope.request;
+        let path = self.settle(envelope).await?;
         self.index(path.clone(), false).await?;
-        let _mutation = self.mutation_gate.write().await;
         let asset_id: String = sqlx::query_scalar("SELECT id FROM assets WHERE path=?")
             .bind(path.to_string_lossy().as_ref())
             .fetch_one(&self.db)
             .await?;
-        let mut tx = self.db.begin().await?;
-        sqlx::query("UPDATE assets SET name=?,search=? WHERE id=? AND name=? AND tags='' AND note='' AND rating=0")
-            .bind(&envelope.request.display_name).bind(normalized(&format!("{} {}",envelope.request.display_name,path.display())))
-            .bind(&asset_id).bind(path.file_name().unwrap().to_string_lossy().as_ref()).execute(&mut *tx).await?;
+        {
+            let _mutation = self.mutation_gate.write().await;
+            sqlx::query("UPDATE assets SET name=?,search=? WHERE id=? AND name=? AND tags='' AND note='' AND rating=0")
+                .bind(&request.display_name).bind(normalized(&format!("{} {}",request.display_name,path.display())))
+                .bind(&asset_id).bind(path.file_name().unwrap().to_string_lossy().as_ref()).execute(&self.db).await?;
+        }
+        // Everything below repeats safely if it is interrupted, so the import is
+        // marked done only once the folders and tags are in place.
+        let mut warnings = vec![];
+        let selection = || crate::selection::Selection::Ids {
+            ids: vec![asset_id.clone()],
+        };
+        if !request.tags.is_empty() {
+            self.update_selection(
+                selection(),
+                crate::selection::MetadataPatch {
+                    tags: Some(crate::selection::TagChange::Add {
+                        values: request.tags.clone(),
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
+        let mut placed = false;
+        for folder in &request.folders {
+            match self
+                .assign_selection(folder.clone(), selection(), false)
+                .await
+            {
+                Ok(_) => placed = true,
+                Err(_) => warnings.push(format!(
+                    "「{}」の保存先フォルダが見つからないため、インポートに入れました",
+                    request.display_name
+                )),
+            }
+        }
+        if !placed {
+            // Received before the file was indexed, so a retry still counts as new.
+            self.enter_inbox(&path, envelope.received_ms).await?;
+        }
         sqlx::query("INSERT INTO collector_imports(id,payload,received_ms,asset_id,error) VALUES(?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET asset_id=excluded.asset_id,error=NULL")
-            .bind(&envelope.request.id).bind(serde_json::to_string(envelope)?).bind(envelope.received_ms).bind(&asset_id).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(path.to_string_lossy().into())
+            .bind(&request.id).bind(serde_json::to_string(envelope)?).bind(envelope.received_ms).bind(&asset_id).execute(&self.db).await?;
+        Ok((path.to_string_lossy().into(), warnings))
     }
     pub async fn process_collector(&self) -> Result<CollectorBatch> {
         let _gate = self.collector_gate.lock().await;
@@ -488,8 +774,9 @@ impl Catalog {
                 }
             }
             match self.import_envelope(&envelope).await {
-                Ok(source) => {
+                Ok((source, warnings)) => {
                     batch.paths.push(source);
+                    batch.warnings.extend(warnings);
                     tokio::fs::remove_file(path).await?;
                 }
                 Err(error) => {

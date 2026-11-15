@@ -786,6 +786,10 @@ test(
         async () => (await desktop.$$(".tile")).length === expected - placed,
         { timeout: 15_000, timeoutMsg: "インポート does not list the captures" },
       );
+      await desktop.waitUntil(
+        async () => (await desktop.$$(".tile img")).length === expected - placed,
+        { timeout: 60_000, timeoutMsg: "Thumbnails of the captures are missing" },
+      );
       await desktop.saveScreenshot(join(run, "desktop-imports.png"));
       await desktop.$(".tile").click();
       await desktop.$(".capture-source").waitForDisplayed();

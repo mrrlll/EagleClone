@@ -1144,7 +1144,12 @@ fn main() {
                 // (beside the library for isolated test runs) unless the user
                 // chose another folder.
                 if cat.collector_folder().await?.is_none() {
-                    let default = if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
+                    // Release builds must not contain the test override's name.
+                    #[cfg(any(debug_assertions, feature = "test-support"))]
+                    let isolated = std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some();
+                    #[cfg(not(any(debug_assertions, feature = "test-support")))]
+                    let isolated = false;
+                    let default = if isolated {
                         dir.parent().unwrap_or(&dir).join("Collected")
                     } else {
                         app.path().picture_dir()?.join("EagleClone")

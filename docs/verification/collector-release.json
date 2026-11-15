@@ -1,37 +1,49 @@
 {
-  "verifiedAt": "2026-11-12T01:05:43.912Z",
+  "verifiedAt": "2026-11-15T11:00:36.010Z",
   "testDirectoryOverrideStringAbsent": true,
   "extensionId": "dplpdcaobkfilkiinmfjmiffhigdchoh",
   "artifacts": [
     {
       "file": "eagleclone.exe",
-      "size": 28613120,
-      "modifiedAt": "2026-11-12T01:05:31.128Z",
-      "sha256": "9c8205175b5779ba0fc07cd706ada704ab995463150f29fcae838f3c91a3d8ab"
+      "size": 38830080,
+      "modifiedAt": "2026-11-15T11:00:34.253Z",
+      "sha256": "80e20455b325e9c3abcc48a998524f997d886d4c37bd206c18b75a4f9eaa549c"
     },
     {
       "file": "eagleclone-collector-host.exe",
-      "size": 2280960,
-      "modifiedAt": "2026-11-10T11:42:58.880Z",
-      "sha256": "78042b17010f997aa8f9f4b8294f7fb18056986d720e67e37ca75ed2a9840a8b"
+      "size": 3553792,
+      "modifiedAt": "2026-11-15T10:42:29.436Z",
+      "sha256": "4df0f04334be79b6c7be749e27dcc33516fb0c24bb783b89969fac169ed41a6b"
     },
     {
       "file": "browser-extension/manifest.json",
-      "size": 968,
-      "modifiedAt": "2026-11-10T07:14:53.416Z",
-      "sha256": "95c34ae7ff3c657422a76ff5df1a008119433a661c36c70c56ffddf39459d77a"
+      "size": 1611,
+      "modifiedAt": "2026-11-15T10:40:56.121Z",
+      "sha256": "1b0d4a4d0f4ff4e2f014affc069d652f2f35841e41e2079ed326e2871c755e26"
     },
     {
       "file": "browser-extension/background.js",
-      "size": 8533,
-      "modifiedAt": "2026-11-10T07:14:53.403Z",
-      "sha256": "b7fb69b7cc5d54a729d9d839665d9272aadf179959b0a4bca157f9d34a5b128d"
+      "size": 16643,
+      "modifiedAt": "2026-11-15T10:40:55.941Z",
+      "sha256": "2e6fad1212aa0e5500620dd70c3d845615bf83bf6d2eae57dfbc80443c7e72dc"
     },
     {
       "file": "browser-extension/popup.js",
-      "size": 4994,
-      "modifiedAt": "2026-11-10T07:14:53.404Z",
-      "sha256": "527c48d3ffd5ee6d0cce17d0094f9a5c73b304f30ed20f7e6d373790fa4e8a51"
+      "size": 3620,
+      "modifiedAt": "2026-11-15T10:40:55.941Z",
+      "sha256": "bd5e4d9b9b2146e919bb15f67dd03592dc532dd9aaed6f1d0753e4f977db9eb4"
+    },
+    {
+      "file": "browser-extension/options.js",
+      "size": 2303,
+      "modifiedAt": "2026-11-15T10:40:55.940Z",
+      "sha256": "48b95f6c8d8095ee564184d5de8457899cfdbfd87cb8ddf47a396c93a0da0c7e"
+    },
+    {
+      "file": "browser-extension/content.js",
+      "size": 25626,
+      "modifiedAt": "2026-11-15T10:40:56.120Z",
+      "sha256": "2470b4bf9d683d521a4cf0808fcfcc917ff01e4284417e1649ad7d823d951643"
     }
   ]
 }

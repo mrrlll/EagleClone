@@ -935,8 +935,12 @@ fn main() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    // The `devtools` feature is for plugins being developed (see
+    // `open_plugin_devtools`); the app's own window keeps them to debug builds.
+    for window in &mut context.config_mut().app.windows {
+        window.devtools = Some(cfg!(debug_assertions));
+    }
     #[cfg(any(debug_assertions, feature = "test-support"))]
     if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
         for window in &mut context.config_mut().app.windows {

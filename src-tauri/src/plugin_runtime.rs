@@ -140,6 +140,7 @@ pub async fn forget_plugin(app: &tauri::AppHandle, id: &str) {
         WebviewUrl::CustomProtocol(url),
     )
     .visible(false)
+    .devtools(false)
     .on_navigation(|url| url.path().starts_with("/_forget/"))
     .on_page_load(move |_, payload| {
         if payload.event() == tauri::webview::PageLoadEvent::Finished {

@@ -87,6 +87,7 @@ export type Commands = {
   get_asset: { args: { id: string }; result: Asset; error: AppError };
   get_preferences: { args: Record<string, never>; result: DisplayPreferences | null; error: AppError };
   install_plugin: { args: { path: string }; result: string; error: AppError };
+  leave_inbox: { args: { selection: Selection }; result: number; error: AppError };
   link_review_count: { args: Record<string, never>; result: number; error: AppError };
   link_reviews: { args: { offset: number }; result: LinkReviewPage; error: AppError };
   list_folders: { args: { path: string }; result: Array<FolderEntry>; error: AppError };

@@ -42,6 +42,7 @@ mod tracking;
 pub mod video;
 pub mod audio;
 pub mod fonts;
+mod inbox;
 pub mod watch;
 #[derive(Clone, Serialize, Deserialize, Debug, Default, PartialEq, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -212,8 +213,13 @@ impl Catalog {
                         count += 1;
                     }
                 }
-            } else if self.index(path, true).await? {
-                count += 1;
+            } else {
+                // A single file has no folder of its own, so it waits in 「インポート」.
+                let since = inbox::now_ms();
+                if self.index(path.clone(), true).await? {
+                    count += 1;
+                }
+                self.enter_inbox(&path, since).await?;
             }
         }
         Ok(count)

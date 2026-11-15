@@ -7,6 +7,7 @@ import { useLocationHistory } from "../useLocationHistory";
 
 export type LibraryView =
   | "all"
+  | "imports"
   | "uncategorized"
   | "untagged"
   | "recent"
@@ -17,6 +18,7 @@ export type LibraryView =
 
 /** The extra rule each fixed sidebar view adds to the search. */
 export const viewFilters: Partial<Record<LibraryView, Filter>> = {
+  imports: { kind: "inbox" },
   uncategorized: { kind: "folders", op: "empty", ids: [] },
   untagged: { kind: "tags", op: "empty", values: [] },
   missing: { kind: "missing", value: true },
@@ -55,6 +57,7 @@ export function locationTitle(location: LibraryLocation) {
   if (location.source)
     return location.source.split(/[\\/]/).at(-1) ?? location.source;
   if (location.tag) return "# " + location.tag;
+  if (location.libraryView === "imports") return "インポート";
   if (location.libraryView === "uncategorized") return "未分類";
   if (location.libraryView === "untagged") return "タグなし";
   if (location.libraryView === "missing") return "リンク切れ";
@@ -69,6 +72,7 @@ export function locationTitle(location: LibraryLocation) {
 const STATE_KEY = "location";
 const views = new Set<LibraryView>([
   "all",
+  "imports",
   "uncategorized",
   "untagged",
   "recent",

@@ -110,6 +110,7 @@ export function ContextActions({
   fileAction,
   onFileAction,
   inTrash,
+  inImports,
   onTrashAction,
 }: {
   target: ContextTarget | null;
@@ -125,6 +126,8 @@ export function ContextActions({
   onFileAction: (action: FileAction | null) => void;
   /** The list is showing the in-app trash. */
   inTrash: boolean;
+  /** The list is showing 「インポート」. */
+  inImports: boolean;
   onTrashAction: (
     action: "trash" | "restore" | "purge",
     selection: Selection,
@@ -296,6 +299,19 @@ export function ContextActions({
                     selection,
                     remove: true,
                   });
+                  await refresh();
+                },
+              },
+            ]
+          : []),
+        ...(inImports
+          ? [
+              {
+                id: "leave-inbox",
+                label: "インポートから外す",
+                icon: "download" as const,
+                run: async () => {
+                  await invoke("leave_inbox", { selection });
                   await refresh();
                 },
               },

@@ -497,6 +497,10 @@ impl Catalog {
             binds(&mut q, chunk);
             q.build().execute(&mut *tx).await?;
         }
+        if !remove {
+            // Put in a folder, so it has been sorted out of 「インポート」.
+            crate::inbox::leave(&mut tx, &ids).await?;
+        }
         tx.commit().await?;
         Ok(ids.len() as u32)
     }

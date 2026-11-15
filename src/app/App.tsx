@@ -150,11 +150,23 @@ export function App() {
   const library = useLibraryLocation(resetPage);
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
-  // Two views decide their own order: shuffled, or most recently opened first.
+  // Three views decide their own order: shuffled, most recently opened first,
+  // or newest arrival in 「インポート」 first.
   const random = libraryView === "random";
   const recent = libraryView === "recent";
-  const sort = random ? "random" : recent ? "used" : preferences.sort;
-  const descending = random ? false : recent ? true : preferences.descending;
+  const imports = libraryView === "imports";
+  const sort = random
+    ? "random"
+    : recent
+      ? "used"
+      : imports
+        ? "imported"
+        : preferences.sort;
+  const descending = random
+    ? false
+    : recent || imports
+      ? true
+      : preferences.descending;
   const inTrash = libraryView === "trash";
   const tagManager = libraryView === "tags";
   const reshuffle = () => setSeed(Math.floor(Math.random() * 2 ** 31));
@@ -1263,6 +1275,7 @@ export function App() {
         fileAction={contextFileAction}
         onFileAction={setContextFileAction}
         inTrash={inTrash}
+        inImports={imports}
         onTrashAction={(action, target) => void trashAction(action, target)}
       />
       {confirm && (

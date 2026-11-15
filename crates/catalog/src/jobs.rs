@@ -593,6 +593,10 @@ impl JobManager {
         } else {
             vec![]
         };
+        // Files registered one by one (not as part of a folder) wait in
+        // 「インポート」 when they are new to the library.
+        let started = crate::inbox::now_ms();
+        let mut loose = HashSet::new();
         match request {
             JobRequest::Register { paths } | JobRequest::Changes { paths } => {
                 for raw in paths {
@@ -627,6 +631,9 @@ impl JobManager {
                                 if !known {
                                     continue;
                                 }
+                            }
+                            if matches!(request, JobRequest::Register { .. }) && path.is_file() {
+                                loose.insert(path.clone());
                             }
                             roots.push(path);
                         }
@@ -763,8 +770,14 @@ impl JobManager {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            if let Err(error) = self.catalog.index(path.clone(), false).await {
-                self.failure(id, path.to_string_lossy().into(), format!("{error:#}"));
+            match self.catalog.index(path.clone(), false).await {
+                Err(error) => self.failure(id, path.to_string_lossy().into(), format!("{error:#}")),
+                Ok(_) if loose.contains(path) => {
+                    if let Err(error) = self.catalog.enter_inbox(path, started).await {
+                        self.failure(id, path.to_string_lossy().into(), format!("{error:#}"));
+                    }
+                }
+                Ok(_) => {}
             }
             self.edit(id, |j| j.done += 1);
             while tasks.len() < 2 {

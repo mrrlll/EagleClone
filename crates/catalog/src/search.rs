@@ -113,6 +113,8 @@ pub enum Filter {
     Trash {},
     /// Files that have been opened (previewed or opened in another app).
     Used {},
+    /// 「インポート」: files added without a folder that have not been sorted yet.
+    Inbox {},
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -172,6 +174,8 @@ pub enum Sort {
     Random,
     /// When the file was last opened.
     Used,
+    /// When the file arrived in 「インポート」.
+    Imported,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
 pub struct SearchRequest {
@@ -275,6 +279,9 @@ fn predicate_with_color(
         }
         Filter::Used {} => {
             q.push("a.used_ms IS NOT NULL");
+        }
+        Filter::Inbox {} => {
+            q.push("a.inbox_ms IS NOT NULL");
         }
         Filter::Not { rule } => {
             q.push("NOT COALESCE(");
@@ -615,6 +622,7 @@ pub(crate) fn sort_value(request: &SearchRequest, alias: &str) -> String {
         // A multiplicative hash of the row number: cheap, stable for one seed,
         // and different for each seed. The seed is an integer, never text.
         Sort::Used => format!("{alias}.used_ms"),
+        Sort::Imported => format!("{alias}.inbox_ms"),
         Sort::Random => {
             // The seed is scrambled here, then used as a multiplier and an XOR
             // mask modulo the prime 2^31-1, so each seed gives its own order
@@ -676,7 +684,7 @@ fn sort_index(sort: &Sort) -> Option<&'static str> {
         Sort::Width => "asset_width",
         Sort::Height => "asset_height",
         Sort::AspectRatio => "asset_aspect",
-        Sort::Random | Sort::Used => return None,
+        Sort::Random | Sort::Used | Sort::Imported => return None,
     })
 }
 

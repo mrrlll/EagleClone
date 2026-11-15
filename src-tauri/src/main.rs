@@ -442,6 +442,10 @@ async fn assign_selection(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn leave_inbox(cat: State<'_, SharedCatalog>, selection: Selection) -> Result<u32, AppError> {
+    cat.leave_inbox(selection).await.map_err(command_error)
+}
+#[tauri::command]
 async fn font_info(
     cat: State<'_, SharedCatalog>,
     id: String,
@@ -1288,6 +1292,7 @@ fn main() {
             rename_tag,
             delete_tag,
             assign_selection,
+            leave_inbox,
             list_folders,
             create_subfolder,
             selection_paths,

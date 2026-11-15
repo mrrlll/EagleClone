@@ -378,6 +378,37 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
             .execute(db)
             .await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(db)
+        .await?;
+    if version < 20 {
+        // 「インポート」: files added without a folder wait here until they are
+        // put in one. Browser captures also note where the app moved them, so
+        // an interrupted move can be finished after a restart.
+        backup(db, dir, true).await?;
+        let mut tx = db.begin().await?;
+        let has = |rows: &[sqlx::sqlite::SqliteRow], name: &str| {
+            rows.iter().any(|r| r.get::<String, _>("name") == name)
+        };
+        let assets = sqlx::query("PRAGMA table_info(assets)")
+            .fetch_all(&mut *tx)
+            .await?;
+        if !has(&assets, "inbox_ms") {
+            sqlx::query("ALTER TABLE assets ADD COLUMN inbox_ms REAL")
+                .execute(&mut *tx)
+                .await?;
+        }
+        let imports = sqlx::query("PRAGMA table_info(collector_imports)")
+            .fetch_all(&mut *tx)
+            .await?;
+        if !has(&imports, "destination") {
+            sqlx::query("ALTER TABLE collector_imports ADD COLUMN destination TEXT")
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::raw_sql("CREATE INDEX IF NOT EXISTS asset_inbox ON assets(inbox_ms) WHERE inbox_ms IS NOT NULL; UPDATE assets SET inbox_ms=(SELECT max(c.received_ms) FROM collector_imports c WHERE c.asset_id=assets.id) WHERE inbox_ms IS NULL AND id IN (SELECT asset_id FROM collector_imports WHERE asset_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM collection_assets ca WHERE ca.asset_id=assets.id); PRAGMA user_version=20;").execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

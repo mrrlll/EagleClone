@@ -1,6 +1,8 @@
 // Moving around the library in the real app: folder cards, the sidebar tree,
-// back/forward, the toolbar and pane layout, collections, and duplicates.
+// back/forward, the toolbar and pane layout, collections, 「インポート」, and
+// duplicates.
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
 
@@ -236,6 +238,57 @@ await withApp(
       .waitForDisplayed();
     app.check(
       "collection create, hierarchy, membership, rename and inspector refresh",
+    );
+
+    // Single files added without a folder wait in 「インポート」, newest
+    // first, until they are put in a folder or taken out by hand.
+    const loose = ["取り込み 1.svg", "取り込み 2.svg"].map((name) =>
+      join(app.run, name),
+    );
+    for (const [i, path] of loose.entries()) {
+      const fill = i ? "#c86" : "#6a8";
+      await writeFile(
+        path,
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="' +
+          fill +
+          '"/></svg>',
+      );
+    }
+    for (const path of loose) await ipc("register_sources", { paths: [path] });
+    const importsRow = () => views().$("button*=インポート");
+    await browser.waitUntil(
+      async () => (await importsRow().$(".nav-count").getText()) === "2",
+      { timeout: 20000 },
+    );
+    await importsRow().click();
+    await at("インポート");
+    await app.waitTiles(2);
+    const importNames = () =>
+      browser.execute(() =>
+        [...document.querySelectorAll(".tile")].map((t) => t.textContent),
+      );
+    assert.ok(
+      (await importNames())[0].includes("取り込み 2"),
+      "the newest arrival comes first",
+    );
+    await browser.saveScreenshot(join(run, "imports-view.png"));
+    const contextMenu = () => browser.$(".catalog-context-menu");
+    await browser.$$(".tile")[0].click({ button: "right" });
+    await contextMenu().$("button*=フォルダに追加").click();
+    await contextMenu().$("button*=配色の参考").click();
+    await browser.waitUntil(
+      async () => (await browser.$$(".tile")).length === 1,
+    );
+    await browser.$(".tile").click({ button: "right" });
+    await contextMenu().$("button*=インポートから外す").click();
+    await browser.waitUntil(
+      async () => (await browser.$$(".tile")).length === 0,
+    );
+    await browser.waitUntil(
+      async () => (await importsRow().$(".nav-count").getText()) === "",
+    );
+    app.check(
+      "インポート: single files arrive newest first, leave when put in a folder or taken out",
     );
 
     // Duplicates: the pair is found, an item previews, and the results reopen

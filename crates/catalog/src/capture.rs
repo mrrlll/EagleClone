@@ -654,7 +654,9 @@ impl Catalog {
         })
         .await??;
         let target = destination(&self.directory, &target)?;
+        let since = crate::inbox::now_ms();
         self.index(target.clone(), false).await?;
+        self.enter_inbox(&target, since).await?;
         let asset: String = sqlx::query_scalar("SELECT id FROM assets WHERE path=?")
             .bind(target.to_string_lossy().as_ref())
             .fetch_one(&self.db)

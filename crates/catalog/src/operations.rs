@@ -572,6 +572,9 @@ impl Catalog {
                 continue;
             }
             let result = self.execute_item(id, ordinal, &plan.kind, &mut item).await;
+            if result.is_ok() && plan.kind == "move" {
+                self.moved_out_of_inbox(&item.public.asset_id).await?;
+            }
             if let Err(error) = result {
                 item.public.state = OperationState::NeedsReview;
                 item.public.message = Some(format!("{error:#}"));
@@ -819,6 +822,11 @@ impl Catalog {
         .await??;
         Ok(())
     }
+    /// Moving a file into a registered folder sorts it out of 「インポート」.
+    async fn moved_out_of_inbox(&self, id: &str) -> Result<()> {
+        let mut connection = self.db.acquire().await?;
+        crate::inbox::leave(&mut connection, &[id.to_owned()]).await
+    }
     pub(crate) async fn set_asset_path(&self, id: &str, path: &Path) -> Result<()> {
         let asset = self.asset(id).await?;
         let text = path.to_string_lossy().to_string();
@@ -953,6 +961,9 @@ impl Catalog {
                     {
                         match self.set_asset_path(&item.public.asset_id, &target).await {
                             Ok(()) => {
+                                if kind == "move" {
+                                    self.moved_out_of_inbox(&item.public.asset_id).await?;
+                                }
                                 item.public.state = OperationState::Completed;
                                 item.public.message = None;
                             }

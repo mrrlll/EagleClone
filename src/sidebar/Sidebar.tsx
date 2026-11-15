@@ -53,6 +53,7 @@ const views: {
   view: LibraryView;
   icon:
     | "library"
+    | "download"
     | "collection"
     | "tag"
     | "clock"
@@ -63,6 +64,7 @@ const views: {
   count: "files" | "tags" | "none";
 }[] = [
   { view: "all", icon: "library", label: "すべて", count: "files" },
+  { view: "imports", icon: "download", label: "インポート", count: "files" },
   {
     view: "uncategorized",
     icon: "collection",

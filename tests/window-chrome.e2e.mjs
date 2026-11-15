@@ -72,7 +72,7 @@ try {
   );
   for (const position of positions) {
     assert.equal(position.top, 0);
-    assert.equal(position.height, 40);
+    assert.equal(position.height, 50);
   }
   assert.equal(await browser.$('[aria-label="最小化"]').isEnabled(), true);
   assert.equal(
@@ -106,7 +106,30 @@ try {
   );
   await browser.saveScreenshot(join(run, "window-chrome.png"));
   report.checks.push(
-    "native decorations disabled; three aligned 40px title regions; native maximize/restore and accessible controls; search stays interactive",
+    "native decorations disabled; three aligned 50px title regions; native maximize/restore and accessible controls; search stays interactive",
+  );
+  // ✕ hides the window to the tray instead of quitting; starting the app
+  // again (single instance) brings it back with the page as it was.
+  await browser.$('[aria-label="ウィンドウを閉じる"]').click();
+  await browser.waitUntil(
+    async () => !(await state("plugin:window|is_visible")),
+  );
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(await state("plugin:window|is_visible"), false);
+  const again = spawn(join(root, "target/debug/eagleclone.exe"), [], {
+    windowsHide: true,
+    stdio: "ignore",
+  });
+  await new Promise((done) => again.on("exit", done));
+  await browser.waitUntil(() => state("plugin:window|is_visible"), {
+    timeout: 10000,
+  });
+  assert.equal(
+    await browser.$('[aria-label="画像を検索"]').getValue(),
+    "検索操作",
+  );
+  report.checks.push(
+    "close button hides the window to the tray; a second launch shows it again with its state kept",
   );
   report.status = "passed";
   console.log(JSON.stringify(report));

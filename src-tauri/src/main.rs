@@ -8,6 +8,7 @@ mod clipboard_capture;
 mod plugin_host;
 mod plugin_runtime;
 mod screenshot_capture;
+mod tray;
 #[tauri::command]
 async fn prepare_screen_capture(
     cat: State<'_, SharedCatalog>,
@@ -981,20 +982,18 @@ fn main() {
         }
     }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
+        // Starting the app again brings the window back, also from the tray.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .register_uri_scheme_protocol("plugin", |context, request| {
             plugin_runtime::serve(context.app_handle(), &request)
         })
         .on_window_event(|window, event| match event {
-            // Plugin services run in hidden windows: closing the main window ends the app.
+            // Plugin services run in hidden windows: the main window going away ends the app.
             tauri::WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
+            // ✕ hides the main window to the tray; the tray menu quits.
+            tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => tray::on_close(window, api),
             tauri::WindowEvent::CloseRequested { api, .. } => plugin_runtime::on_close(window, api),
             _ => {}
         })
@@ -1132,6 +1131,9 @@ fn main() {
             }
         })
         .setup(move |app| {
+            if let Err(error) = tray::setup(app) {
+                eprintln!("tray: {error:#}");
+            }
             let dir = app.path().app_local_data_dir()?;
             // Keep GUI fixtures separate from a personal library in debug builds.
             #[cfg(any(debug_assertions, feature = "test-support"))]

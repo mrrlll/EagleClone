@@ -181,8 +181,23 @@ await withApp(
       layout.gaps.every((gap) => Math.abs(gap) < 1),
       "Panes must meet without a gutter",
     );
+    // In a wide window the buttons stay next to the search box.
+    const size = await browser.getWindowSize();
+    await browser.setWindowSize(2400, size.height);
+    await browser.waitUntil(
+      async () => (await browser.getWindowSize()).width >= 2000,
+    );
+    const spacing = await browser.execute(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      return box(".library-search").left - box('[aria-label="絞り込み"]').right;
+    });
+    await browser.setWindowSize(size.width, size.height);
+    assert.ok(
+      spacing < 16,
+      `the buttons sit next to the search box (${spacing}px apart)`,
+    );
     app.check(
-      "single-row toolbar, filter bar, back/forward through collections, no gaps between panes",
+      "single-row toolbar, filter bar, back/forward through collections, no gaps between panes, buttons next to the search box in a wide window",
     );
 
     // A file joins a collection from the inspector, and renaming the

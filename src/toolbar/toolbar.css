@@ -108,6 +108,12 @@
   line-height: 1;
 }
 
+/* Sized to their buttons (not stretched by the generic `header > div`), so
+   the buttons sit next to the search box and the slider stays centred. */
+.library-header > .thumbnail-control,
+.library-header > .header-actions {
+  flex: none;
+}
 .header-actions {
   display: flex;
   align-items: center;

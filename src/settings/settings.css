@@ -1,0 +1,362 @@
+/* 環境設定, sized after Eagle's (about 680×490 at 100%). */
+.settings-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 31;
+  transform: translate(-50%, -50%);
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: var(--space-2);
+  width: min(720px, calc(100vw - 32px));
+  height: min(520px, calc(100vh - 48px));
+  padding: var(--space-2);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-dialog);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+  color: var(--fg);
+  font-size: var(--text-m);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-1);
+}
+.settings-nav h2 {
+  margin: var(--space-1) var(--space-1) 0;
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.settings-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  color: var(--fg-muted);
+}
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--fg);
+  font: inherit;
+}
+.settings-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+}
+.settings-categories button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 var(--space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--fg-secondary);
+  text-align: left;
+}
+.settings-categories button:hover {
+  background: var(--bg-control);
+}
+.settings-categories button[aria-selected="true"] {
+  background: var(--bg-control-hover);
+  color: var(--fg);
+}
+.settings-categories button.divided {
+  margin-top: var(--space-2);
+  position: relative;
+}
+.settings-categories button.divided::before {
+  content: "";
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  top: calc(-1 * var(--space-1) - 1px);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-main {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 0;
+  background: var(--bg-dialog);
+  border: 1px solid var(--border-dialog);
+  border-radius: var(--radius-l);
+}
+.settings-main > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+.settings-main > header h2 {
+  margin: 0;
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.settings-main > header button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--fg-muted);
+}
+.settings-main > header button:hover {
+  background: var(--bg-control);
+  color: var(--fg);
+}
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-3) var(--space-3);
+}
+.settings-main > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-top: 1px solid var(--border-dialog);
+}
+.settings-main > footer button {
+  height: 30px;
+  padding: 0 var(--space-3);
+  background: var(--bg-control);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  color: var(--fg);
+}
+.settings-main > footer button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+}
+.settings-main > footer button.primary:hover {
+  background: var(--accent-hover);
+}
+.settings-error {
+  flex: 1;
+  margin: 0;
+  color: var(--danger);
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-3);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-l);
+}
+.settings-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-group h3 {
+  margin: 0 0 2px;
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+}
+.settings-note {
+  margin: 0;
+  color: var(--fg-muted);
+  line-height: 1.6;
+}
+.settings-row {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  margin: 0;
+}
+.settings-row + .settings-row {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
+}
+.settings-row-label {
+  color: var(--fg-secondary);
+}
+.settings-row select {
+  justify-self: end;
+  height: 26px;
+  padding: 0 var(--space-2);
+  background: var(--bg-select);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  color: var(--fg);
+}
+.settings-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px var(--space-3);
+}
+.settings-check,
+.settings-radio {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  color: var(--fg-secondary);
+}
+.settings-check input,
+.settings-radio input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.settings-check:has(input:disabled) {
+  color: var(--fg-faint);
+}
+.settings-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--space-3);
+}
+.settings-switch {
+  position: relative;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  background: var(--bg-control-hover);
+  border: 0;
+  border-radius: 9px;
+}
+.settings-switch span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  background: var(--fg-muted);
+  border-radius: 50%;
+  transition: left 0.15s;
+}
+.settings-switch[aria-checked="true"] {
+  background: var(--accent);
+}
+.settings-switch[aria-checked="true"] span {
+  left: 15px;
+  background: var(--fg-on-accent);
+}
+.settings-shortcuts {
+  margin: 0;
+}
+.settings-shortcuts > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-3);
+  padding: 5px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.settings-shortcuts > div:first-child {
+  border-top: 0;
+}
+.settings-shortcuts dt {
+  color: var(--fg-secondary);
+}
+.settings-shortcuts dd {
+  margin: 0;
+  color: var(--fg-muted);
+  font-family: var(--font-mono, monospace);
+}
+
+/* The ≡ menu at the top left of the sidebar. */
+.app-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: var(--space-1);
+  background: var(--bg-popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-popover);
+}
+.app-menu[hidden] {
+  display: none;
+}
+.app-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--fg-secondary);
+  text-align: left;
+}
+.app-menu button:hover {
+  background: var(--bg-control-hover);
+  color: var(--fg);
+}
+.app-menu kbd {
+  margin-left: auto;
+  color: var(--fg-faint);
+  font: inherit;
+}
+.app-menu hr {
+  margin: var(--space-1) 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* 環境設定 → プレビュー, set on the root element by settingsStore. */
+:root[data-smoothing="pixelated"] .full-image {
+  image-rendering: pixelated;
+}
+:root:not([data-transparency-grid]) .image-stage {
+  background-image: none;
+}
+
+/* The app's global label and input rules (column labels, padded inputs) do
+   not fit Eagle's compact rows here. */
+.settings-dialog label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0;
+  text-align: left;
+}
+.settings-dialog .settings-row {
+  display: grid;
+}
+.settings-dialog input[type="checkbox"],
+.settings-dialog input[type="radio"] {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+}
+.settings-dialog .settings-search input {
+  padding: 0;
+  border: 0;
+  outline: 0;
+}
+.settings-dialog .settings-row select {
+  padding: 0 var(--space-2);
+}

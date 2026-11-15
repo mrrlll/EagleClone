@@ -797,8 +797,9 @@ test(
         await desktop.$(".capture-source").getText(),
         /ブラウザーから収集|ページのスクリーンショット/,
       );
-      await desktop.$("summary*=収集と設定").click();
-      await desktop.$("button=ブラウザー収集").click();
+      await desktop.$("button[aria-label=メニュー]").click();
+      await desktop.$("button*=環境設定").click();
+      await desktop.$('.//button[@role="tab"][contains(., "ブラウザー収集")]').click();
       await desktop.$(".collector-dialog").waitForDisplayed();
       const dialog = await desktop.$(".collector-dialog").getText();
       assert.match(dialog, /参照登録済み/);

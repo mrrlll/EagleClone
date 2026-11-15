@@ -1,5 +1,4 @@
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
@@ -76,12 +75,13 @@ export function CollectorSources({
     </section>
   );
 }
-export function CollectorPanel({
+/** 環境設定 → ブラウザー収集: the link with Chrome／Edge, where files go, and what arrived. */
+export function CollectorSettings({
   onError,
 }: {
   onError: (error: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const open = true;
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -143,105 +143,97 @@ export function CollectorPanel({
     }
   }
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger asChild>
-        <button type="button">ブラウザー収集</button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="operation-dialog collector-dialog">
-          <Dialog.Title>ブラウザーからの収集</Dialog.Title>
-          <Dialog.Description>
-            ブラウザーで保存した画像は、ダウンロードフォルダから下の保存先へ移して登録します。アプリが閉じている間の受信も起動後に取り込みます。フォルダを選ばずに保存したものは「インポート」に入ります。
-          </Dialog.Description>
-          <div className="collector-folder">
-            <span>保存先</span>
-            <code title={shown ?? ""}>
-              {shown ?? "ダウンロードした場所のまま"}
-            </code>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void chooseFolder()}
-            >
-              変更…
-            </button>
-          </div>
-          <div className="collection-actions">
-            <button disabled={busy} onClick={() => void setup(false)}>
-              Chrome／Edgeとの連携を設定
-            </button>
-            <button disabled={busy} onClick={() => void setup(true)}>
-              連携の登録を元に戻す
-            </button>
-          </div>
-          {message && (
-            <p role="status" className="capture-message">
-              {message}
-            </p>
-          )}
-          {query.error && <p role="alert">{String(query.error)}</p>}
-          <div className="collector-items">
-            {query.data?.items.map((entry) => (
-              <article key={entry.id}>
-                <CaptureLink entry={entry} onError={onError} />
-                <span
-                  className="capture-url"
-                  title={plainPath(entry.file_path)}
-                >
-                  保存先: {plainPath(entry.file_path)}
-                </span>
-                {entry.error ? (
-                  <>
-                    <p role="alert">{entry.error}</p>
-                    <div className="collection-actions">
-                      <button
-                        disabled={busy}
-                        onClick={() =>
-                          void perform("retry_collector", entry.id)
-                        }
-                      >
-                        現在のファイルで再試行
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() =>
-                          void perform("discard_collector", entry.id)
-                        }
-                      >
-                        受信記録を破棄
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <small>
-                    {entry.asset_id ? "参照登録済み" : "取り込み待ち"}
-                  </small>
-                )}
-              </article>
-            ))}
-          </div>
-          {query.data?.total === 0 && <p>受信履歴はまだありません。</p>}
-          <div className="collection-actions">
-            <button
-              disabled={offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - 64))}
-            >
-              前へ
-            </button>
-            <span>{query.data?.total.toLocaleString() ?? "—"} 件</span>
-            <button
-              disabled={offset + 64 >= (query.data?.total ?? 0)}
-              onClick={() => setOffset(offset + 64)}
-            >
-              次へ
-            </button>
-            <Dialog.Close asChild>
-              <button>閉じる</button>
-            </Dialog.Close>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <div className="collector-dialog">
+      <section className="settings-group">
+        <h3>保存先</h3>
+        <p className="settings-note">
+          ブラウザーで保存した画像は、ダウンロードフォルダから下の保存先へ移して登録します。アプリが閉じている間の受信も起動後に取り込みます。フォルダを選ばずに保存したものは「インポート」に入ります。
+        </p>
+        <div className="collector-folder">
+          <span>保存先</span>
+          <code title={shown ?? ""}>
+            {shown ?? "ダウンロードした場所のまま"}
+          </code>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void chooseFolder()}
+          >
+            変更…
+          </button>
+        </div>
+      </section>
+      <section className="settings-group">
+        <h3>Chrome／Edge との連携</h3>
+        <div className="collection-actions">
+          <button disabled={busy} onClick={() => void setup(false)}>
+            Chrome／Edgeとの連携を設定
+          </button>
+          <button disabled={busy} onClick={() => void setup(true)}>
+            連携の登録を元に戻す
+          </button>
+        </div>
+        {message && (
+          <p role="status" className="capture-message">
+            {message}
+          </p>
+        )}
+      </section>
+      <section className="settings-group">
+        <h3>受信の履歴</h3>
+        {query.error && <p role="alert">{String(query.error)}</p>}
+        <div className="collector-items">
+          {query.data?.items.map((entry) => (
+            <article key={entry.id}>
+              <CaptureLink entry={entry} onError={onError} />
+              <span className="capture-url" title={plainPath(entry.file_path)}>
+                保存先: {plainPath(entry.file_path)}
+              </span>
+              {entry.error ? (
+                <>
+                  <p role="alert">{entry.error}</p>
+                  <div className="collection-actions">
+                    <button
+                      disabled={busy}
+                      onClick={() => void perform("retry_collector", entry.id)}
+                    >
+                      現在のファイルで再試行
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        void perform("discard_collector", entry.id)
+                      }
+                    >
+                      受信記録を破棄
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <small>
+                  {entry.asset_id ? "参照登録済み" : "取り込み待ち"}
+                </small>
+              )}
+            </article>
+          ))}
+        </div>
+        {query.data?.total === 0 && <p>受信履歴はまだありません。</p>}
+        <div className="collection-actions">
+          <button
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - 64))}
+          >
+            前へ
+          </button>
+          <span>{query.data?.total.toLocaleString() ?? "—"} 件</span>
+          <button
+            disabled={offset + 64 >= (query.data?.total ?? 0)}
+            onClick={() => setOffset(offset + 64)}
+          >
+            次へ
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }

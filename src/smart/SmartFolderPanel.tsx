@@ -4,6 +4,7 @@ import { Icon } from "../Icon";
 import { FolderSymbol } from "../folderAppearance";
 import type { Collection } from "../generated/Collection";
 import { useSmartFolderDialog } from "./dialogStore";
+import { useSettings } from "../settings/settingsStore";
 import "./smart-folder.css";
 
 /** Sidebar section listing saved searches. Ordinary folders live in CollectionPanel. */
@@ -22,6 +23,7 @@ export function SmartFolderPanel({
     queryFn: () => invoke("collections"),
   });
   const counts = useCollectionCounts();
+  const showCounts = useSettings((s) => s.saved.general.showCounts);
   const smart = (collections.data ?? []).filter((c) => c.filter);
   return (
     <section className="smart-folders" aria-label="スマートフォルダ">
@@ -51,7 +53,7 @@ export function SmartFolderPanel({
             <FolderSymbol id={`collection:${c.id}`} fallback="settings" />
             <span className="collection-title">{c.name}</span>
             <small className="folder-count">
-              {counts.get(c.id)?.toLocaleString()}
+              {showCounts && counts.get(c.id)?.toLocaleString()}
             </small>
           </button>
           <button

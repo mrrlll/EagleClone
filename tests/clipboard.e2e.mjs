@@ -126,7 +126,7 @@ test(
         const css = await readFile(process.env.EAGLECLONE_E2E_STYLESHEET, "utf8");
         await browser.execute((css) => { const style = document.createElement("style"); style.textContent = css; document.head.append(style); }, css);
       }
-      if (!(await browser.$(".library-tools").getAttribute("open"))) await browser.$(".library-tools summary").click();
+      await browser.$("button[aria-label=メニュー]").click();
       await browser.$("button=画像を貼り付け").click();
       const dialog = await browser.$(".clipboard-dialog");
       await dialog.waitForDisplayed();
@@ -184,7 +184,7 @@ test(
       await browser.saveScreenshot(join(run, "clipboard-preview.png"));
       assert.deepEqual(await readFile(target), saved);
       await browser.keys("\uE00C");
-      if (!(await browser.$(".library-tools").getAttribute("open"))) await browser.$(".library-tools summary").click();
+      await browser.$("button[aria-label=メニュー]").click();
       await browser.$("button=画像を貼り付け").click();
       const recoveryDialog = await browser.$(".clipboard-dialog");
       await browser.waitUntil(

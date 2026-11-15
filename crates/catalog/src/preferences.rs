@@ -63,6 +63,186 @@ impl Catalog {
     }
 }
 
+/// The 環境設定 screen. Every field falls back to its default when missing or
+/// unreadable, so older and newer versions read each other's settings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppSettings {
+    pub general: GeneralSettings,
+    pub sidebar: SidebarSettings,
+    pub controls: ControlSettings,
+    pub preview: PreviewSettings,
+    pub capture: CaptureSettings,
+    pub notifications: NotificationSettings,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GeneralSettings {
+    /// Page zoom in percent (50–200).
+    pub zoom: u16,
+    pub show_counts: bool,
+    /// Start with Windows (hidden in the tray).
+    pub autostart: bool,
+    /// ✕ hides the window to the tray instead of quitting.
+    pub close_to_tray: bool,
+}
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self {
+            zoom: 100,
+            show_counts: true,
+            autostart: false,
+            close_to_tray: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderDoubleClick {
+    Edit,
+    #[default]
+    #[serde(other)]
+    Toggle,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SidebarSettings {
+    /// Fixed rows (インポート, 未分類…) turned off.
+    pub hidden: Vec<String>,
+    pub folder_double_click: FolderDoubleClick,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum DoubleClickAction {
+    DefaultApp,
+    #[default]
+    #[serde(other)]
+    Preview,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceAction {
+    Scroll,
+    #[default]
+    #[serde(other)]
+    Preview,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ControlSettings {
+    /// Ctrl + wheel changes the thumbnail size.
+    pub wheel_zoom: bool,
+    /// Animated files play while the pointer rests on them.
+    pub hover_animation: bool,
+    pub double_click: DoubleClickAction,
+    pub space: SpaceAction,
+}
+impl Default for ControlSettings {
+    fn default() -> Self {
+        Self {
+            wheel_zoom: true,
+            hover_animation: true,
+            double_click: DoubleClickAction::Preview,
+            space: SpaceAction::Preview,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Smoothing {
+    Pixelated,
+    #[default]
+    #[serde(other)]
+    Smooth,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PreviewSettings {
+    /// How enlarged images are drawn.
+    pub smoothing: Smoothing,
+    /// A checkerboard behind transparent images.
+    pub transparency_grid: bool,
+    pub video_autoplay: bool,
+    /// Videos of 30 seconds or less repeat.
+    pub loop_short_videos: bool,
+}
+impl Default for PreviewSettings {
+    fn default() -> Self {
+        Self {
+            smoothing: Smoothing::Smooth,
+            transparency_grid: true,
+            video_autoplay: false,
+            loop_short_videos: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CaptureSettings {
+    /// Tag screenshots and pasted images with "Screenshot".
+    pub auto_tag: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NotificationSettings {
+    /// A notice when the browser extension added images.
+    pub collector: bool,
+}
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self { collector: true }
+    }
+}
+
+impl AppSettings {
+    /// Brings values from an older or edited file into range.
+    fn normalized(mut self) -> Self {
+        self.general.zoom = self.general.zoom.clamp(50, 200);
+        self.sidebar
+            .hidden
+            .retain(|v| !v.is_empty() && v.len() <= 32);
+        self.sidebar.hidden.sort();
+        self.sidebar.hidden.dedup();
+        self.sidebar.hidden.truncate(32);
+        self
+    }
+}
+
+const SETTINGS_KEY: &str = "settings";
+/// Where the sidebar rows were kept before there was a settings screen.
+const LEGACY_HIDDEN_VIEWS: &str = "hidden-views";
+
+impl Catalog {
+    pub async fn settings(&self) -> Result<AppSettings> {
+        if let Some(raw) = self.ui_state(SETTINGS_KEY).await? {
+            // A damaged value falls back to the defaults instead of failing startup.
+            let value: AppSettings = serde_json::from_str(&raw).unwrap_or_default();
+            return Ok(value.normalized());
+        }
+        let mut settings = AppSettings::default();
+        if let Some(raw) = self.ui_state(LEGACY_HIDDEN_VIEWS).await? {
+            settings.sidebar.hidden = serde_json::from_str(&raw).unwrap_or_default();
+        }
+        Ok(settings.normalized())
+    }
+    pub async fn save_settings(&self, settings: AppSettings) -> Result<AppSettings> {
+        let settings = settings.normalized();
+        self.save_ui_state(SETTINGS_KEY, &serde_json::to_string(&settings)?)
+            .await?;
+        Ok(settings)
+    }
+}
+
 impl Catalog {
     /// A piece of UI state saved with the library (e.g. the last location).
     pub async fn ui_state(&self, key: &str) -> Result<Option<String>> {
@@ -100,10 +280,46 @@ mod tests {
         assert!(cat.save_ui_state("", "x").await.is_err());
         cat.db.close().await;
         let reopened = Catalog::open(temp.path()).await?;
-        assert_eq!(reopened.ui_state("location").await?.as_deref(), Some("{\"a\":2}"));
+        assert_eq!(
+            reopened.ui_state("location").await?.as_deref(),
+            Some("{\"a\":2}")
+        );
         Ok(())
     }
     use super::*;
+    #[tokio::test]
+    async fn settings_default_migrate_and_survive_a_reopen() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let cat = Catalog::open(temp.path()).await?;
+        assert_eq!(cat.settings().await?, AppSettings::default());
+        // Rows hidden before the settings screen existed carry over.
+        cat.save_ui_state("hidden-views", "[\"random\",\"imports\",\"random\"]")
+            .await?;
+        assert_eq!(cat.settings().await?.sidebar.hidden, ["imports", "random"]);
+        let mut settings = cat.settings().await?;
+        settings.general.zoom = 999;
+        settings.general.close_to_tray = false;
+        settings.controls.space = SpaceAction::Scroll;
+        let saved = cat.save_settings(settings).await?;
+        assert_eq!(saved.general.zoom, 200);
+        cat.db.close().await;
+        let reopened = Catalog::open(temp.path()).await?;
+        assert_eq!(reopened.settings().await?, saved);
+        // Unknown fields and values are ignored, missing ones take defaults.
+        reopened
+            .save_ui_state(
+                "settings",
+                r#"{"general":{"zoom":80,"future":1},"controls":{"space":"jump"},"other":{}}"#,
+            )
+            .await?;
+        let read = reopened.settings().await?;
+        assert_eq!(read.general.zoom, 80);
+        assert!(read.general.show_counts);
+        assert_eq!(read.controls.space, SpaceAction::Preview);
+        reopened.save_ui_state("settings", "not json").await?;
+        assert_eq!(reopened.settings().await?, AppSettings::default());
+        Ok(())
+    }
     #[tokio::test]
     async fn preferences_survive_a_reopen_and_invalid_values_do_not_replace_them() -> Result<()> {
         let temp = tempfile::tempdir()?;

@@ -13,6 +13,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "../ipc";
 import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
+import { useSettings } from "../settings/settingsStore";
 import { layoutMasonry, masonryNeighbor, type ViewMode } from "./masonry";
 
 export interface AssetCanvasHandle {
@@ -78,6 +79,11 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       if (!element) return;
       const wheel = (event: WheelEvent) => {
         if (!event.ctrlKey || event.deltaY === 0) return;
+        // 環境設定 → コントロール → Ctrl＋ホイール: 何もしない.
+        if (!useSettings.getState().saved.controls.wheelZoom) {
+          event.preventDefault();
+          return;
+        }
         event.preventDefault();
         const current = zoom.current;
         const delta =

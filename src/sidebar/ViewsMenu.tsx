@@ -1,47 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { create } from "zustand";
 import { Icon } from "../Icon";
-import { invoke } from "../ipc";
+import { useSettings, withValue } from "../settings/settingsStore";
 import type { LibraryView } from "../app/useLibraryLocation";
 
-/** Kept in the library database, like the last location, so it follows the library. */
-const STATE_KEY = "hidden-views";
-
 /**
- * Fixed sidebar rows the user turned off from the right-click menu, as in
- * Eagle.
+ * Fixed sidebar rows the user turned off, as in Eagle: from this right-click
+ * menu (saved at once) or from 環境設定 → サイドバー. Both edit the same
+ * saved setting.
  */
-export const useHiddenViews = create<{
-  hidden: LibraryView[];
-  toggle: (view: LibraryView) => void;
-}>()((set, get) => ({
-  hidden: [],
-  toggle: (view) => {
-    const hidden = get().hidden.includes(view)
-      ? get().hidden.filter((v) => v !== view)
-      : [...get().hidden, view];
-    set({ hidden });
-    invoke("save_ui_state", {
-      key: STATE_KEY,
-      value: JSON.stringify(hidden),
-    }).catch(() => {
+export function useHiddenViews() {
+  const hidden = useSettings(
+    (state) => state.saved.sidebar.hidden,
+  ) as LibraryView[];
+  const toggle = (view: LibraryView) => {
+    const { saved, save } = useSettings.getState();
+    const next = hidden.includes(view)
+      ? hidden.filter((v) => v !== view)
+      : [...hidden, view];
+    useSettings.setState({
+      saved: withValue(saved, "sidebar", "hidden", next),
+    });
+    save(withValue(saved, "sidebar", "hidden", next)).catch(() => {
       // Only this session keeps the choice then; not worth an error.
     });
-  },
-}));
-
-invoke("ui_state", { key: STATE_KEY })
-  .then((raw) => {
-    const value: unknown = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(value))
-      useHiddenViews.setState({
-        hidden: value.filter((v): v is LibraryView => typeof v === "string"),
-      });
-  })
-  .catch(() => {
-    // Nothing saved yet, or unreadable: every row shows.
-  });
+  };
+  return { hidden, toggle };
+}
 
 export type ViewRow = {
   view: LibraryView;

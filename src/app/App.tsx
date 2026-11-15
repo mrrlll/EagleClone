@@ -69,6 +69,8 @@ import {
   watchLibraryForPlugins,
 } from "../plugins/plugins";
 import { PluginCenter } from "../plugins/PluginCenter";
+import { SettingsDialog } from "../settings/SettingsDialog";
+import { loadSettings, useSettings } from "../settings/settingsStore";
 import { PluginToolbar } from "../plugins/PluginPanel";
 import { PluginFrame } from "../plugins/PluginFrame";
 import { useDismissMenus } from "./useDismissMenus";
@@ -93,12 +95,24 @@ const emptyIds: Selection = { kind: "ids", ids: [] };
 export function App() {
   useDismissMenus();
   recordRender("app");
+  // 環境設定: read once, and Ctrl+, opens it from anywhere (as in Eagle).
+  useEffect(() => {
+    loadSettings();
+    const open = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ",") {
+        e.preventDefault();
+        useSettings.getState().show();
+      }
+    };
+    window.addEventListener("keydown", open);
+    return () => window.removeEventListener("keydown", open);
+  }, []);
   const preferenceError = usePreferenceStatus((state) => state.error);
   const qc = useQueryClient();
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
-    listen("collector-updated", () => {
+    listen<number | null>("collector-updated", (event) => {
       for (const key of [
         "assets",
         "collector",
@@ -107,6 +121,12 @@ export function App() {
         "tags",
       ])
         void qc.invalidateQueries({ queryKey: [key] });
+      // 環境設定 → 通知 → ブラウザ拡張で追加したときに通知する.
+      if (event.payload && useSettings.getState().saved.notifications.collector)
+        setToast({
+          id: Date.now(),
+          text: `ブラウザーから ${event.payload} 件追加しました`,
+        });
     })
       .then((unlisten) => {
         if (disposed) unlisten();
@@ -756,6 +776,12 @@ export function App() {
         void trashAction("trash", selection);
         return;
       }
+      // 環境設定 → Space キー: リストをスクロール leaves Space to the list.
+      if (
+        e.code === "Space" &&
+        useSettings.getState().saved.controls.space === "scroll"
+      )
+        return;
       // Space opens the file under the mouse (Eagle-like); Enter, or Space
       // after moving by keyboard, opens the selected one.
       const hovered =
@@ -1286,6 +1312,7 @@ export function App() {
         onError={setError}
         onNotify={notify}
       />
+      <SettingsDialog onError={setError} />
       {toast && <Toast toast={toast} onDismiss={dismissToast} />}
       {trashMenu && (
         <ContextMenu

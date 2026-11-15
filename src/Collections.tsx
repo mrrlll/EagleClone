@@ -9,6 +9,7 @@ import { DropButton } from "./Dragging";
 import { CollectionEditor } from "./CollectionEditor";
 import { collectionPath } from "./collectionModel";
 import { useCollectionCounts } from "./smart/SmartFolderPanel";
+import { useSettings } from "./settings/settingsStore";
 
 export function CollectionPanel({
   active,
@@ -30,6 +31,15 @@ export function CollectionPanel({
   const [parent, setParent] = useState("");
   const [editing, setEditing] = useState<Collection | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const toggle = (id: string) =>
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const doubleClick = useSettings((s) => s.saved.sidebar.folderDoubleClick);
+  const showCounts = useSettings((s) => s.saved.general.showCounts);
   const query = useQuery({
     queryKey: ["collections"],
     queryFn: () => invoke("collections"),
@@ -76,14 +86,7 @@ export function CollectionPanel({
                 className="collection-toggle"
                 aria-label={`${c.name}を${collapsed.has(c.id) ? "展開" : "折りたたむ"}`}
                 aria-expanded={!collapsed.has(c.id)}
-                onClick={() =>
-                  setCollapsed((previous) => {
-                    const next = new Set(previous);
-                    if (next.has(c.id)) next.delete(c.id);
-                    else next.add(c.id);
-                    return next;
-                  })
-                }
+                onClick={() => toggle(c.id)}
               >
                 <Icon
                   name="chevron"
@@ -102,6 +105,11 @@ export function CollectionPanel({
               dropDisabled={!!c.filter}
               className={`collection-name${active === c.id ? " active" : ""}`}
               onClick={() => onSelect(c)}
+              onDoubleClick={() => {
+                // 環境設定 → サイドバー → ダブルクリック.
+                if (doubleClick === "edit") setEditing(c);
+                else toggle(c.id);
+              }}
               onContextMenu={(event) => onContextMenu?.(event, c)}
             >
               <FolderSymbol
@@ -110,7 +118,7 @@ export function CollectionPanel({
               />
               <span className="collection-title">{c.name}</span>
               <small className="folder-count">
-                {counts.get(c.id)?.toLocaleString()}
+                {showCounts && counts.get(c.id)?.toLocaleString()}
               </small>
             </DropButton>
             {selectedCount > 0 && !c.filter && (

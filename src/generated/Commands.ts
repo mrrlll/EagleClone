@@ -2,6 +2,7 @@
 import type { AnnotationLayer } from "./AnnotationLayer";
 import type { AnnotationPage } from "./AnnotationPage";
 import type { AppError } from "./AppError";
+import type { AppSettings } from "./AppSettings";
 import type { Asset } from "./Asset";
 import type { AudioInfo } from "./AudioInfo";
 import type { CacheStats } from "./CacheStats";
@@ -87,6 +88,7 @@ export type Commands = {
   freeze_range: { args: { request: SearchRequest; anchorId: string; targetId: string; addTo?: Selection | null }; result: Selection; error: AppError };
   get_asset: { args: { id: string }; result: Asset; error: AppError };
   get_preferences: { args: Record<string, never>; result: DisplayPreferences | null; error: AppError };
+  get_settings: { args: Record<string, never>; result: AppSettings; error: AppError };
   install_plugin: { args: { path: string }; result: string; error: AppError };
   leave_inbox: { args: { selection: Selection }; result: number; error: AppError };
   link_review_count: { args: Record<string, never>; result: number; error: AppError };
@@ -135,6 +137,7 @@ export type Commands = {
   save_collection: { args: { collection: Collection }; result: Collection; error: AppError };
   save_preferences: { args: { preferences: DisplayPreferences }; result: void; error: AppError };
   save_screen_capture: { args: { id: string; rect: CaptureRect; path: string }; result: SavedCapture; error: AppError };
+  save_settings: { args: { settings: AppSettings }; result: AppSettings; error: AppError };
   save_tag_group: { args: { group: TagGroup }; result: TagGroup; error: AppError };
   save_ui_state: { args: { key: string; value: string }; result: void; error: AppError };
   search_assets: { args: { request: SearchRequest }; result: Page; error: AppError };

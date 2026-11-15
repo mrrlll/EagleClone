@@ -8,6 +8,7 @@ import type { PreviewInfo } from "./generated/PreviewInfo";
 import { fitScale, zoomAt, type View } from "./previewMath";
 import { ImagePopup } from "./ImagePopup";
 import { Annotations } from "./Annotations";
+import { useSettings } from "./settings/settingsStore";
 type PreviewProps = {
   asset: Asset | null;
   open: boolean;
@@ -64,6 +65,7 @@ function ImagePreview({
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
   const player = useRef<HTMLVideoElement>(null);
+  const videoSettings = useSettings((s) => s.saved.preview);
   const query = useQuery({
     queryKey: ["preview", asset?.id, asset?.thumbnail, animate, page],
     queryFn: () => invoke("preview_info", { id: asset!.id, animate, page }),
@@ -399,17 +401,22 @@ function ImagePreview({
                 controls
                 playsInline
                 preload="auto"
+                // 環境設定 → プレビュー → ビデオ.
+                autoPlay={videoSettings.videoAutoplay}
                 aria-label={asset?.name}
                 tabIndex={0}
                 poster={
                   asset?.thumbnail ? convertFileSrc(asset.thumbnail) : undefined
                 }
-                onLoadedMetadata={(e) =>
+                onLoadedMetadata={(e) => {
+                  e.currentTarget.loop =
+                    videoSettings.loopShortVideos &&
+                    e.currentTarget.duration <= 30;
                   setNatural({
                     width: e.currentTarget.videoWidth,
                     height: e.currentTarget.videoHeight,
-                  })
-                }
+                  });
+                }}
                 onLoadedData={() => setLoaded(url)}
                 onError={() =>
                   setMediaError(

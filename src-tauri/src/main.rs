@@ -9,6 +9,7 @@ mod plugin_host;
 mod plugin_runtime;
 mod screenshot_capture;
 mod tray;
+mod autostart;
 #[tauri::command]
 async fn prepare_screen_capture(
     cat: State<'_, SharedCatalog>,
@@ -17,6 +18,28 @@ async fn prepare_screen_capture(
     screenshot_capture::prepare(&cat, window)
         .await
         .map_err(command_error)
+}
+/// 環境設定 → スクリーンショット → 自動的に「Screenshot」タグを追加.
+/// The image is already saved and listed, so a failure here is only a warning.
+async fn tag_capture(cat: &Catalog, jobs: &JobManager, saved: &catalog::capture::SavedCapture) {
+    match cat.settings().await {
+        Ok(settings) if settings.capture.auto_tag => {
+            let patch = MetadataPatch {
+                tags: Some(catalog::selection::TagChange::Add {
+                    values: vec!["Screenshot".into()],
+                }),
+                ..Default::default()
+            };
+            let selection = Selection::Ids {
+                ids: vec![saved.id.clone()],
+            };
+            if let Err(error) = cat.update_selection(selection, patch).await {
+                jobs.warning(format!("「Screenshot」タグを付けられません: {error:#}"));
+            }
+        }
+        Ok(_) => {}
+        Err(error) => jobs.warning(format!("設定を読めません: {error:#}")),
+    }
 }
 #[tauri::command]
 async fn discard_screen_capture(id: String) {
@@ -33,6 +56,7 @@ async fn save_screen_capture(
     let saved = screenshot_capture::save(&cat, &id, rect, std::path::Path::new(&path))
         .await
         .map_err(command_error)?;
+    tag_capture(&cat, &jobs, &saved).await;
     if let Err(error) = jobs.submit(JobRequest::Changes {
         paths: vec![saved.path.clone()],
     }) {
@@ -101,6 +125,7 @@ async fn save_clipboard_capture(
     let saved = clipboard_capture::save(&cat, &id, std::path::Path::new(&path))
         .await
         .map_err(command_error)?;
+    tag_capture(&cat, &jobs, &saved).await;
     if let Err(error) = jobs.submit(JobRequest::Changes {
         paths: vec![saved.path.clone()],
     }) {
@@ -258,6 +283,39 @@ async fn save_ui_state(
     value: String,
 ) -> Result<(), AppError> {
     cat.save_ui_state(&key, &value).await.map_err(command_error)
+}
+/// What the 環境設定 screen shows. ログイン時に起動 is read from Windows, so
+/// it is right even when the Run value was changed elsewhere.
+#[tauri::command]
+async fn get_settings(
+    cat: State<'_, SharedCatalog>,
+) -> Result<catalog::preferences::AppSettings, AppError> {
+    let mut settings = cat.settings().await.map_err(command_error)?;
+    settings.general.autostart = autostart::enabled();
+    Ok(settings)
+}
+#[tauri::command]
+async fn save_settings(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    settings: catalog::preferences::AppSettings,
+) -> Result<catalog::preferences::AppSettings, AppError> {
+    // Windows first: when it refuses, nothing is saved.
+    if settings.general.autostart != autostart::enabled() {
+        autostart::set(settings.general.autostart).map_err(command_error)?;
+    }
+    let saved = cat.save_settings(settings).await.map_err(command_error)?;
+    apply_settings(&app, &saved);
+    use tauri::Emitter;
+    let _ = app.emit("settings-changed", &saved);
+    Ok(saved)
+}
+/// The settings that the Rust side carries out.
+fn apply_settings(app: &tauri::AppHandle, settings: &catalog::preferences::AppSettings) {
+    tray::set_close_to_tray(settings.general.close_to_tray);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_zoom(f64::from(settings.general.zoom) / 100.0);
+    }
 }
 #[tauri::command]
 async fn get_preferences(
@@ -958,8 +1016,13 @@ fn main() {
     let mut context = tauri::generate_context!();
     // The `devtools` feature is for plugins being developed (see
     // `open_plugin_devtools`); the app's own window keeps them to debug builds.
+    // Started by Windows at sign-in (ログイン時に自動的に起動する): wait in the tray.
+    let hidden = std::env::args().any(|arg| arg == autostart::HIDDEN_ARG);
     for window in &mut context.config_mut().app.windows {
         window.devtools = Some(cfg!(debug_assertions));
+        if hidden {
+            window.visible = false;
+        }
     }
     #[cfg(any(debug_assertions, feature = "test-support"))]
     if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
@@ -1191,7 +1254,7 @@ fn main() {
                             for warning in batch.warnings {collector_jobs.warning(warning);}
                             if !batch.paths.is_empty() {
                                 use tauri::Emitter;
-                                let _=collector_app.emit("collector-updated",());
+                                let _=collector_app.emit("collector-updated",batch.paths.len());
                                 if let Err(error)=collector_jobs.submit(JobRequest::Changes {paths:batch.paths}) {
                                     collector_jobs.warning(format!("ブラウザー収集は登録済みです。サムネイルは再走査で更新してください: {error}"));
                                 }
@@ -1221,6 +1284,12 @@ fn main() {
                     }
                     builder.build()?;
                 }
+            }
+            // Zoom and ✕ behaviour from 環境設定, once the main window exists.
+            let shared = app.state::<SharedCatalog>().inner().clone();
+            match tauri::async_runtime::block_on(shared.settings()) {
+                Ok(settings) => apply_settings(app.handle(), &settings),
+                Err(error) => eprintln!("settings: {error:#}"),
             }
             // Services start once the main window exists.
             plugin_runtime::sync_pages(app.handle());
@@ -1252,6 +1321,8 @@ fn main() {
             get_preferences,
             ui_state,
             save_ui_state,
+            get_settings,
+            save_settings,
             clear_preferences,
             save_preferences,
             query_assets,

@@ -22,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::Source::export_all(&cfg)?;
     catalog::sources::SourceRemoval::export_all(&cfg)?;
     catalog::preferences::DisplayPreferences::export_all(&cfg)?;
+    catalog::preferences::AppSettings::export_all(&cfg)?;
     catalog::annotations::AnnotationPage::export_all(&cfg)?;
     catalog::annotations::AnnotationLayer::export_all(&cfg)?;
     catalog::search::SearchRequest::export_all(&cfg)?;

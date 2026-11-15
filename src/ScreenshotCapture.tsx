@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { Icon } from "./Icon";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
 import { useQueryClient } from "@tanstack/react-query";
@@ -142,7 +143,8 @@ export function ScreenshotCapture() {
   return (
     <Dialog.Root open={open} onOpenChange={close}>
       <Dialog.Trigger asChild>
-        <button type="button" onClick={() => void capture()}>
+        <button type="button" role="menuitem" onClick={() => void capture()}>
+          <Icon name="camera" />
           画面を撮影
         </button>
       </Dialog.Trigger>
@@ -172,7 +174,9 @@ export function ScreenshotCapture() {
               <div className="screen-preview-outer">
                 <div
                   className="screen-preview"
-              style={{ width: `min(100%, ${(52 * draft.width) / draft.height}vh)` }}
+                  style={{
+                    width: `min(100%, ${(52 * draft.width) / draft.height}vh)`,
+                  }}
                   onPointerDown={(event) => {
                     if (busy || event.button !== 0) return;
                     event.preventDefault();
@@ -192,7 +196,9 @@ export function ScreenshotCapture() {
                   onPointerCancel={() => {
                     start.current = null;
                   }}
-              onLostPointerCapture={() => { start.current = null; }}
+                  onLostPointerCapture={() => {
+                    start.current = null;
+                  }}
                 >
                   <img
                     ref={image}
@@ -224,7 +230,7 @@ export function ScreenshotCapture() {
                     {label}
                     <input
                       type="number"
-                    disabled={busy}
+                      disabled={busy}
                       aria-label={`撮影範囲の${label}`}
                       min={key === "width" || key === "height" ? 1 : 0}
                       step={1}

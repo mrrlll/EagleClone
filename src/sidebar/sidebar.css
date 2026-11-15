@@ -328,36 +328,3 @@
   background: var(--bg-control);
   padding: 2px var(--space-2);
 }
-.library-tools > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 32px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-m);
-  background: var(--bg-field);
-  border: 1px solid var(--border-subtle);
-  color: var(--fg-secondary);
-  font-weight: var(--weight-label);
-  list-style: none;
-}
-.library-tools > summary:hover {
-  color: var(--fg);
-}
-.library-tools-content {
-  position: absolute;
-  z-index: 20;
-  left: var(--space-2);
-  right: var(--space-2);
-  bottom: calc(100% - var(--space-1));
-  padding: var(--space-1);
-  background: var(--bg-popover);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-popover);
-}
-.sidebar .library-tools-content button {
-  display: block;
-  width: 100%;
-  padding: var(--space-2);
-}

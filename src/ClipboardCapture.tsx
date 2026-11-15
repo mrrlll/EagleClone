@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { Icon } from "./Icon";
 import { invoke } from "./ipc";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ClipboardDraft } from "./generated/ClipboardDraft";
@@ -187,11 +188,13 @@ export function ClipboardCapture() {
       <Dialog.Trigger asChild>
         <button
           type="button"
+          role="menuitem"
           onClick={() => {
             setMessage("");
             void prepare();
           }}
         >
+          <Icon name="copy" />
           画像を貼り付け
         </button>
       </Dialog.Trigger>

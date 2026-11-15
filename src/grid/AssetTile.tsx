@@ -1,6 +1,8 @@
 import { memo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { HoverAnimation } from "./HoverAnimation";
+import { invoke } from "../ipc";
+import { useSettings } from "../settings/settingsStore";
 import { DraggableTile } from "../Dragging";
 import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
@@ -74,13 +76,23 @@ export const AssetTile = memo(function AssetTile({
           range: event.shiftKey,
         })
       }
-      onDoubleClick={() => onPreview(asset)}
+      onDoubleClick={() => {
+        // 環境設定 → コントロール → ダブルクリック.
+        if (useSettings.getState().saved.controls.doubleClick === "default_app")
+          void invoke("open_asset", { id: asset.id, reveal: false }).catch(() =>
+            onPreview(asset),
+          );
+        else onPreview(asset);
+      }}
       onContextMenu={(event) => onContextMenu?.(event, asset, index)}
     >
       <div
         className="picture"
         onMouseEnter={() => {
-          if (/\.(gif|png|apng)$/i.test(asset.path))
+          if (
+            useSettings.getState().saved.controls.hoverAnimation &&
+            /\.(gif|png|apng)$/i.test(asset.path)
+          )
             setHoverSession(`${Date.now()}-${performance.now()}`);
         }}
         onMouseLeave={() => setHoverSession(null)}
@@ -133,8 +145,8 @@ export const AssetTile = memo(function AssetTile({
               : asset.kind === "sheet"
                 ? "シート"
                 : asset.kind === "audio"
-              ? `♫ ${asset.duration_ms == null ? "音声" : `${Math.floor(asset.duration_ms / 60000)}:${String(Math.floor(asset.duration_ms / 1000) % 60).padStart(2, "0")}`}`
-              : `${asset.width} × ${asset.height}`}
+                  ? `♫ ${asset.duration_ms == null ? "音声" : `${Math.floor(asset.duration_ms / 60000)}:${String(Math.floor(asset.duration_ms / 1000) % 60).padStart(2, "0")}`}`
+                  : `${asset.width} × ${asset.height}`}
       </small>
       {view === "list" && (
         <>

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { remote } from "webdriverio";
@@ -131,6 +131,31 @@ try {
   report.checks.push(
     "close button hides the window to the tray; a second launch shows it again with its state kept",
   );
+  // 環境設定 → ✕でタスクトレイに収納する off: ✕ ends the app.
+  const settings = await state("get_settings");
+  await browser.executeAsync(
+    (settings, done) =>
+      window.__TAURI_INTERNALS__
+        .invoke("save_settings", { settings })
+        .then(() => done(), done),
+    { ...settings, general: { ...settings.general, closeToTray: false } },
+  );
+  const running = () =>
+    execFileSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-Command",
+        `@(Get-Process eagleclone -ErrorAction SilentlyContinue | Where-Object Path -eq '${join(root, "target", "debug", "eagleclone.exe")}').Count`,
+      ],
+      { encoding: "utf8" },
+    ).trim() !== "0";
+  assert.ok(running());
+  await browser.$('[aria-label="ウィンドウを閉じる"]').click();
+  for (let n = 0; n < 100 && running(); n++)
+    await new Promise((r) => setTimeout(r, 100));
+  assert.equal(running(), false, "the app ended");
+  report.checks.push("with close-to-tray turned off, ✕ ends the app");
   report.status = "passed";
   console.log(JSON.stringify(report));
 } catch (error) {

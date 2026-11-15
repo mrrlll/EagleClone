@@ -5,10 +5,9 @@ import { FolderTree } from "../Navigation";
 import { CollectionPanel } from "../Collections";
 import { SmartFolderPanel } from "../smart/SmartFolderPanel";
 import { JobsPanel } from "../Jobs";
-import { ClipboardCapture } from "../ClipboardCapture";
-import { ScreenshotCapture } from "../ScreenshotCapture";
-import { CollectorPanel } from "../Collector";
-import { CacheSettings } from "../CacheSettings";
+import { AppMenu } from "./AppMenu";
+import { sidebarRows as views } from "./rows";
+import { useSettings } from "../settings/settingsStore";
 import type { FolderControls } from "../ContextActions";
 import type { Collection } from "../generated/Collection";
 import type { Filter } from "../generated/Filter";
@@ -47,37 +46,6 @@ function keepFocusOnList(e: MouseEvent) {
       ?.focus({ preventScroll: true }),
   );
 }
-
-/** Fixed rows in Eagle's order. "count" says what the number beside it means. */
-const views: {
-  view: LibraryView;
-  icon:
-    | "library"
-    | "download"
-    | "collection"
-    | "tag"
-    | "clock"
-    | "shuffle"
-    | "missing"
-    | "trash";
-  label: string;
-  count: "files" | "tags" | "none";
-}[] = [
-  { view: "all", icon: "library", label: "すべて", count: "files" },
-  { view: "imports", icon: "download", label: "インポート", count: "files" },
-  {
-    view: "uncategorized",
-    icon: "collection",
-    label: "未分類",
-    count: "files",
-  },
-  { view: "untagged", icon: "tag", label: "タグなし", count: "files" },
-  { view: "recent", icon: "clock", label: "最近使用", count: "none" },
-  { view: "random", icon: "shuffle", label: "ランダム", count: "none" },
-  { view: "tags", icon: "tag", label: "すべてのタグ", count: "tags" },
-  { view: "missing", icon: "missing", label: "リンク切れ", count: "files" },
-  { view: "trash", icon: "trash", label: "ゴミ箱", count: "files" },
-];
 
 /** Library-wide counts for the fixed rows. Keyed under "assets" so edits refresh them. */
 function useViewCounts(): Partial<Record<LibraryView, number>> {
@@ -150,7 +118,8 @@ export function Sidebar({
   onError: (message: string) => void;
 }) {
   const counts = useViewCounts();
-  const hidden = useHiddenViews((state) => state.hidden);
+  const hidden = useHiddenViews().hidden;
+  const showCounts = useSettings((s) => s.saved.general.showCounts);
   const [viewsMenu, setViewsMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -162,6 +131,7 @@ export function Sidebar({
         onMouseDown={keepFocusOnList}
       >
         <div className="sidebar-topbar" data-tauri-drag-region="deep">
+          <AppMenu />
           <span className="toolbar-spacer" />
           <button
             aria-label="参照フォルダを追加"
@@ -219,7 +189,9 @@ export function Sidebar({
                 <Icon name={icon} />
                 <span>{label}</span>
                 <small className="nav-count">
-                  {counts[view] ? counts[view].toLocaleString() : ""}
+                  {showCounts && counts[view]
+                    ? counts[view].toLocaleString()
+                    : ""}
                 </small>
               </button>
             ))}
@@ -266,18 +238,6 @@ export function Sidebar({
         </div>
         <div className="foot">
           <JobsPanel onError={onError} onDuplicates={onDuplicates} />
-          <details className="library-tools">
-            <summary>
-              <Icon name="settings" />
-              収集と設定
-            </summary>
-            <div className="library-tools-content">
-              <ClipboardCapture />
-              <ScreenshotCapture />
-              <CollectorPanel onError={onError} />
-              <CacheSettings />
-            </div>
-          </details>
         </div>
       </aside>
       {/* Outside the aside, so its clicks don't leave a reader or move focus. */}

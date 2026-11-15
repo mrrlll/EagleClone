@@ -1,0 +1,387 @@
+/* Shared by the popup, the options page and the panels on web pages (inside
+   a shadow root, so page styles never reach them). Colours follow the app. */
+:host,
+.ec-root {
+  --ec-bg: #1f2024;
+  --ec-panel: #26272c;
+  --ec-input: #17181b;
+  --ec-line: #3a3b42;
+  --ec-fg: #e8e8ec;
+  --ec-muted: #9a9ba6;
+  --ec-accent: #3b82f6;
+  --ec-accent-hover: #5b9bff;
+  --ec-danger: #e5675a;
+  --ec-ok: #4fb286;
+  color-scheme: dark;
+  font:
+    12px/1.5 "Segoe UI",
+    "Yu Gothic UI",
+    "Hiragino Sans",
+    sans-serif;
+  color: var(--ec-fg);
+}
+.ec-root *,
+.ec-root *::before,
+.ec-root *::after {
+  box-sizing: border-box;
+}
+.ec-root button,
+.ec-root input,
+.ec-root select {
+  font: inherit;
+  color: inherit;
+}
+.ec-root button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #34353c;
+  cursor: pointer;
+}
+.ec-root button:hover:not(:disabled) {
+  background: #40414a;
+}
+.ec-root button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ec-root button.ec-primary {
+  background: var(--ec-accent);
+  color: #fff;
+}
+.ec-root button.ec-primary:hover:not(:disabled) {
+  background: var(--ec-accent-hover);
+}
+.ec-root input[type="text"],
+.ec-root input[type="search"],
+.ec-root input[type="url"],
+.ec-root input[type="number"] {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ec-line);
+  border-radius: 6px;
+  background: var(--ec-input);
+  outline: 0;
+}
+.ec-root input:focus {
+  border-color: var(--ec-accent-hover);
+}
+.ec-root :focus-visible {
+  outline: 2px solid var(--ec-accent-hover);
+  outline-offset: 1px;
+}
+.ec-muted {
+  color: var(--ec-muted);
+}
+.ec-label {
+  margin: 10px 0 4px;
+  color: var(--ec-muted);
+  font-size: 11px;
+}
+.ec-picker .ec-label:first-child {
+  margin-top: 0;
+}
+
+/* Folder and tag chooser. */
+.ec-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-bottom: 6px;
+}
+.ec-chips input[type="text"] {
+  flex: 1;
+  min-width: 120px;
+  width: auto;
+}
+.ec-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px 2px 2px 8px;
+  border-radius: 12px;
+  background: #2f3b52;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ec-root .ec-chip button {
+  min-height: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  line-height: 1;
+}
+.ec-folders {
+  max-height: 168px;
+  margin-top: 4px;
+  overflow: auto;
+  border: 1px solid var(--ec-line);
+  border-radius: 6px;
+  background: var(--ec-input);
+}
+.ec-root .ec-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.ec-folder > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ec-folder small {
+  color: var(--ec-muted);
+}
+.ec-check {
+  flex: 0 0 14px;
+  color: var(--ec-accent-hover);
+  font-weight: 700;
+}
+.ec-root .ec-folder[aria-selected="true"] {
+  background: #263650;
+}
+.ec-folders p {
+  margin: 8px;
+}
+
+/* Panels shown on web pages. */
+.ec-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  display: grid;
+  place-items: center;
+  background: #0008;
+}
+.ec-panel {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--ec-line);
+  border-radius: 10px;
+  background: var(--ec-bg);
+  box-shadow: 0 16px 48px #000a;
+}
+.ec-panel h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ec-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ec-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 140px;
+  margin: 0 auto 12px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.ec-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  max-width: 360px;
+  padding: 10px 14px;
+  border: 1px solid var(--ec-line);
+  border-left: 3px solid var(--ec-ok);
+  border-radius: 8px;
+  background: var(--ec-bg);
+  box-shadow: 0 8px 24px #0009;
+}
+.ec-toast.ec-error {
+  border-left-color: var(--ec-danger);
+}
+
+/* Batch save. */
+.ec-batch {
+  position: fixed;
+  inset: 16px;
+  z-index: 2147483646;
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  border: 1px solid var(--ec-line);
+  border-radius: 12px;
+  background: var(--ec-bg);
+  box-shadow: 0 16px 64px #000c;
+}
+.ec-batch-head {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ec-line);
+}
+.ec-batch-head h2 {
+  margin: 0 8px 0 0;
+  font-size: 14px;
+}
+.ec-batch-head label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ec-root .ec-batch-head input[type="number"] {
+  width: 72px;
+}
+.ec-batch-head .ec-spacer {
+  flex: 1;
+}
+.ec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+}
+.ec-root .ec-item {
+  position: relative;
+  display: grid;
+  grid-template-rows: 120px auto;
+  height: auto;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--ec-panel);
+  text-align: left;
+}
+.ec-root .ec-item[aria-pressed="true"] {
+  border-color: var(--ec-accent);
+}
+.ec-item img {
+  width: 100%;
+  height: 120px;
+  object-fit: contain;
+  background: repeating-conic-gradient(#2b2c31 0 25%, #232428 0 50%) 0 0 / 16px
+    16px;
+  border-radius: 4px;
+}
+.ec-item small {
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--ec-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ec-item .ec-check {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #000a;
+  color: #fff;
+}
+.ec-item[aria-pressed="true"] .ec-check {
+  background: var(--ec-accent);
+}
+.ec-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+  border-left: 1px solid var(--ec-line);
+}
+.ec-side .ec-actions {
+  margin-top: auto;
+}
+
+/* Drop dock shown while dragging an image. */
+.ec-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 2147483647;
+  display: flex;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 10px;
+  transform: translateX(-50%);
+  overflow-x: auto;
+  border: 1px solid var(--ec-line);
+  border-radius: 14px;
+  background: #1f2024ee;
+  box-shadow: 0 12px 40px #000b;
+}
+.ec-zone {
+  display: grid;
+  place-items: center;
+  min-width: 112px;
+  max-width: 160px;
+  height: 64px;
+  padding: 6px 10px;
+  border: 1px dashed #55576a;
+  border-radius: 10px;
+  color: var(--ec-fg);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ec-zone small {
+  display: block;
+  color: var(--ec-muted);
+}
+.ec-zone.ec-over {
+  border-style: solid;
+  border-color: var(--ec-accent-hover);
+  background: #263650;
+}
+
+/* Area and element selection for screenshots. */
+.ec-select {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  cursor: crosshair;
+  background: #0003;
+}
+.ec-box {
+  position: fixed;
+  z-index: 2147483647;
+  border: 2px solid var(--ec-accent-hover);
+  background: #5b9bff22;
+  box-shadow: 0 0 0 9999px #0005;
+  pointer-events: none;
+}
+.ec-hint {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 2147483647;
+  padding: 6px 12px;
+  transform: translateX(-50%);
+  border-radius: 6px;
+  background: var(--ec-bg);
+  box-shadow: 0 4px 16px #0008;
+  pointer-events: none;
+}

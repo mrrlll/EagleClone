@@ -2,7 +2,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
-const files = ["eagleclone.exe", "eagleclone-collector-host.exe", "browser-extension/manifest.json", "browser-extension/background.js", "browser-extension/popup.js"];
+const files = ["eagleclone.exe", "eagleclone-collector-host.exe", "browser-extension/manifest.json", "browser-extension/background.js", "browser-extension/popup.js", "browser-extension/options.js", "browser-extension/content.js"];
 const artifacts = [];
 for (const file of files) {
   const path = resolve(root, "target/release", file);

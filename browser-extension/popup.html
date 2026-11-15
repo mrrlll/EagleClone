@@ -4,57 +4,63 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>EagleClone 画像収集</title>
+    <link rel="stylesheet" href="/src/ui.css" />
     <link rel="stylesheet" href="/src/popup.css" />
   </head>
-  <body>
+  <body class="ec-root">
     <header>
-      <span class="mark">EC</span>
+      <span class="mark" aria-hidden="true">EC</span>
       <div>
         <h1>EagleClone</h1>
-        <p>画像と参照元をまとめて保存</p>
+        <p id="connection" role="status">アプリとの連携を確認しています…</p>
       </div>
+      <button id="options" type="button" title="設定" aria-label="設定">
+        ⚙
+      </button>
     </header>
-    <p id="connection" role="status">アプリとの連携を確認しています…</p>
-    <section>
+
+    <section aria-labelledby="target-title">
+      <h2 id="target-title">保存先</h2>
+      <div id="target"></div>
       <label class="setting"
-        ><input id="save-as" type="checkbox" />保存のたびに場所を選ぶ</label
-      ><small
-        >通常はダウンロード先のEagleCloneフォルダに保存します。既存ファイルは上書きしません。</small
+        ><input id="ask" type="checkbox" />保存のたびに保存先を選ぶ</label
       >
     </section>
-    <form id="url-form">
-      <label for="image-url">画像URLを指定</label>
-      <div class="row">
+
+    <section aria-labelledby="collect-title">
+      <h2 id="collect-title">集める</h2>
+      <button id="batch" type="button" class="wide ec-primary">
+        このページの画像を一括保存…
+      </button>
+      <div class="shots" role="group" aria-label="スクリーンショット">
+        <button type="button" data-shot="visible">表示範囲</button>
+        <button type="button" data-shot="area">範囲を選ぶ</button>
+        <button type="button" data-shot="element">要素を選ぶ</button>
+        <button type="button" data-shot="full">ページ全体</button>
+      </div>
+      <form id="url-form">
         <input
           id="image-url"
           type="url"
-          placeholder="https://…"
+          placeholder="画像の URL を貼り付けて保存"
+          aria-label="画像の URL"
           required
         /><button type="submit">保存</button>
-      </div>
-    </form>
-    <div class="actions">
-      <button id="page-images">ページ内の画像を選ぶ</button
-      ><button id="screenshot">表示中のページをキャプチャ</button>
-    </div>
-    <p id="message" role="status"></p>
-    <section id="picker" hidden>
-      <div class="row">
-        <strong>画像を選択</strong
-        ><button id="select-all" type="button">すべて</button
-        ><button id="collect-selected" type="button">選んだ画像を保存</button>
-      </div>
-      <div id="images"></div>
+      </form>
     </section>
-    <section>
-      <h2>最近の収集</h2>
-      <button id="retry-all" type="button">
-        保存済みの未送信画像をまとめて再送信
-      </button>
+    <p id="message" role="status"></p>
+
+    <section aria-labelledby="history-title">
+      <div class="row">
+        <h2 id="history-title">最近の収集</h2>
+        <button id="retry-all" type="button" class="small">
+          未送信をまとめて再送
+        </button>
+      </div>
       <div id="history"></div>
     </section>
     <footer>
-      画像の右クリックメニューからも送れます。アプリが閉じている間の送信は、起動後に取り込みます。
+      画像の右クリック、ショートカット（Alt+Shift+E／D／S）からも使えます。アプリが閉じている間の保存は、起動後に取り込みます。
     </footer>
     <script type="module" src="/src/popup.ts"></script>
   </body>

@@ -10,6 +10,8 @@ function pending(patch = {}) {
       page_url: null,
       page_title: "",
       kind: "image",
+      folders: ["folder-1"],
+      tags: ["参考"],
     },
     suggested: "image.png",
     hash: "unused",
@@ -39,6 +41,7 @@ async function worker(
           for (const item of [key].flat()) delete data[item];
         }),
       },
+      onChanged: event(),
     },
     runtime: {
       id: "fixture",
@@ -90,6 +93,8 @@ it("worker再起動で保存IDが未記録でも固有名の完了ダウンロ�
       request: expect.objectContaining({
         file_path: filePath,
         display_name: "image.png",
+        folders: ["folder-1"],
+        tags: ["参考"],
       }),
     }),
   );
@@ -147,4 +152,34 @@ it("未承認の危険判定ではNativeホストへ送らない", async () => {
     }),
   );
   expect(native).not.toHaveBeenCalled();
+});
+
+it("タブで開いた設定画面からの要求には答え、ページからはパネル用の要求だけ受ける", async () => {
+  const { chromeMock, native } = await worker(pending({ status: "sent" }), []);
+  const listener = chromeMock.runtime.onMessage.addListener.mock.calls[0][0];
+  const ask = (message: unknown, sender: unknown) =>
+    new Promise((resolve) => {
+      const handled = listener(message, sender, resolve);
+      if (handled !== true) resolve("ignored");
+    });
+  const optionsTab = {
+    id: "fixture",
+    url: "chrome-extension://fixture/options.html",
+    tab: { id: 7 },
+  };
+  expect(await ask({ type: "status" }, optionsTab)).toEqual({
+    value: { ok: true },
+  });
+  expect(native).toHaveBeenCalledWith("local.eagleclone.collector", {
+    command: "status",
+  });
+  const page = {
+    id: "fixture",
+    url: "https://example.test/",
+    tab: { id: 8 },
+  };
+  expect(await ask({ type: "discard", id }, page)).toBe("ignored");
+  expect(await ask({ type: "status" }, { ...page, id: "other" })).toBe(
+    "ignored",
+  );
 });

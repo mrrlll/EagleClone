@@ -6,6 +6,10 @@ import { invoke } from "./ipc";
 import type { CollectorPage } from "./generated/CollectorPage";
 import type { CollectorEntry } from "./generated/CollectorEntry";
 
+/** Paths are kept with the Windows long-path prefix; shown without it. */
+const plainPath = (path: string) =>
+  path.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => (unc ? "\\\\" : ""));
+
 function CaptureLink({
   entry,
   onError,
@@ -93,6 +97,7 @@ export function CollectorPanel({
     queryFn: () => invoke("collector_folder"),
     enabled: open,
   });
+  const shown = folder.data && plainPath(folder.data);
   async function chooseFolder() {
     try {
       const path = await openDialog({ directory: true, multiple: false });
@@ -151,8 +156,8 @@ export function CollectorPanel({
           </Dialog.Description>
           <div className="collector-folder">
             <span>保存先</span>
-            <code title={folder.data ?? ""}>
-              {folder.data ?? "ダウンロードした場所のまま"}
+            <code title={shown ?? ""}>
+              {shown ?? "ダウンロードした場所のまま"}
             </code>
             <button
               type="button"
@@ -180,8 +185,11 @@ export function CollectorPanel({
             {query.data?.items.map((entry) => (
               <article key={entry.id}>
                 <CaptureLink entry={entry} onError={onError} />
-                <span className="capture-url" title={entry.file_path}>
-                  保存先: {entry.file_path}
+                <span
+                  className="capture-url"
+                  title={plainPath(entry.file_path)}
+                >
+                  保存先: {plainPath(entry.file_path)}
                 </span>
                 {entry.error ? (
                   <>

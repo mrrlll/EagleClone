@@ -1,12 +1,24 @@
 use anyhow::{ensure, Result};
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+/// Windows PowerShell's Join-Path and Resolve-Path do not accept the `\\?\`
+/// form that canonicalized paths take, so the script gets the plain form.
+fn plain(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
 static SETUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub async fn setup(directory: &Path, uninstall: bool) -> Result<String> {
     let _lock = SETUP.lock().await;
-    let executable = std::env::current_exe()?;
+    let executable = plain(&std::env::current_exe()?);
     let folder = executable.parent().unwrap();
     let host = folder.join("eagleclone-collector-host.exe");
     let extension = folder.join("browser-extension");
@@ -18,7 +30,7 @@ pub async fn setup(directory: &Path, uninstall: bool) -> Result<String> {
         uninstall || extension.join("manifest.json").is_file(),
         "拡張機能がありません。pnpm build:collectorでビルドしてください"
     );
-    let target = directory.join("browser-collector");
+    let target = plain(directory).join("browser-collector");
     tokio::fs::create_dir_all(&target).await?;
     let script = target.join("install.ps1");
     tokio::fs::write(&script, include_str!("../../scripts/install-collector.ps1")).await?;
@@ -64,4 +76,17 @@ pub async fn setup(directory: &Path, uninstall: bool) -> Result<String> {
             .collect::<String>()
     );
     Ok(extension.to_string_lossy().into())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn plain_drops_the_verbatim_prefix() {
+        assert_eq!(plain(Path::new(r"\\?\C:\Users\a")), PathBuf::from(r"C:\Users\a"));
+        assert_eq!(
+            plain(Path::new(r"\\?\UNC\server\share\a")),
+            PathBuf::from(r"\\server\share\a")
+        );
+        assert_eq!(plain(Path::new(r"C:\Users\a")), PathBuf::from(r"C:\Users\a"));
+    }
 }

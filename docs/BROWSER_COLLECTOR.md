@@ -5,7 +5,7 @@ Chrome／EdgeのManifest V3拡張と、WindowsのNative Messagingホストで画
 ## 導入
 
 1. プロジェクトで`pnpm install --frozen-lockfile`、`pnpm build:desktop`を実行します。
-2. `target/release/eagleclone.exe`を起動し、左下の「収集と設定」→「ブラウザー収集」→「Chrome／Edgeとの連携を設定」を選びます。隣に`eagleclone-collector-host.exe`と`browser-extension`フォルダが必要です。
+2. `target/release/eagleclone.exe`を起動し、左上の ≡ メニュー →「環境設定…」（Ctrl+,）→「ブラウザー収集」→「Chrome／Edgeとの連携を設定」を選びます。隣に`eagleclone-collector-host.exe`と`browser-extension`フォルダが必要です。
 3. Chromeの`chrome://extensions`またはEdgeの`edge://extensions`で開発者モードを有効にし、「パッケージ化されていない拡張機能を読み込む」で`browser-extension`フォルダを指定します。このブラウザーでの導入操作は利用者が行います。
 4. ツールバーの拡張「EagleClone へ保存」を開き、「EagleClone へ保存できます」の表示とフォルダの一覧を確認します。
 

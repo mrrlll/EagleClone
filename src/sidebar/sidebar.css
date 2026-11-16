@@ -48,17 +48,8 @@
   font-weight: var(--weight-label);
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 5px;
-  background: var(--accent);
-}
-.sidebar .brand-mark .icon {
-  width: 12px;
-  height: 12px;
-  color: var(--fg-on-accent);
 }
 
 /* One row style for fixed views, folders, smart folders, sources and tags. */

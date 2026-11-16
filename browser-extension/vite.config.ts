@@ -56,6 +56,13 @@ export default defineConfig({
               description:
                 "画像やスクリーンショットを、フォルダとタグを付けて EagleClone へ保存します。",
               minimum_chrome_version: "120",
+              // public/icons, made from EagleClone.png like the app icon.
+              icons: {
+                16: "icons/icon-16.png",
+                32: "icons/icon-32.png",
+                48: "icons/icon-48.png",
+                128: "icons/icon-128.png",
+              },
               permissions: [
                 "activeTab",
                 "scripting",
@@ -70,6 +77,10 @@ export default defineConfig({
               background: { service_worker: "background.js", type: "module" },
               action: {
                 default_popup: "popup.html",
+                default_icon: {
+                  16: "icons/icon-16.png",
+                  32: "icons/icon-32.png",
+                },
                 default_title: "EagleClone へ保存",
               },
               options_ui: { page: "options.html", open_in_tab: true },

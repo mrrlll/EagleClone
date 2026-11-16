@@ -6,6 +6,7 @@ import { CollectionPanel } from "../Collections";
 import { SmartFolderPanel } from "../smart/SmartFolderPanel";
 import { JobsPanel } from "../Jobs";
 import { AppMenu } from "./AppMenu";
+import appIcon from "../assets/app-icon.png";
 import { sidebarRows as views } from "./rows";
 import { useSettings } from "../settings/settingsStore";
 import type { FolderControls } from "../ContextActions";
@@ -150,9 +151,7 @@ export function Sidebar({
           </button>
         </div>
         <h1 className="library-name">
-          <span className="brand-mark">
-            <Icon name="library" />
-          </span>
+          <img className="brand-mark" src={appIcon} alt="" />
           EagleClone
         </h1>
         <nav

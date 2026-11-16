@@ -33,14 +33,8 @@ header p.bad {
   color: var(--ec-danger);
 }
 .mark {
-  display: grid;
-  place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  background: var(--ec-accent);
-  color: #fff;
-  font-weight: 700;
 }
 h2 {
   margin: 0 0 6px;

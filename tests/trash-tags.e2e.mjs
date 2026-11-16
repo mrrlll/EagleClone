@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { remote } from "webdriverio";
 // In-app trash, tag management and the random view in an isolated real
 // WebView2 app, using generated files only.
 const root = resolve(import.meta.dirname, "..");
-const run = await mkdtemp(join(root, "target", "trash-tags-"));
+const run = await runFolder("trash-tags-");
 const data = join(run, "library");
 const originals = join(run, "Posters");
 await mkdir(originals);

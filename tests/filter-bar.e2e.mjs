@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { remote } from "webdriverio";
 // Filter bar and continuous scrolling in an isolated real WebView2 app, using
 // generated files only.
 const root = resolve(import.meta.dirname, "..");
-const run = await mkdtemp(join(root, "target", "filter-bar-"));
+const run = await runFolder("filter-bar-");
 const data = join(run, "library");
 const posters = join(run, "Posters");
 const many = join(run, "Many");

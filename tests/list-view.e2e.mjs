@@ -1,10 +1,11 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { remote } from "webdriverio";
 const root = resolve(import.meta.dirname, ".."),
-  run = await mkdtemp(join(root, "target", "context-menu-")),
+  run = await runFolder("list-view-"),
   sources = join(run, "References");
 await mkdir(sources);
 await mkdir(join(sources, "Child"));

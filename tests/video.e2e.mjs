@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
@@ -60,7 +61,7 @@ test(
   { timeout: 150_000 },
   async () => {
     const workspace = resolve(import.meta.dirname, "..");
-    const run = await mkdtemp(join(workspace, "target", "e2e-video-"));
+    const run = await runFolder("e2e-video-");
     const originals = join(run, "動画📷");
     await mkdir(originals);
     const mp4 = join(originals, "映像😀.mp4");

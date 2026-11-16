@@ -54,8 +54,14 @@ node scripts/verify-desktop-assets.mjs
 - 画面の単体試験：`node node_modules/vitest/vitest.mjs run <フォルダ>`
 - Rust：`cargo test --locked -p catalog <モジュール名>`
 - 実アプリ試験：`node tests/<名前>.e2e.mjs`
-  - デバッグ版の `target/debug/eagleclone.exe` と、tauri-driver（`cargo install tauri-driver --locked`）と、`target/webdriver/msedgedriver.exe` が要る。`target/` は Git に入らないので、新しい環境ではドライバーを置き直す（README の「Windowsの実アプリ試験」）。
+  - デバッグ版の `target/debug/eagleclone.exe` と、tauri-driver（`cargo install tauri-driver --locked`）と、`target/webdriver/msedgedriver.exe` が要る。`target/` は Git に入らないので、新しい環境ではドライバーを置き直す（README の「Windowsの実アプリ試験」）。試験は `EDGE_DRIVER` を読まず、この場所だけを見る。
+  - ドライバーの置き直し（ダウンロードの前に、ファイル名・取得元・大きさを利用者に伝える）:
+    1. WebView2 の版を読む：`(Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv`
+    2. 同じ版を Microsoft 公式から取る：`https://msedgedriver.microsoft.com/<版>/edgedriver_win64.zip`。展開は scratchpad の空のフォルダで行う。
+    3. 中の `msedgedriver.exe` を `target/webdriver/` に置き、`--version` が WebView2 の版と一致するかを確かめる。
+    - WebView2 が更新されて版がずれると、試験がセッションを作れずに失敗する。そのときも同じ手順で置き直す。
   - 結果は `target/<名前>-*/report.json` に出る。失敗したら同じフォルダの `failure.png` を見る。
+  - 作業フォルダは `tests/support/run-folder.mjs` の `runFolder("<名前>-")` で作る。同じ名前の前回のフォルダを消してから作るので、試験ごとに最新の1回分だけが残る。新しい試験も `mkdtemp` を直接使わず、ほかの試験と重ならない名前を付ける。
   - `EAGLECLONE_TEST_DATA_DIR` を付けて起動したデバッグ版は、隔離されたライブラリと別の識別子（`local.eagleclone.desktop.test`）を使う。利用者のアプリがトレイに常駐していても試験できる。
   - 新しい試験は `tests/support/app.mjs` の `withApp` を使う。最後に、生成した原本が変わっていないことを確かめるので、名前の変更や移動をした試験は最後に元へ戻す。
 

@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { remote } from "webdriverio";
 // Text documents (Markdown live preview, autosave, conflicts, JSON) and the
 // CSV・Excel plugin (sheet view, formulas, CSV saving) in the real app.
 const root = resolve(import.meta.dirname, "..");
-const run = await mkdtemp(join(root, "target", "documents-"));
+const run = await runFolder("documents-");
 const data = join(run, "library");
 const originals = join(run, "Notes");
 await mkdir(originals);

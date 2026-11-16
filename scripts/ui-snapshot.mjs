@@ -2,13 +2,14 @@
 // with docs/reference. Uses generated files in an isolated library.
 //
 // Usage: node scripts/ui-snapshot.mjs [output-dir]   (needs the debug build)
+import { runFolder } from "../tests/support/run-folder.mjs";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { remote } from "webdriverio";
 
 const root = resolve(import.meta.dirname, "..");
-const run = await mkdtemp(join(root, "target", "ui-snapshot-"));
+const run = await runFolder("ui-snapshot-");
 const out = resolve(process.argv[2] ?? join(run, "shots"));
 const data = join(run, "library");
 const originals = join(run, "邪悪なたまごっち");

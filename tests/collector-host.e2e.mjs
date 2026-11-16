@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -43,7 +44,7 @@ async function host(directory, argument, input) {
 }
 test("実Nativeホストは許可Originだけを受け付け、状態確認や不正フレームでDBを作らない", async () => {
   await access(binary);
-  const directory = await mkdtemp(join(root, "target", "collector-host-"));
+  const directory = await runFolder("collector-host-");
   const status = await host(directory, origin, frame({ command: "status" }));
   assert.equal(status.ok, true);
   assert.equal(status.isolated, process.env.EAGLECLONE_HOST_EXPECT_PRODUCTION !== "1");

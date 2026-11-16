@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
@@ -6,7 +7,7 @@ import { remote } from "webdriverio";
 // The app reopens where it was last time: a folder, a collection, a sidebar
 // view; and falls back sensibly when that place is gone.
 const root = resolve(import.meta.dirname, ".."),
-  run = await mkdtemp(join(root, "target", "restore-location-")),
+  run = await runFolder("restore-location-"),
   sources = join(run, "References");
 await mkdir(join(sources, "Child", "Deeper"), { recursive: true });
 const svg = (fill) =>

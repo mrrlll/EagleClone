@@ -4,6 +4,7 @@
 // behind a thumbnail, area and full-page screenshots, Alt + right-click and
 // the drag dock, the retry after the host was missing, and on the desktop:
 // files moved to the collector folder with their folders and tags applied.
+import { runFolder } from "./support/run-folder.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
@@ -90,7 +91,7 @@ test(
   { timeout: 300_000 },
   async () => {
     const root = resolve(import.meta.dirname, "..");
-    const run = await mkdtemp(join(root, "target", "collector-browser-"));
+    const run = await runFolder("collector-browser-");
     const data = join(run, "library");
     // The app's default collector folder while testing (see main.rs).
     const collected = join(run, "Collected");

@@ -1,6 +1,7 @@
 // Shared set-up for the real-app GUI checks: an isolated library and generated
 // originals under target/, the debug build driven through tauri-driver, and a
 // report.json (plus failure.png) left in the run folder.
+import { runFolder } from "./run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -79,7 +80,7 @@ export const fixture = (name) =>
  * Checks are listed with `check(...)`; originals must come out unchanged.
  */
 export async function withApp(name, { port, build }, body) {
-  const run = await mkdtemp(join(root, "target", `${name}-`));
+  const run = await runFolder(`${name}-`);
   const data = join(run, "library");
   const originals = join(run, "Studio Studies");
   await mkdir(data);

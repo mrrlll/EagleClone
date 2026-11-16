@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { remote } from "webdriverio";
 // Smart folders in an isolated real WebView2 app, using generated files only:
 // create from the sidebar, live count, saved rules, edit, legacy rules, delete.
 const root = resolve(import.meta.dirname, "..");
-const run = await mkdtemp(join(root, "target", "smart-folders-"));
+const run = await runFolder("smart-folders-");
 const data = join(run, "library");
 const originals = join(run, "Posters");
 await mkdir(originals);

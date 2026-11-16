@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import {
@@ -11,7 +12,7 @@ import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { remote } from "webdriverio";
 const root = resolve(import.meta.dirname, ".."),
-  run = await mkdtemp(join(root, "target", "font-audio-")),
+  run = await runFolder("font-audio-"),
   sources = join(run, "Sources");
 await mkdir(sources);
 await copyFile("C:/Windows/Fonts/arial.ttf", join(sources, "Studio.ttf"));

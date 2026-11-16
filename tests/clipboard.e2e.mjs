@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -63,7 +64,7 @@ test(
   { timeout: 120_000 },
   async () => {
     const root = resolve(import.meta.dirname, "..");
-    const run = await mkdtemp(join(root, "target", "e2e-clipboard-"));
+    const run = await runFolder("e2e-clipboard-");
     const data = join(run, "library");
     await mkdir(data);
     const fixture = join(data, "clipboard-fixture.png");

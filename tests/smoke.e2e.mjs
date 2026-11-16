@@ -1,3 +1,4 @@
+import { runFolder } from "./support/run-folder.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -18,7 +19,7 @@ test(
   { timeout: 150_000 },
   async () => {
     const workspace = resolve(import.meta.dirname, "..");
-    const run = await mkdtemp(join(workspace, "target", "e2e-"));
+    const run = await runFolder("e2e-");
     const originals = join(run, "日本語📷");
     await mkdir(join(originals, "子フォルダ"), { recursive: true });
     for (let i = 0; i < 30; i++) {

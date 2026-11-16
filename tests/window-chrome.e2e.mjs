@@ -1,10 +1,11 @@
+import { runFolder } from "./support/run-folder.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { remote } from "webdriverio";
 const root = resolve(import.meta.dirname, "..");
-const run = await mkdtemp(join(root, "target", "window-chrome-"));
+const run = await runFolder("window-chrome-");
 const driver = spawn(
   join(process.env.USERPROFILE, ".cargo/bin/tauri-driver.exe"),
   [

@@ -116,9 +116,11 @@ try {
   );
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(await state("plugin:window|is_visible"), false);
+  // Same isolated library, so it reaches the test run's single instance.
   const again = spawn(join(root, "target/debug/eagleclone.exe"), [], {
     windowsHide: true,
     stdio: "ignore",
+    env: { ...process.env, EAGLECLONE_TEST_DATA_DIR: join(run, "library") },
   });
   await new Promise((done) => again.on("exit", done));
   await browser.waitUntil(() => state("plugin:window|is_visible"), {

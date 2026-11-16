@@ -714,9 +714,17 @@ summary {
 .subfolder-card:focus-visible {
   outline: 0;
 }
-.subfolder-card:focus-visible .folder-art {
+.subfolder-card:focus-visible .folder-art,
+.subfolder-card.selected .folder-art {
   border-color: var(--selection-border);
   box-shadow: 0 0 0 1px var(--selection-border);
+}
+/* Picked like a file tile: the name is marked the same way. */
+.subfolder-card.selected strong {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--fg-on-accent);
 }
 /* Placed inside the box so a tall picture cannot stretch it. */
 .folder-art .folder-preview {

@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FolderSymbol } from "./folderAppearance";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useFolderCovers } from "./folderCovers";
 import { Icon } from "./Icon";
+import { renameFolder, useFolderPick } from "./rename/renameStore";
 export function Subfolders({
   path,
   recursive,
   onRecursiveChange,
   onOpen,
+  onPick,
   onContextMenu,
 }: {
   path: string;
@@ -17,6 +19,8 @@ export function Subfolders({
   recursive: boolean;
   onRecursiveChange: (recursive: boolean) => void;
   onOpen: (path: string) => void;
+  /** A card was picked with a click: the file selection is cleared. */
+  onPick?: () => void;
   onContextMenu?: (event: React.MouseEvent, path: string) => void;
 }) {
   const query = useQuery({
@@ -24,6 +28,13 @@ export function Subfolders({
     queryFn: () => invoke("list_folders", { path }),
     staleTime: 30000,
   });
+  const picked = useFolderPick((s) => s.path);
+  // A pick belongs to the folder being shown.
+  useEffect(() => () => useFolderPick.setState({ path: null }), [path]);
+  const pick = (folder: string) => {
+    useFolderPick.setState({ path: folder });
+    onPick?.();
+  };
   if (query.isError)
     return (
       <div className="folder-read-error">
@@ -49,14 +60,31 @@ export function Subfolders({
         <div className="subfolder-grid">
           {query.data.map((folder) => (
             <button
-              className="subfolder-card"
+              className={
+                picked === folder.path
+                  ? "subfolder-card selected"
+                  : "subfolder-card"
+              }
               key={folder.path}
               aria-label={`${folder.name}を開く`}
-              title={`${folder.path}\nダブルクリックで開く`}
+              aria-pressed={picked === folder.path}
+              title={`${folder.path}\nダブルクリックまたは Enter で開く、F2 で名前を変更`}
               onDoubleClick={() => onOpen(folder.path)}
-              onContextMenu={(event) => onContextMenu?.(event, folder.path)}
+              onContextMenu={(event) => {
+                pick(folder.path);
+                onContextMenu?.(event, folder.path);
+              }}
+              // Enter (a click without a pointer) opens; a click picks.
               onClick={(event) => {
                 if (event.detail === 0) onOpen(folder.path);
+                else pick(folder.path);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "F2") {
+                  event.preventDefault();
+                  pick(folder.path);
+                  renameFolder(folder.path);
+                }
               }}
             >
               <span className="folder-art">

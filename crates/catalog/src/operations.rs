@@ -830,12 +830,21 @@ impl Catalog {
     pub(crate) async fn set_asset_path(&self, id: &str, path: &Path) -> Result<()> {
         let asset = self.asset(id).await?;
         let text = path.to_string_lossy().to_string();
-        sqlx::query("UPDATE assets SET path=?,identity=?,missing=0,search=? WHERE id=?")
+        // The shown name follows a renamed file unless it was given its own.
+        let old_file = Path::new(&asset.path).file_name();
+        let name = match (old_file, path.file_name()) {
+            (Some(old), Some(new)) if old.to_string_lossy() == asset.name => {
+                new.to_string_lossy().to_string()
+            }
+            _ => asset.name.clone(),
+        };
+        sqlx::query("UPDATE assets SET path=?,identity=?,missing=0,name=?,search=? WHERE id=?")
             .bind(&text)
             .bind(storage::identity(path))
+            .bind(&name)
             .bind(normalized(&format!(
                 "{} {} {} {}",
-                asset.name, text, asset.tags, asset.note
+                name, text, asset.tags, asset.note
             )))
             .bind(id)
             .execute(&self.db)

@@ -84,6 +84,14 @@ import type { Filter } from "../generated/Filter";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
 import type { SearchRequest } from "../generated/SearchRequest";
+import { RenameHost } from "../rename/RenameHost";
+import {
+  isUnder,
+  movedPath,
+  renameAsset,
+  renameFolder,
+  useFolderPick,
+} from "../rename/renameStore";
 
 type DragManager = { actions: { stop(args?: { canceled?: boolean }): void } };
 const FontReader = lazy(() => import("../FontReader"));
@@ -771,6 +779,15 @@ export function App() {
         reshuffle();
         return;
       }
+      // F2: rename, as in Explorer (the picked subfolder card, else the file).
+      if (e.key === "F2") {
+        const folder = useFolderPick.getState().path;
+        if (folder) renameFolder(folder);
+        else if (selected && selectedCount <= 1) renameAsset(selected);
+        else return;
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Delete" && hasSelection && !pendingSelection && !inTrash) {
         e.preventDefault();
         void trashAction("trash", selection);
@@ -809,7 +826,12 @@ export function App() {
     inTrash,
     pendingSelection,
     random,
+    selectedCount,
   ]);
+  // Picking a file drops the picked subfolder card, as in Explorer.
+  useEffect(() => {
+    if (selected) useFolderPick.setState({ path: null });
+  }, [selected]);
   /** Trash, restore or permanently remove files, then report the result. */
   async function trashAction(
     action: "trash" | "restore" | "purge",
@@ -1133,6 +1155,10 @@ export function App() {
                 recursive={includeSubfolders}
                 onRecursiveChange={(next) => openFolder(source, next)}
                 onOpen={(path) => openFolder(path)}
+                onPick={() => {
+                  useSelectionStore.getState().clear();
+                  setSelected(null);
+                }}
                 onContextMenu={folderContext}
               />
             )}
@@ -1313,6 +1339,16 @@ export function App() {
         onNotify={notify}
       />
       <SettingsDialog onError={setError} />
+      <RenameHost
+        onAssetRenamed={(asset) => {
+          if (selected?.id === asset.id) setSelected(asset);
+        }}
+        onFolderRenamed={(from, to) => {
+          // The folder being shown (or one inside it) follows the new name.
+          if (source && isUnder(source, from))
+            library.replaceSource(movedPath(source, from, to));
+        }}
+      />
       {toast && <Toast toast={toast} onDismiss={dismissToast} />}
       {trashMenu && (
         <ContextMenu

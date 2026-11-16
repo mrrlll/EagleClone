@@ -1,7 +1,8 @@
 import { FolderAppearancePicker } from "./FolderAppearancePicker";
 import { useFolderCovers } from "./folderCovers";
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { NameDialog, type NameRequest } from "./NameDialog";
+import { renameAsset, renameFolder } from "./rename/renameStore";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
@@ -26,70 +27,6 @@ export type ContextTarget = (
   | { kind: "folder"; path: string; controls?: FolderControls }
   | { kind: "collection"; collection: Collection }
 ) & { x: number; y: number };
-type NameRequest = {
-  title: string;
-  value: string;
-  description: string;
-  submit: (name: string) => Promise<void>;
-};
-function NameDialog({
-  request,
-  onClose,
-}: {
-  request: NameRequest;
-  onClose: () => void;
-}) {
-  const [value, setValue] = useState(request.value),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="operation-dialog context-name-dialog">
-          <Dialog.Title>{request.title}</Dialog.Title>
-          <Dialog.Description>{request.description}</Dialog.Description>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setBusy(true);
-              setError("");
-              void request
-                .submit(value.trim())
-                .then(onClose)
-                .catch((e) => setError(String(e)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            <label>
-              名前
-              <input
-                aria-label="名前"
-                value={value}
-                disabled={busy}
-                onChange={(e) => setValue(e.target.value)}
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <div className="context-dialog-actions">
-              <button type="button" disabled={busy} onClick={onClose}>
-                キャンセル
-              </button>
-              <button disabled={busy || !value.trim()}>
-                {busy ? "保存中…" : "保存"}
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
 export type FileAction = {
   asset: Asset;
   selection: Selection;
@@ -397,10 +334,11 @@ export function ContextActions({
       [
         {
           id: "rename",
-          label: "実ファイル名を変更…",
+          label: "名前を変更…",
           icon: "edit",
+          shortcut: "F2",
           disabled: !single,
-          run: () => operation("rename"),
+          run: () => renameAsset(asset),
         },
         {
           id: "move",
@@ -489,6 +427,13 @@ export function ContextActions({
                 onFolder(result.path);
               },
             }),
+        },
+        {
+          id: "rename",
+          label: "名前を変更…",
+          icon: "edit",
+          shortcut: "F2",
+          run: () => renameFolder(path),
         },
         {
           id: "appearance",

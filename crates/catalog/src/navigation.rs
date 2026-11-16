@@ -1,5 +1,5 @@
 use crate::Catalog;
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::path::PathBuf;
 #[derive(Clone, Serialize, ts_rs::TS)]
@@ -189,6 +189,30 @@ impl Catalog {
    let parent=self.validated_folder(parent).await?;let target=parent.join(&name);
    tokio::fs::create_dir(&target).await?;
    Ok(FolderEntry{path:target.to_string_lossy().into(),name,has_children:false,subfolders:0,files:0,previews:vec![]})
+ }
+ /// Renames a real folder inside a registered folder (or a registered folder
+ /// itself) on disk. The library follows it the way it follows a folder
+ /// renamed in Explorer: the caller hands both paths to a change job, which
+ /// matches the files by their file IDs, so tags and IDs stay.
+ /// Returns the new path in the form `path` was given.
+ pub async fn rename_folder(&self,path:String,name:String)->Result<String>{
+   let _write=self.mutation_gate.write().await;
+   crate::operations::validate_filename(&name)?;
+   let folder=self.validated_folder(path.clone()).await?;
+   let parent=folder.parent().context("ドライブそのものの名前は変更できません")?;
+   let target=parent.join(&name);
+   let unchanged=folder.file_name().is_some_and(|n|n.to_string_lossy()==name);
+   if unchanged{return Ok(path);}
+   // A change of case only is the same folder to Windows.
+   let case_only=folder.file_name().is_some_and(|n|n.to_string_lossy().eq_ignore_ascii_case(&name));
+   ensure!(case_only||!target.try_exists()?,crate::error::AppError::new(crate::error::ErrorCode::AlreadyExists,"同じ名前のフォルダかファイルがすでにあります"));
+   ensure!(!target.starts_with(&self.directory),"アプリの管理フォルダは指定できません");
+   let (from,to)=(folder.clone(),target.clone());
+   tokio::task::spawn_blocking(move||std::fs::rename(&from,&to)).await?.map_err(|e|{
+     if e.raw_os_error()==Some(5)||e.raw_os_error()==Some(32){anyhow::anyhow!("フォルダが使用中のため名前を変更できません。中のファイルを開いているアプリを閉じてから再試行してください")}else{anyhow::Error::from(e).context("フォルダの名前を変更できませんでした")}
+   })?;
+   let given=PathBuf::from(&path);
+   Ok(given.parent().unwrap_or(parent).join(&name).to_string_lossy().into())
  }
  pub async fn selection_paths(&self,selection:crate::selection::Selection)->Result<String>{
    let ids=self.resolve_selection(&selection).await?;let mut paths=std::collections::HashMap::new();

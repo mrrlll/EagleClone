@@ -543,6 +543,42 @@ async fn create_subfolder(
         .await
         .map_err(command_error)
 }
+/// Renames a real folder, then lets the library follow it (as for a folder
+/// renamed in Explorer) before returning, so the lists show the new paths.
+#[tauri::command]
+async fn rename_folder(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    path: String,
+    name: String,
+) -> Result<String, AppError> {
+    let renamed = cat
+        .rename_folder(path.clone(), name)
+        .await
+        .map_err(command_error)?;
+    if renamed == path {
+        return Ok(renamed);
+    }
+    let id = jobs
+        .submit(JobRequest::Changes {
+            paths: vec![path, renamed.clone()],
+        })
+        .map_err(command_error)?;
+    // Large folders keep following in the background after this.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
+        let done = jobs
+            .list()
+            .into_iter()
+            .find(|job| job.id == id)
+            .is_none_or(|job| job.state.terminal());
+        if done {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Ok(renamed)
+}
 #[tauri::command]
 async fn selection_paths(
     cat: State<'_, SharedCatalog>,
@@ -1026,6 +1062,10 @@ fn main() {
     }
     #[cfg(any(debug_assertions, feature = "test-support"))]
     if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
+        // The single-instance lock is named after the identifier: a test run
+        // gets its own, so the user's app resting in the tray does not take
+        // over its launches (and the WebView data stays apart too).
+        context.config_mut().identifier = "local.eagleclone.desktop.test".into();
         for window in &mut context.config_mut().app.windows {
             window.create = false;
             if std::env::var_os("EAGLECLONE_CAPTURE_PERF").is_some() {
@@ -1403,6 +1443,7 @@ fn main() {
             leave_inbox,
             list_folders,
             create_subfolder,
+            rename_folder,
             selection_paths,
             start_file_drag,
             open_folder,

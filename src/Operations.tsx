@@ -8,6 +8,7 @@ import type { OperationPlan } from "./generated/OperationPlan";
 import type { OperationRequest } from "./generated/OperationRequest";
 import type { OperationState } from "./generated/OperationState";
 import type { Selection } from "./generated/Selection";
+import { renameAsset } from "./rename/renameStore";
 const names: Record<string, string> = {
   rename: "実ファイル名の変更",
   move: "元ファイルの移動",
@@ -197,12 +198,8 @@ export function FileOperations({
       <div className="file-buttons">
         <button
           disabled={!asset || count !== 1 || busy}
-          onClick={() => {
-            setFilename(asset!.path.split(/[\\/]/).at(-1) ?? "");
-            setRename(true);
-            setPlan(null);
-            show();
-          }}
+          onClick={() => renameAsset(asset!)}
+          title="F2"
         >
           ファイル名を変更
         </button>

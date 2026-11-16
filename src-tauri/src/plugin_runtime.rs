@@ -667,7 +667,12 @@ pub async fn run_plugin(
     if let Some(selection) = selection {
         *lock(&runtime.selection) = Some(selection);
     }
-    let page = if plugin.manifest.window.is_some() {
+    // An item marked `background` runs in the service, out of sight.
+    let background = menu
+        .as_ref()
+        .and_then(|menu| plugin.manifest.context_menu.iter().find(|m| &m.id == menu))
+        .is_some_and(|m| m.background);
+    let page = if plugin.manifest.window.is_some() && !background {
         Page::Window
     } else {
         Page::Service
@@ -966,6 +971,57 @@ pub async fn plugin_call(
             need(PluginPermission::LibraryRead)?;
             assets(selected().await?).await
         }
+        "items.readText" => {
+            // Text files and SVG: { text, revision, readOnly }.
+            need(PluginPermission::LibraryRead)?;
+            let id: String = arg(&args, "id")?;
+            let file = cat.read_text(&id).await.map_err(command_error)?;
+            json!({ "text": file.text, "revision": file.revision, "readOnly": file.read_only })
+        }
+        "items.writeText" => {
+            // Over the original, after a backup copy; refused when the file
+            // changed since `revision` was read. Returns the new revision.
+            need(PluginPermission::FilesWrite)?;
+            let id: String = arg(&args, "id")?;
+            let text: String = arg(&args, "text")?;
+            let revision: Option<String> = arg(&args, "revision")?;
+            let saved = cat
+                .write_text(&id, text, revision)
+                .await
+                .map_err(command_error)?;
+            let _ = app.emit_to("main", "plugin-changed", json!({ "ids": [id] }));
+            json!(saved)
+        }
+        "items.exportPng" => {
+            // A PNG next to the SVG, registered in the library: { path, job }.
+            need(PluginPermission::FilesWrite)?;
+            let id: String = arg(&args, "id")?;
+            let scale: f32 = arg::<Option<f32>>(&args, "scale")?.unwrap_or(1.0);
+            let path = cat
+                .export_svg_png(&id, scale)
+                .await
+                .map_err(command_error)?;
+            let path = path.to_string_lossy().into_owned();
+            let job = jobs
+                .submit(JobRequest::Register {
+                    paths: vec![path.clone()],
+                })
+                .map_err(command_error)?;
+            json!({ "path": path, "job": job })
+        }
+        "clipboard.writeText" => {
+            let text: String = arg(&args, "text")?;
+            if text.len() > 16 * 1024 * 1024 {
+                return Err(fail("コピーできるのは 16MB までです".into()));
+            }
+            tauri::async_runtime::spawn_blocking(move || {
+                catalog::capture::set_clipboard_text(&text)
+            })
+            .await
+            .map_err(command_error)?
+            .map_err(command_error)?;
+            Value::Null
+        }
         "items.get" => {
             need(PluginPermission::LibraryRead)?;
             assets(arg(&args, "ids")?).await
@@ -1036,6 +1092,11 @@ pub async fn plugin_call(
             need(PluginPermission::LibraryRead)?;
             let id: String = arg(&args, "id")?;
             let _ = app.emit_to("main", "plugin-open", json!({ "id": id }));
+            Value::Null
+        }
+        "ui.closeViewer" => {
+            // Back to the list from a format's viewer (as Escape in the app).
+            let _ = app.emit_to("main", "plugin-close-viewer", Value::Null);
             Value::Null
         }
         "ui.select" => {

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>SVG ビューアー</title>
+    <script src="/_api/eagleclone.js"></script>
+    <script src="svg-tools.js"></script>
+    <link rel="stylesheet" href="style.css" />
+    <style>
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--ec-bg);
+        overflow: hidden;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--ec-border);
+        flex-wrap: wrap;
+      }
+      .bar .sep {
+        width: 1px;
+        height: 18px;
+        background: var(--ec-border);
+        margin: 0 4px;
+      }
+      .bar .zoom {
+        min-width: 54px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .bar .facts {
+        margin-left: auto;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .body {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+      }
+      .stage {
+        position: relative;
+        flex: 1;
+        overflow: hidden;
+        cursor: grab;
+        touch-action: none;
+      }
+      .stage.dragging {
+        cursor: grabbing;
+      }
+      .stage img {
+        position: absolute;
+        left: 0;
+        top: 0;
+        user-select: none;
+        -webkit-user-drag: none;
+      }
+      .stage .message {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        text-align: center;
+      }
+      .source {
+        width: 45%;
+        min-width: 240px;
+        display: flex;
+        flex-direction: column;
+        border-left: 1px solid var(--ec-border);
+        background: #18191b;
+      }
+      .source[hidden] {
+        display: none;
+      }
+      .source .code {
+        flex: 1;
+      }
+      .source header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--ec-border);
+      }
+      .status {
+        min-width: 7em;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar" role="toolbar" aria-label="SVG ビューアー">
+      <button id="out" title="縮小（-）" aria-label="縮小">−</button>
+      <span id="zoom" class="zoom" aria-live="polite">100%</span>
+      <button id="in" title="拡大（+）" aria-label="拡大">＋</button>
+      <button id="fit" title="画面に合わせる（0）">合わせる</button>
+      <button id="actual" title="原寸（1）">100%</button>
+      <span class="sep"></span>
+      <span class="muted">背景</span>
+      <button
+        data-bg="checker"
+        title="市松模様（透明部分がわかる）"
+        aria-label="背景を市松模様に"
+      >
+        ▦
+      </button>
+      <button data-bg="white" title="白" aria-label="背景を白に">□</button>
+      <button data-bg="black" title="黒" aria-label="背景を黒に">■</button>
+      <button data-bg="app" title="アプリの色" aria-label="背景をアプリの色に">
+        ◪
+      </button>
+      <span class="sep"></span>
+      <button id="toggle-code" aria-pressed="false">コード</button>
+      <button id="copy">コードをコピー</button>
+      <span id="status" class="status muted" role="status"></span>
+      <span id="facts" class="facts muted"></span>
+    </div>
+    <div class="body">
+      <div id="stage" class="stage bg-checker" aria-label="SVG">
+        <img id="image" alt="" draggable="false" />
+        <div id="message" class="message muted">読み込んでいます…</div>
+      </div>
+      <section id="source" class="source" hidden aria-label="ソースコード">
+        <header>
+          <strong>ソースコード</strong>
+          <span id="source-size" class="muted"></span>
+        </header>
+        <pre id="code" class="code"></pre>
+      </section>
+    </div>
+    <script src="viewer.js"></script>
+  </body>
+</html>

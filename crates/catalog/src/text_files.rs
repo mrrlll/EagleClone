@@ -18,6 +18,13 @@ use std::{
 
 const MAX_TEXT: u64 = 20 * 1024 * 1024;
 
+/// SVG is an image to the library, but its markup is text that plugins may
+/// read and change.
+fn is_svg(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
 #[derive(Serialize, Debug, ts_rs::TS)]
 pub struct TextFile {
     pub text: String,
@@ -35,7 +42,10 @@ impl Catalog {
             let _guard = self.mutation_gate.read().await;
             self.validated_source(id).await?
         };
-        ensure!(documents::is_text(&path), "テキストファイルではありません");
+        ensure!(
+            documents::is_text(&path) || is_svg(&path),
+            "テキストファイルではありません"
+        );
         // Shared for writing, so an editor elsewhere can keep saving.
         let mut file = std::fs::File::open(&path)?;
         let metadata = file.metadata()?;
@@ -66,14 +76,14 @@ impl Catalog {
             let _guard = self.mutation_gate.read().await;
             self.validated_source(id).await?
         };
-        ensure!(documents::is_text(&path), "テキストファイルではありません");
+        ensure!(
+            documents::is_text(&path) || is_svg(&path),
+            "テキストファイルではありません"
+        );
         // Keep the encoding and line endings the file has now.
         let current = tokio::fs::read(&path).await?;
         let decoded = documents::decode(&current);
-        ensure!(
-            !decoded.lossy,
-            "文字コードを判定できないため保存できません"
-        );
+        ensure!(!decoded.lossy, "文字コードを判定できないため保存できません");
         let bytes = documents::encode(&text, decoded.layout)?;
         self.write_original(id, &path, bytes, base.as_deref()).await
     }

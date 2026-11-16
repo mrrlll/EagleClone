@@ -28,6 +28,7 @@ mod recovery;
 mod render_queue;
 pub mod screenshot;
 pub mod plugins;
+pub mod plugin_files;
 pub mod search;
 pub mod selection;
 pub mod sheets;

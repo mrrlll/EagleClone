@@ -368,6 +368,8 @@ export function App() {
         })),
       ),
       listen("plugin-changed", () => qc.invalidateQueries()),
+      // Escape inside a viewer goes to the plugin, which hands it back.
+      listen("plugin-close-viewer", () => setPreviewOpen(false)),
     ];
     return () => stops.forEach((stop) => stop.then((f) => f()));
   }, []);

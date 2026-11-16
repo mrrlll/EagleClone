@@ -30,6 +30,7 @@
     "test:restore-location": "node tests/restore-location.e2e.mjs",
     "test:settings": "node tests/settings.e2e.mjs",
     "test:rename": "node tests/rename.e2e.mjs",
+    "test:svg-plugin": "node tests/svg-plugin.e2e.mjs",
     "test:video:e2e": "node --test tests/video.e2e.mjs",
     "measure:app": "node scripts/measure-app.mjs"
   },

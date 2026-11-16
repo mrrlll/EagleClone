@@ -3,4 +3,4 @@
 /**
  * What a plugin may ask the app to do through `plugin_call`.
  */
-export type PluginPermission = "library.read" | "library.write" | "network";
+export type PluginPermission = "library.read" | "library.write" | "network" | "files.write";

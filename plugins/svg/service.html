@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>SVG</title>
+    <script src="/_api/eagleclone.js"></script>
+  </head>
+  <body>
+    <script>
+      // Right-click items that need no window: run here, out of sight.
+      eagleclone.events.on("run", async ({ menu }) => {
+        if (menu !== "copy-code") return;
+        try {
+          const { selection } = await eagleclone.context();
+          if (!selection.length) return;
+          const { text } = await eagleclone.items.readText(selection[0]);
+          await eagleclone.clipboard.writeText(text);
+          await eagleclone.ui.notify("SVG コードをコピーしました");
+        } catch (error) {
+          await eagleclone.ui.notify(
+            `コピーできませんでした: ${error.message ?? error}`,
+          );
+        }
+      });
+    </script>
+  </body>
+</html>

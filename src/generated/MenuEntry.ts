@@ -4,4 +4,9 @@ export type MenuEntry = { id: string, label: string,
 /**
  * Extensions it is offered for; empty for every file.
  */
-formats: Array<string>, multiSelect: boolean, };
+formats: Array<string>, multiSelect: boolean, 
+/**
+ * Runs in the service page (out of sight) instead of opening the
+ * window: for items that need no dialog, such as copying.
+ */
+background: boolean, };

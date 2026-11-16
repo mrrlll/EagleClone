@@ -70,6 +70,55 @@ fn manifests_are_checked() {
     let manifest = read_manifest(d, PluginSource::User).unwrap();
     assert_eq!(manifest.window.unwrap().width, 640);
     assert!(manifest.context_menu[0].multi_select);
+    assert!(!manifest.context_menu[0].background);
+    // An item run out of sight needs the service page.
+    plugin(
+        d,
+        r#"{"id":"ok","name":"x","version":"1","window":{"entry":"index.html"},
+            "contextMenu":[{"id":"a","label":"A","background":true}]}"#,
+        &["index.html"],
+    );
+    assert!(error(d, PluginSource::User).contains("service"));
+}
+
+#[test]
+fn formats_the_app_reads_may_only_get_a_viewer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let d = dir.path().join("svg");
+    plugin(
+        &d,
+        r#"{"id":"svg","name":"SVG","version":"1","formats":[{"extensions":["svg"],"kind":"image","viewer":{"entry":"viewer.html"},"thumbnail":{"command":["t","{output}"]}}]}"#,
+        &["viewer.html"],
+    );
+    assert!(error(&d, PluginSource::User).contains("viewer だけ"));
+    plugin(
+        &d,
+        r#"{"id":"svg","name":"SVG","version":"1","formats":[{"extensions":["svg"],"kind":"image","viewer":{"entry":"viewer.html"}}]}"#,
+        &["viewer.html"],
+    );
+    read_manifest(&d, PluginSource::User)?;
+    // On or off, the app keeps handling the format itself: nothing is handed
+    // to the plugin, and nothing is hidden.
+    let mut registry = PluginRegistry::load(dir.path(), &dir.path().join("user"))?;
+    for enabled in [true, false] {
+        registry.set_enabled("svg", enabled)?;
+        let formats = registry.formats();
+        assert!(formats.handlers.is_empty());
+        assert!(formats.hidden.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn the_built_in_svg_plugin_loads() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/svg");
+    let manifest = read_manifest(&root, PluginSource::Builtin)?;
+    assert_eq!(manifest.id, "svg");
+    assert!(manifest
+        .context_menu
+        .iter()
+        .any(|m| m.id == "copy-code" && m.background));
+    Ok(())
 }
 
 #[test]

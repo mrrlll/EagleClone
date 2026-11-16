@@ -124,6 +124,24 @@
       /** patch: { name?, tags? (array or "a,b"), note?, rating? } */
       update: (id, patch) => call("items.update", { id, patch }),
       /**
+       * The text of a text file or an SVG: { text, revision, readOnly }.
+       * Needs library.read.
+       */
+      readText: (id) => call("items.readText", { id }),
+      /**
+       * Writes `text` over the original (a backup copy is kept). With the
+       * `revision` from readText, a file changed meanwhile is refused.
+       * Returns the new revision. Needs files.write.
+       */
+      writeText: (id, text, revision) =>
+        call("items.writeText", { id, text, revision: revision ?? null }),
+      /**
+       * Draws an SVG `scale` times its size into a PNG next to it (a new
+       * file, never over one) and registers it: { path, job }. Needs
+       * files.write.
+       */
+      exportPng: (id, scale = 1) => call("items.exportPng", { id, scale }),
+      /**
        * Registers files where they are (absolute paths). Returns the id of
        * the background job; "libraryChanged" follows when they are in.
        */
@@ -133,11 +151,16 @@
       thumbnailUrl: (id) => media + encodeURIComponent(id) + "?animate=0",
     },
     tags: { list: () => call("tags.list") },
+    clipboard: {
+      writeText: (text) => call("clipboard.writeText", { text: String(text) }),
+    },
     collections: { list: () => call("collections.list") },
     ui: {
       notify: (text) => call("ui.notify", { text: String(text) }),
       open: (id) => call("ui.open", { id }),
       select: (ids) => call("ui.select", { ids }),
+      /** Closes the format's viewer and goes back to the list. */
+      closeViewer: () => call("ui.closeViewer"),
     },
     window: {
       show: () => call("window.show"),

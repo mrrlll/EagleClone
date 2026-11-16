@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>SVG</title>
+    <script src="/_api/eagleclone.js"></script>
+    <script src="svg-tools.js"></script>
+    <link rel="stylesheet" href="style.css" />
+    <style>
+      body {
+        display: flex;
+        flex-direction: column;
+        padding: 16px 18px;
+        gap: 12px;
+        background: var(--ec-bg);
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+      }
+      section[hidden] {
+        display: none !important;
+      }
+      section {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        flex: 1;
+        min-height: 0;
+      }
+      .scales {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .scales input {
+        width: 5em;
+        background: var(--ec-control);
+        border: 1px solid var(--ec-border);
+        border-radius: 6px;
+        padding: 4px 6px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 5px 6px;
+        border-bottom: 1px solid var(--ec-border);
+        vertical-align: top;
+      }
+      th {
+        color: var(--ec-fg-muted);
+        font-weight: normal;
+      }
+      td.num {
+        text-align: right;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .list {
+        flex: 1;
+        min-height: 60px;
+        overflow: auto;
+        border: 1px solid var(--ec-border);
+        border-radius: 8px;
+      }
+      .compare {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        height: 170px;
+      }
+      .compare figure {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-height: 0;
+      }
+      .compare .pic {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .compare img {
+        position: absolute;
+        inset: 6px;
+        width: calc(100% - 12px);
+        height: calc(100% - 12px);
+        object-fit: contain;
+      }
+      .compare figcaption {
+        font-size: 12px;
+        color: var(--ec-fg-muted);
+      }
+      .foot {
+        display: flex;
+        gap: 8px;
+        justify-content: flex-end;
+        align-items: center;
+      }
+      .foot .note {
+        margin-right: auto;
+        font-size: 12px;
+      }
+      label.check {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .ok {
+        color: #8ddb8c;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="idle" class="muted">
+      ファイルを右クリックして「プラグイン」→「SVG」から選んでください。
+    </p>
+
+    <section id="export" hidden aria-labelledby="export-title">
+      <h1 id="export-title">PNG として書き出す</h1>
+      <p class="muted">
+        SVG と同じフォルダに PNG
+        を作り、ライブラリに登録します。同じ名前のファイルがあるときは番号を付けます（上書きはしません）。
+      </p>
+      <div class="scales" role="group" aria-label="倍率">
+        <span>倍率</span>
+        <button data-scale="1">1×</button>
+        <button data-scale="2">2×</button>
+        <button data-scale="3">3×</button>
+        <button data-scale="4">4×</button>
+        <input
+          id="scale"
+          type="number"
+          min="0.1"
+          max="16"
+          step="0.1"
+          value="2"
+          aria-label="倍率（数値）"
+        />
+      </div>
+      <div class="list">
+        <table>
+          <thead>
+            <tr>
+              <th>ファイル</th>
+              <th>書き出す大きさ</th>
+              <th>結果</th>
+            </tr>
+          </thead>
+          <tbody id="export-rows"></tbody>
+        </table>
+      </div>
+      <div class="foot">
+        <span id="export-note" class="note muted"></span>
+        <button class="close">閉じる</button>
+        <button id="export-run" class="primary">書き出す</button>
+      </div>
+    </section>
+
+    <section id="optimize" hidden aria-labelledby="optimize-title">
+      <h1 id="optimize-title">SVG を整理</h1>
+      <p class="muted">
+        見た目を変えずに、コメント・編集ソフト（Inkscape、Illustrator
+        など）の情報・空のグループ・余分な空白を取り除きます。原本を書き換えます。元の内容はアプリのデータフォルダの
+        backups\documents に控えを残します。
+      </p>
+      <label class="check">
+        <input id="round" type="checkbox" checked />
+        <span id="round-label">座標の小数を丸める</span>
+      </label>
+      <div class="compare" aria-label="整理の前と後">
+        <figure>
+          <div class="pic bg-checker"><img id="before" alt="整理の前" /></div>
+          <figcaption id="before-caption">整理の前</figcaption>
+        </figure>
+        <figure>
+          <div class="pic bg-checker"><img id="after" alt="整理の後" /></div>
+          <figcaption id="after-caption">整理の後</figcaption>
+        </figure>
+      </div>
+      <div class="list">
+        <table>
+          <thead>
+            <tr>
+              <th>ファイル</th>
+              <th>前</th>
+              <th>後</th>
+              <th>変えるところ</th>
+            </tr>
+          </thead>
+          <tbody id="optimize-rows"></tbody>
+        </table>
+      </div>
+      <div class="foot">
+        <span id="optimize-note" class="note muted"></span>
+        <button class="close">閉じる</button>
+        <button id="optimize-run" class="primary">整理して保存</button>
+      </div>
+    </section>
+    <script src="tools.js"></script>
+  </body>
+</html>

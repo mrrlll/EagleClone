@@ -1,0 +1,31 @@
+{
+  "id": "svg",
+  "name": "SVG",
+  "version": "1.0.0",
+  "description": "SVG を拡大しても荒れないビューアーで表示し、ソースコード・大きさ・使っている色を確かめられます。コードのコピー、PNG への書き出し、不要な記述の整理もできます。",
+  "author": "EagleClone",
+  "icon": "icon.svg",
+  "enabledByDefault": false,
+  "permissions": ["library.read", "files.write"],
+  "window": { "entry": "tools.html", "width": 640, "height": 560 },
+  "service": { "entry": "service.html" },
+  "inspector": { "entry": "inspector.html", "height": 200, "formats": ["svg"] },
+  "formats": [
+    {
+      "extensions": ["svg"],
+      "kind": "image",
+      "viewer": { "entry": "viewer.html" }
+    }
+  ],
+  "contextMenu": [
+    {
+      "id": "copy-code",
+      "label": "SVG コードをコピー",
+      "formats": ["svg"],
+      "multiSelect": false,
+      "background": true
+    },
+    { "id": "export-png", "label": "PNG として書き出す…", "formats": ["svg"] },
+    { "id": "optimize", "label": "SVG を整理…", "formats": ["svg"] }
+  ]
+}

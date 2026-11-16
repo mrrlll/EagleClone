@@ -34,6 +34,10 @@ pub enum PluginPermission {
     /// Connect to other sites from the plugin's pages.
     #[serde(rename = "network")]
     Network,
+    /// Change the content of original files (a backup copy is kept) and
+    /// write new files next to them.
+    #[serde(rename = "files.write")]
+    FilesWrite,
 }
 
 impl PluginPermission {
@@ -43,6 +47,7 @@ impl PluginPermission {
             PluginPermission::LibraryRead => "library.read",
             PluginPermission::LibraryWrite => "library.write",
             PluginPermission::Network => "network",
+            PluginPermission::FilesWrite => "files.write",
         }
     }
 }
@@ -160,6 +165,10 @@ pub struct MenuEntry {
     pub formats: Vec<String>,
     #[serde(default = "yes")]
     pub multi_select: bool,
+    /// Runs in the service page (out of sight) instead of opening the
+    /// window: for items that need no dialog, such as copying.
+    #[serde(default)]
+    pub background: bool,
 }
 fn yes() -> bool {
     true
@@ -311,6 +320,11 @@ fn check_page(dir: &Path, what: &str, entry: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether the app registers and draws files of this extension itself.
+fn built_in(ext: &str) -> bool {
+    crate::jobs::supported(Path::new(&format!("x.{ext}")))
+}
+
 fn check_extensions(what: &str, extensions: &[String]) -> Result<()> {
     for ext in extensions {
         ensure!(
@@ -391,10 +405,12 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
         );
         check_extensions("formats", &format.extensions)?;
         if manifest.native.is_none() {
+            // A format the app reads itself can only be given a viewer: its
+            // files stay registered (and drawn by the app) either way.
             for ext in &format.extensions {
                 ensure!(
-                    !crate::jobs::supported(Path::new(&format!("x.{ext}"))),
-                    "{ext} はアプリがもともと対応している形式です"
+                    !built_in(ext) || (format.viewer.is_some() && format.thumbnail.is_none()),
+                    "{ext} はアプリがもともと対応している形式です（viewer だけを付けられます）"
                 );
             }
             ensure!(
@@ -433,6 +449,12 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
         ensure!(
             manifest.window.is_some() || manifest.service.is_some(),
             "contextMenu を使うには window か service が必要です"
+        );
+    }
+    if manifest.context_menu.iter().any(|item| item.background) {
+        ensure!(
+            manifest.service.is_some(),
+            "contextMenu の background を使うには service が必要です"
         );
     }
     Ok(manifest)
@@ -764,9 +786,13 @@ impl PluginRegistry {
     /// Formats added by enabled plugins, and those to keep out of sight.
     pub fn formats(&self) -> PluginFormats {
         let mut formats = PluginFormats::default();
+        // Formats the app reads itself only get a viewer (chosen by the
+        // screen from the manifests): they are neither handled nor hidden.
+        let added =
+            |ext: &String, plugin: &PluginInfo| plugin.manifest.native.is_some() || !built_in(ext);
         for plugin in self.plugins.iter().filter(|p| p.enabled) {
             for format in &plugin.manifest.formats {
-                for ext in &format.extensions {
+                for ext in format.extensions.iter().filter(|e| added(e, plugin)) {
                     formats
                         .handlers
                         .entry(ext.clone())
@@ -783,7 +809,7 @@ impl PluginRegistry {
         }
         for plugin in self.plugins.iter().filter(|p| !p.enabled) {
             for format in &plugin.manifest.formats {
-                for ext in &format.extensions {
+                for ext in format.extensions.iter().filter(|e| added(e, plugin)) {
                     if !formats.handlers.contains_key(ext) {
                         formats.hidden.insert(ext.clone());
                     }

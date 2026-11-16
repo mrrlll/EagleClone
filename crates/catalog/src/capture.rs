@@ -232,6 +232,62 @@ pub fn clipboard_png() -> Result<Vec<u8>> {
         .context("クリップボードに画像がありません。画像をコピーしてから貼り付けてください")?;
     encode_png(&decode_clipboard(&bytes, format)?)
 }
+/// Puts `text` on the clipboard (as Unicode text).
+#[cfg(windows)]
+pub fn set_clipboard_text(text: &str) -> Result<()> {
+    use windows_sys::Win32::{
+        Foundation::GlobalFree,
+        System::{DataExchange::*, Memory::*},
+    };
+    const CF_UNICODETEXT: u32 = 13;
+    struct Clipboard;
+    impl Drop for Clipboard {
+        fn drop(&mut self) {
+            unsafe {
+                CloseClipboard();
+            }
+        }
+    }
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut opened = false;
+    for _ in 0..20 {
+        if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
+            opened = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    ensure!(
+        opened,
+        "クリップボードを使用中です。少し待ってやり直してください"
+    );
+    let _guard = Clipboard;
+    unsafe {
+        ensure!(EmptyClipboard() != 0, "クリップボードを空にできません");
+        let handle = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        ensure!(
+            !handle.is_null(),
+            "クリップボード用のメモリを確保できません"
+        );
+        let pointer = GlobalLock(handle) as *mut u16;
+        if pointer.is_null() {
+            GlobalFree(handle);
+            anyhow::bail!("クリップボード用のメモリをロックできません");
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), pointer, wide.len());
+        GlobalUnlock(handle);
+        // The clipboard owns the memory once it takes it.
+        if SetClipboardData(CF_UNICODETEXT, handle as _).is_null() {
+            GlobalFree(handle);
+            anyhow::bail!("クリップボードに書き込めません");
+        }
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+pub fn set_clipboard_text(_text: &str) -> Result<()> {
+    anyhow::bail!("Windowsのクリップボードが必要です")
+}
 #[cfg(not(windows))]
 pub fn clipboard_png() -> Result<Vec<u8>> {
     anyhow::bail!("Windowsのクリップボードが必要です")

@@ -52,6 +52,10 @@ const grants: Record<string, { label: string; note: string }> = {
     note: "名前・タグ・評価・メモを書き換え、ファイルを登録します",
   },
   network: { label: "ネットワーク", note: "ほかのサイトと通信します" },
+  "files.write": {
+    label: "ファイルを書き換える",
+    note: "原本のファイルの中身を書き換え（元の内容は控えを残します）、同じフォルダに新しいファイルを作ります",
+  },
   programs: {
     label: "外部プログラム",
     note: "サムネイルを作るために外部のプログラムを実行します",

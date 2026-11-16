@@ -109,6 +109,44 @@ try {
   await browser.$('[aria-label="色 #f06d6d"]').click();
   await browser.$('.appearance-picker').$('button=適用').click();
   await browser.waitUntil(async()=> (await browser.$('[aria-label="参照フォルダ"]').$('button*=References').$('svg').getAttribute('style')).includes('rgb(240, 109, 109)'));
+  // Subfolders: the checkbox (on by default) makes them look the same, and
+  // their own appearances give way; off, the folder alone changes.
+  const tree = () => browser.$('[aria-label="参照フォルダ"]');
+  const color = async (name) =>
+    (await tree().$(`button*=${name}`).$('svg').getAttribute('style')) ?? '';
+  const picker = async (name) => {
+    await tree().$(`button*=${name}`).click({ button: 'right' });
+    await menu().waitForDisplayed();
+    await menu().$('button*=フォルダアイコン・カラー').click();
+    await browser.$('.appearance-picker').waitForDisplayed();
+  };
+  const subfolders = () =>
+    browser.$('.appearance-picker').$('.appearance-subfolders input');
+  const applyPicker = async () => {
+    await browser.$('.appearance-picker').$('button=適用').click();
+    await browser.$('.appearance-picker').waitForExist({ reverse: true });
+  };
+  await tree().$('button*=References').click();
+  await tree().$('button*=Child').waitForDisplayed();
+  assert.match(await color('Child'), /rgb\(240, 109, 109\)/, 'the subfolder follows');
+  // A subfolder set on its own only.
+  await picker('Child');
+  assert.equal(await subfolders().isSelected(), true, 'on by default');
+  await browser.$('[aria-label="色 #6baee8"]').click();
+  await subfolders().click();
+  await applyPicker();
+  await browser.waitUntil(async () => /rgb\(107, 174, 232\)/.test(await color('Child')));
+  // The parent again with subfolders on: the subfolder's own goes.
+  await picker('References');
+  await applyPicker();
+  await browser.waitUntil(async () => /rgb\(240, 109, 109\)/.test(await color('Child')));
+  // The parent for itself only: the subfolder is plain again.
+  await picker('References');
+  await subfolders().click();
+  await applyPicker();
+  await browser.waitUntil(async () => !(await color('Child')).includes('rgb'));
+  assert.match(await color('References'), /rgb\(240, 109, 109\)/);
+  report.checks.push('parent folder icon/color: subfolders follow with the checkbox (on by default), their own settings give way; off, the parent alone');
   await browser.$('[aria-label="参照フォルダ"]').$('button*=References').click({button:'right'});await menu().waitForDisplayed();
   await menu().$('button*=フォルダアイコン・カラー').click();
   await browser.$('.appearance-picker').$('button=絵文字').click();

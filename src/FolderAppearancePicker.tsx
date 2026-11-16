@@ -5,6 +5,7 @@ import {
   folderSymbols,
   useFolderAppearance,
   FolderSymbol,
+  resolveAppearance,
   type FolderAppearance,
 } from "./folderAppearance";
 import { Icon } from "./Icon";
@@ -22,16 +23,37 @@ const colors = [
 ];
 export function FolderAppearancePicker({
   id,
+  descendant,
   onClose,
 }: {
   id: string;
+  /** Whether a key is one of this folder's subfolders (at any depth). */
+  descendant: (key: string) => boolean;
   onClose: () => void;
 }) {
   const previous = useFolderAppearance.getState().items[id];
+  // A folder without its own starts from the one it takes from above.
+  const shown =
+    previous ?? resolveAppearance(useFolderAppearance.getState().items, id);
   const [value, setValue] = useState<FolderAppearance>(
-      previous ?? { symbol: "folder", color: colors[0] },
+      shown
+        ? { symbol: shown.symbol, color: shown.color, emoji: shown.emoji }
+        : { symbol: "folder", color: colors[0] },
     ),
-    [tab, setTab] = useState<"basic" | "emoji">("basic");
+    [tab, setTab] = useState<"basic" | "emoji">("basic"),
+    // On unless this folder was set for itself only.
+    [subfolders, setSubfolders] = useState(previous?.subfolders ?? true);
+  /** With subfolders on, their own appearances give way to this one. */
+  const apply = (next: FolderAppearance | null) => {
+    useFolderAppearance
+      .getState()
+      .set(
+        id,
+        next && { ...next, subfolders },
+        subfolders ? descendant : undefined,
+      );
+    onClose();
+  };
   return (
     <Dialog.Root
       open
@@ -123,24 +145,18 @@ export function FolderAppearancePicker({
               {value.emoji || <Icon name={value.symbol} />}
             </span>
           </div>
+          <label className="appearance-subfolders">
+            <input
+              type="checkbox"
+              checked={subfolders}
+              onChange={(event) => setSubfolders(event.target.checked)}
+            />
+            サブフォルダにも同じアイコン・カラーを使う
+          </label>
           <div className="context-dialog-actions">
-            <button
-              onClick={() => {
-                useFolderAppearance.getState().set(id, null);
-                onClose();
-              }}
-            >
-              初期状態に戻す
-            </button>
+            <button onClick={() => apply(null)}>初期状態に戻す</button>
             <button onClick={onClose}>キャンセル</button>
-            <button
-              onClick={() => {
-                useFolderAppearance.getState().set(id, value);
-                onClose();
-              }}
-            >
-              適用
-            </button>
+            <button onClick={() => apply(value)}>適用</button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

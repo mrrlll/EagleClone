@@ -2,7 +2,8 @@ import { FolderAppearancePicker } from "./FolderAppearancePicker";
 import { useFolderCovers } from "./folderCovers";
 import { useState } from "react";
 import { NameDialog, type NameRequest } from "./NameDialog";
-import { renameAsset, renameFolder } from "./rename/renameStore";
+import { isUnder, renameAsset, renameFolder } from "./rename/renameStore";
+import { collectionAncestors } from "./folderAppearance";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
@@ -673,6 +674,14 @@ export function ContextActions({
       {appearance && (
         <FolderAppearancePicker
           id={appearance}
+          descendant={(key) =>
+            appearance.startsWith("collection:")
+              ? collectionAncestors(
+                  key.slice("collection:".length),
+                  collections.data ?? [],
+                ).includes(appearance)
+              : !key.startsWith("collection:") && isUnder(key, appearance)
+          }
           onClose={() => setAppearance(null)}
         />
       )}

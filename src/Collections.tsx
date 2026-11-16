@@ -1,4 +1,4 @@
-import { FolderSymbol } from "./folderAppearance";
+import { collectionAncestors, FolderSymbol } from "./folderAppearance";
 import { useState } from "react";
 import { Icon } from "./Icon";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -114,6 +114,7 @@ export function CollectionPanel({
             >
               <FolderSymbol
                 id={`collection:${c.id}`}
+                ancestors={collectionAncestors(c.id, query.data ?? [])}
                 fallback={c.filter ? "settings" : "collection"}
               />
               <span className="collection-title">{c.name}</span>

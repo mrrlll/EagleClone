@@ -1370,3 +1370,10 @@ summary {
   height: 32px;
 }
 
+.appearance-subfolders {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 12px;
+}

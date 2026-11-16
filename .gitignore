@@ -1,5 +1,30 @@
+# 依存パッケージ
 node_modules/
-public/pdf-assets/
+
+# ビルド成果物（アプリ・拡張機能・Rust）
 dist/
 target/
+# tauri-build がビルドのたびに作り直す
+src-tauri/gen/schemas/
+
+# scripts/prepare-pdf-assets.mjs が node_modules からコピーする
+public/pdf-assets/
+
+# ログ・キャッシュ
 *.log
+*.tsbuildinfo
+.vite/
+coverage/
+
+# 環境ごとの設定・秘密情報
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# エディター・OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

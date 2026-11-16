@@ -48,6 +48,8 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
       ["ゴミ箱へ移す", "Delete"],
       ["選択を解除・閉じる", "Esc"],
       ["ランダムで並べ直す（ランダム表示中）", "R"],
+      ["前／次の場所へ（戻る／進む）", "Alt + ← / →"],
+      ["名前を変更", "F2"],
       ["サムネイルの大きさ", "Ctrl + ホイール"],
       ["キーボードでドラッグを始める", "Ctrl + Shift + Space"],
     ],

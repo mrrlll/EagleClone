@@ -155,6 +155,29 @@ await withApp(
     await at("制作ノート");
     await browser.$('[aria-label="次の場所に進む"]').click();
     await at("色と形");
+    // Alt+←→ do the same from the keyboard, as in Explorer (also with the
+    // list focused, where plain arrows move the selection).
+    await browser.$(".canvas").click();
+    await browser.keys(["Alt", "ArrowLeft"]);
+    await at("制作ノート");
+    await browser.keys(["Alt", "ArrowRight"]);
+    await at("色と形");
+    // The mouse's back and forward buttons too.
+    const mouseButton = (button) =>
+      browser.execute((button) => {
+        for (const type of ["mousedown", "mouseup"])
+          document
+            .querySelector(".canvas")
+            .dispatchEvent(new MouseEvent(type, { button, bubbles: true }));
+      }, button);
+    await mouseButton(3);
+    await at("制作ノート");
+    await mouseButton(4);
+    await at("色と形");
+    assert.ok(
+      !(await browser.$('[aria-label="次の場所に進む"]').isEnabled()),
+      "at the newest place again",
+    );
 
     // The toolbar is one row, and the panes meet without a gutter.
     await browser.$('[aria-label="絞り込み"]').click();
@@ -199,7 +222,7 @@ await withApp(
       `the buttons sit next to the search box (${spacing}px apart)`,
     );
     app.check(
-      "single-row toolbar, filter bar, back/forward through collections, no gaps between panes, buttons next to the search box in a wide window",
+      "single-row toolbar, filter bar, back/forward through collections (buttons, Alt+←→, mouse buttons), no gaps between panes, buttons next to the search box in a wide window",
     );
 
     // A file joins a collection from the inspector, and renaming the

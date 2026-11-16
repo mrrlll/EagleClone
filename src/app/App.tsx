@@ -681,6 +681,8 @@ export function App() {
       selectAsset(selected, selectedIndex, { toggle: true });
       return;
     }
+    // Alt+←→ go back and forward (handled for the whole window).
+    if (e.altKey) return;
     const steps: Record<string, number> = {
       ArrowLeft: -1,
       ArrowRight: 1,
@@ -740,6 +742,49 @@ export function App() {
     assets.hasNextPage,
     assets.isFetching,
   ]);
+  // Alt+←→ and the mouse's back and forward buttons move through the places
+  // visited, as in Explorer. The webview would otherwise take them for its
+  // own page history.
+  const historyGo = useRef(library.history.go);
+  historyGo.current = library.history.go;
+  const historyBlocked = previewOpen && (!!readerKind(selected) || !!viewer);
+  useEffect(() => {
+    const blocked = () =>
+      historyBlocked || !!document.querySelector('[role="dialog"]');
+    function keys(e: KeyboardEvent) {
+      if (
+        !e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+      )
+        return;
+      e.preventDefault();
+      const element = e.target as HTMLElement;
+      if (
+        e.isComposing ||
+        blocked() ||
+        element.closest("input,textarea,select,[contenteditable=true]")
+      )
+        return;
+      historyGo.current(e.key === "ArrowLeft" ? -1 : 1);
+    }
+    function buttons(e: MouseEvent) {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (e.type === "mouseup" && !blocked())
+        historyGo.current(e.button === 3 ? -1 : 1);
+    }
+    window.addEventListener("keydown", keys);
+    window.addEventListener("mousedown", buttons);
+    window.addEventListener("mouseup", buttons);
+    return () => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("mousedown", buttons);
+      window.removeEventListener("mouseup", buttons);
+    };
+  }, [historyBlocked]);
   // A plugin's viewer closes with Escape like the app's own readers (while
   // the main window has the keys; inside the viewer they are the plugin's).
   const viewerOpen = !!viewer;

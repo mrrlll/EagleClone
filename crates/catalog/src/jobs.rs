@@ -998,7 +998,9 @@ mod concurrency_tests {
             paths: vec![root.to_string_lossy().into()],
         })?;
         state(&manager, &register, JobState::Completed).await;
-        for index in 0..128 {
+        // Holding both decoder slots keeps the first batch pending, even
+        // with a small set of fixtures on slower Windows hosts.
+        for index in 0..24 {
             image::RgbaImage::new(32, 48).save(root.join(format!("background-{index:03}.png")))?;
         }
         let first = cat

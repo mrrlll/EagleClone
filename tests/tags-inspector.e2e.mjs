@@ -195,9 +195,11 @@ await withApp(
           timeoutMsg: "rescan detects the removed test file",
         },
       );
-      await app.clearSearch();
-      await app.search("形");
-      await restarted.$(".tile").click();
+      const missingTile = restarted.$(
+        '.tile[data-missing][data-asset-id="' + selectedId + '"]',
+      );
+      await missingTile.waitForDisplayed();
+      await missingTile.click();
       const banner = restarted.$(".inspector-missing");
       await banner.waitForDisplayed();
       assert.match(await banner.getText(), /元ファイルが見つかりません/);

@@ -1,3 +1,4 @@
+import { actions, menuAction } from "../actions";
 import { useEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
@@ -9,11 +10,9 @@ import type { MenuItem } from "../ContextMenu";
 import { isCommandPaletteShortcut } from "../CommandPalette";
 
 export const settingsAction: MenuItem = {
-  id: "settings",
+  ...menuAction("settings", () => useSettings.getState().show()),
   label: "環境設定…",
   icon: "settings",
-  shortcut: "Ctrl+,",
-  run: () => useSettings.getState().show(),
 };
 
 export const pluginCenterAction: MenuItem = {
@@ -97,7 +96,7 @@ export function AppMenu({
           <button role="menuitem" onClick={onOpenPalette}>
             <Icon name="search" />
             コマンドパレット…
-            <kbd>Ctrl+K</kbd>
+            <kbd>{actions.palette.shortcut.replaceAll(" ", "")}</kbd>
           </button>
           <button role="menuitem" onClick={() => void settingsAction.run?.()}>
             <Icon name="settings" />

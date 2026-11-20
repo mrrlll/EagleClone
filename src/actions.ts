@@ -1,0 +1,137 @@
+type KeyEvent = Pick<
+  KeyboardEvent,
+  "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"
+> &
+  Partial<
+    Pick<KeyboardEvent, "code" | "isComposing" | "repeat" | "defaultPrevented">
+  >;
+
+const primary = (e: KeyEvent) => e.ctrlKey || e.metaKey;
+const altArrow = (key: string) => (e: KeyEvent) =>
+  e.key === key && e.altKey && !primary(e) && !e.shiftKey;
+
+export const actions = {
+  preview: {
+    description: "プレビュー（ポインタの下、または選択中のもの）",
+    shortcut: "Space",
+    when: (e: KeyEvent) => e.code === "Space",
+  },
+  open: {
+    description: "選択中のものを開く",
+    shortcut: "Enter",
+    when: (e: KeyEvent) => e.key === "Enter",
+  },
+  selectAll: {
+    description: "すべて選択",
+    shortcut: "Ctrl + A",
+    when: (e: KeyEvent) => primary(e) && e.key.toLowerCase() === "a",
+  },
+  trash: {
+    description: "ゴミ箱へ移す",
+    label: "ゴミ箱に移動",
+    id: "library-trash",
+    shortcut: "Delete",
+    when: (e: KeyEvent) => e.key === "Delete",
+  },
+  shuffle: {
+    description: "ランダムで並べ直す（ランダム表示中）",
+    shortcut: "R",
+    when: (e: KeyEvent) => !e.altKey && e.key.toLowerCase() === "r",
+  },
+  back: {
+    description: "前／次の場所へ（戻る／進む）",
+    shortcut: "Alt + ←",
+    when: altArrow("ArrowLeft"),
+  },
+  forward: {
+    description: "次の場所へ進む",
+    shortcut: "→",
+    when: altArrow("ArrowRight"),
+  },
+  rename: {
+    description: "名前を変更",
+    label: "名前を変更…",
+    id: "rename",
+    shortcut: "F2",
+    when: (e: KeyEvent) => e.key === "F2",
+  },
+  settings: {
+    description: "環境設定",
+    label: "環境設定",
+    id: "settings",
+    shortcut: "Ctrl + ,",
+    when: (e: KeyEvent) => primary(e) && !e.shiftKey && e.key === ",",
+  },
+  palette: {
+    description: "コマンドパレット",
+    shortcut: "Ctrl + K",
+    when: (e: KeyEvent) =>
+      e.ctrlKey &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.isComposing &&
+      !e.repeat &&
+      !e.defaultPrevented &&
+      e.key.toLowerCase() === "k",
+  },
+};
+
+export function matchesShortcut(action: keyof typeof actions, event: KeyEvent) {
+  return actions[action].when(event);
+}
+
+export function menuAction(
+  action: "rename" | "trash" | "settings",
+  run: () => void | Promise<void>,
+) {
+  const { id, label, shortcut } = actions[action];
+  return { id, label, shortcut: shortcut.replaceAll(" ", ""), run };
+}
+
+function shortcutRow(action: keyof typeof actions): [string, string] {
+  const { description, shortcut } = actions[action];
+  return [description, shortcut];
+}
+
+/** Keys that work today, grouped as in Eagle. Changing them comes later. */
+export const shortcutGroups: { title: string; items: [string, string][] }[] = [
+  {
+    title: "一覧",
+    items: [
+      shortcutRow("preview"),
+      shortcutRow("open"),
+      ["前後のファイルへ移る", "← → ↑ ↓"],
+      ["範囲を選ぶ", "Shift + 矢印"],
+      ["選択を変えずに移る", "Ctrl + 矢印"],
+      ["選択に加える／外す", "Ctrl + Space"],
+      ["最初／最後へ", "Home / End"],
+      shortcutRow("selectAll"),
+      shortcutRow("trash"),
+      ["選択を解除・閉じる", "Esc"],
+      shortcutRow("shuffle"),
+      [
+        actions.back.description,
+        actions.back.shortcut + " / " + actions.forward.shortcut,
+      ],
+      shortcutRow("rename"),
+      ["サムネイルの大きさ", "Ctrl + ホイール"],
+      ["キーボードでドラッグを始める", "Ctrl + Shift + Space"],
+    ],
+  },
+  {
+    title: "プレビュー",
+    items: [
+      ["前／次のファイル", "← / →"],
+      ["拡大／縮小", "+ / -"],
+      ["画面に合わせる", "0 / F"],
+      ["実寸", "1"],
+      ["PDF の前／次のページ", "PageUp / PageDown"],
+      ["閉じる", "Space / Esc"],
+    ],
+  },
+  {
+    title: "アプリ",
+    items: [shortcutRow("settings"), shortcutRow("palette")],
+  },
+];

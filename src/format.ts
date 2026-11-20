@@ -1,0 +1,40 @@
+export function formatDuration(milliseconds: number) {
+  return `${Math.floor(milliseconds / 60000)}:${String(Math.floor(milliseconds / 1000) % 60).padStart(2, "0")}`;
+}
+export function formatFileSize(bytes: number, mbDigits = 2) {
+  return bytes >= 1048576
+    ? `${(bytes / 1048576).toFixed(mbDigits)} MB`
+    : `${(bytes / 1024).toFixed(1)} KB`;
+}
+const dateTime = new Intl.DateTimeFormat("ja-JP", {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: false,
+});
+
+const compactDateTime = new Intl.DateTimeFormat("ja-JP", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+const time = new Intl.DateTimeFormat("ja-JP", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+export function formatDateTime(
+  milliseconds: number,
+  style: "default" | "compact" | "full" | "time" = "default",
+) {
+  if (style === "full") return new Date(milliseconds).toLocaleString("ja-JP");
+  if (style === "compact") return compactDateTime.format(milliseconds);
+  if (style === "time") return time.format(milliseconds);
+  return dateTime.format(milliseconds);
+}

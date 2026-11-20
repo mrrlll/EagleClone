@@ -1,25 +1,9 @@
+import { formatDateTime, formatDuration, formatFileSize } from "../format";
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Icon } from "../Icon";
 import { TagField } from "../tags/TagPicker";
 import type { Asset } from "../generated/Asset";
-
-function clock(milliseconds: number) {
-  return `${Math.floor(milliseconds / 60000)}:${String(Math.floor(milliseconds / 1000) % 60).padStart(2, "0")}`;
-}
-function fileSize(bytes: number) {
-  return bytes >= 1048576
-    ? `${(bytes / 1048576).toFixed(2)} MB`
-    : `${(bytes / 1024).toFixed(1)} KB`;
-}
-const dateTime = new Intl.DateTimeFormat("ja-JP", {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: false,
-});
 
 type Edits = Pick<Asset, "name" | "tags" | "note" | "rating">;
 const edits = ({ name, tags, note, rating }: Asset): Edits => ({
@@ -150,27 +134,27 @@ export function MetadataEditor({
             asset.kind !== "audio" &&
             asset.kind !== "document" &&
             asset.kind !== "sheet" && (
-            <>
-              <dt>寸法</dt>
-              <dd>
-                {asset.width} × {asset.height}
-              </dd>
-            </>
-          )}
+              <>
+                <dt>寸法</dt>
+                <dd>
+                  {asset.width} × {asset.height}
+                </dd>
+              </>
+            )}
           {asset.duration_ms != null && (
             <>
               <dt>長さ</dt>
-              <dd>{clock(asset.duration_ms)}</dd>
+              <dd>{formatDuration(asset.duration_ms)}</dd>
             </>
           )}
           <dt>ファイルサイズ</dt>
-          <dd>{fileSize(asset.size)}</dd>
+          <dd>{formatFileSize(asset.size)}</dd>
           <dt>形式</dt>
           <dd>{extension}</dd>
           {asset.indexed_ms > 0 && (
             <>
               <dt>追加日</dt>
-              <dd>{dateTime.format(new Date(asset.indexed_ms))}</dd>
+              <dd>{formatDateTime(asset.indexed_ms)}</dd>
             </>
           )}
         </dl>

@@ -1,3 +1,4 @@
+import { formatDateTime, formatDuration, formatFileSize } from "../format";
 import { memo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { HoverAnimation } from "./HoverAnimation";
@@ -129,7 +130,7 @@ export const AssetTile = memo(function AssetTile({
           <small className="video-kind">
             ▶ 動画
             {asset.duration_ms != null
-              ? ` ${Math.floor(asset.duration_ms / 60000)}:${String(Math.floor(asset.duration_ms / 1000) % 60).padStart(2, "0")}`
+              ? ` ${formatDuration(asset.duration_ms)}`
               : ""}
           </small>
         )}
@@ -148,27 +149,16 @@ export const AssetTile = memo(function AssetTile({
               : asset.kind === "sheet"
                 ? "シート"
                 : asset.kind === "audio"
-                  ? `♫ ${asset.duration_ms == null ? "音声" : `${Math.floor(asset.duration_ms / 60000)}:${String(Math.floor(asset.duration_ms / 1000) % 60).padStart(2, "0")}`}`
+                  ? `♫ ${asset.duration_ms == null ? "音声" : `${formatDuration(asset.duration_ms)}`}`
                   : `${asset.width} × ${asset.height}`}
       </small>
       {view === "list" && (
         <>
           <span className="list-extension">{format?.toLowerCase() || "—"}</span>
-          <span className="list-size">
-            {asset.size >= 1048576
-              ? (asset.size / 1048576).toFixed(1) + " MB"
-              : (asset.size / 1024).toFixed(1) + " KB"}
-          </span>
+          <span className="list-size">{formatFileSize(asset.size, 1)}</span>
           <time className="list-added">
             {asset.indexed_ms
-              ? new Intl.DateTimeFormat("ja-JP", {
-                  year: "numeric",
-                  month: "2-digit",
-                  day: "2-digit",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: false,
-                }).format(new Date(asset.indexed_ms))
+              ? formatDateTime(asset.indexed_ms, "compact")
               : "—"}
           </time>
         </>

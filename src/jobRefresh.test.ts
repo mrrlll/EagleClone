@@ -36,3 +36,20 @@ it("reduces invalidations for a simulated 100k-file job sampled every 750 ms", (
     refresh([{ ...job, state: "completed", done: job.total }], 300_750).refresh,
   ).toBe(false);
 });
+
+it("updates thumbnails without reloading pages during the rendering phase", () => {
+  const refresh = createJobRefresh();
+  for (let sample = 0; sample < 20; sample++) {
+    expect(
+      refresh(
+        [{ ...job, state: "rendering", done: 100_000 + sample }],
+        sample * 750,
+        true,
+      ).refresh,
+    ).toBe(false);
+  }
+  expect(
+    refresh([{ ...job, state: "completed", done: 200_000 }], 15_000, true)
+      .refresh,
+  ).toBe(true);
+});

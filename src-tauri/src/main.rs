@@ -1,5 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use catalog::error::AppError;
+fn bridge_job_events(app: &tauri::AppHandle, cat: &Catalog, jobs: &JobManager) {
+    use tauri::Emitter;
+    use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+
+    let mut changed = jobs.subscribe();
+    let mut thumbnails = cat.subscribe_thumbnails();
+    let app = app.clone();
+    let job_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while changed.changed().await.is_ok() {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            changed.borrow_and_update();
+            let _ = job_app.emit("jobs-changed", ());
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let mut ids = std::collections::HashSet::new();
+            let mut refresh = false;
+            match thumbnails.recv().await {
+                Ok(id) => { ids.insert(id); }
+                Err(RecvError::Lagged(_)) => refresh = true,
+                Err(RecvError::Closed) => break,
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            for _ in 0..4096 {
+                match thumbnails.try_recv() {
+                    Ok(id) => { ids.insert(id); }
+                    Err(TryRecvError::Lagged(_)) => refresh = true,
+                    Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+                }
+            }
+            let ids: Vec<_> = ids.into_iter().collect();
+            let _ = app.emit("assets-changed", serde_json::json!({ "ids": ids, "refresh": refresh }));
+        }
+    });
+}
+
 fn command_error(error: impl Into<anyhow::Error>) -> AppError {
     AppError::from(error.into())
 }
@@ -948,8 +986,16 @@ fn duplicate_page(
 async fn search_assets(
     cat: State<'_, SharedCatalog>,
     request: SearchRequest,
+    known_total: Option<i64>,
 ) -> Result<Page, AppError> {
-    cat.search(request).await.map_err(command_error)
+    cat.search_with_total(request, known_total).await.map_err(command_error)
+}
+#[tauri::command]
+async fn thumbnail_updates(
+    cat: State<'_, SharedCatalog>,
+    ids: Vec<String>,
+) -> Result<Vec<catalog::search::ThumbnailUpdate>, AppError> {
+    cat.thumbnail_updates(ids).await.map_err(command_error)
 }
 #[tauri::command]
 async fn collections(cat: State<'_, SharedCatalog>) -> Result<Vec<Collection>, AppError> {
@@ -1309,6 +1355,7 @@ fn main() {
                 let watcher = catalog::watch::start(jobs.clone())?;
                 Ok::<_, anyhow::Error>((cat, jobs, watcher))
             })?;
+            bridge_job_events(app.handle(), &cat, &jobs);
             app.asset_protocol_scope()
                 .allow_directory(&cat.cache, true)?;
             std::fs::create_dir_all(cat.directory.join("capture-previews"))?;
@@ -1409,6 +1456,7 @@ fn main() {
             save_preferences,
             query_assets,
             search_assets,
+            thumbnail_updates,
             collections,
             collection_counts,
             count_assets,

@@ -445,6 +445,34 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         .await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(db).await?;
+    if version < 22 {
+        let mut tx = db.begin().await?;
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS asset_search_stats(
+                format TEXT PRIMARY KEY, total INTEGER NOT NULL, trashed INTEGER NOT NULL);
+             DELETE FROM asset_search_stats;
+             INSERT INTO asset_search_stats
+                SELECT format,count(*),sum(deleted_ms IS NOT NULL) FROM assets GROUP BY format;
+             CREATE TRIGGER IF NOT EXISTS asset_stats_insert AFTER INSERT ON assets BEGIN
+                INSERT INTO asset_search_stats VALUES(new.format,1,new.deleted_ms IS NOT NULL)
+                    ON CONFLICT(format) DO UPDATE SET total=total+1,trashed=trashed+excluded.trashed;
+             END;
+             CREATE TRIGGER IF NOT EXISTS asset_stats_delete AFTER DELETE ON assets BEGIN
+                UPDATE asset_search_stats SET total=total-1,trashed=trashed-(old.deleted_ms IS NOT NULL)
+                    WHERE format=old.format;
+             END;
+             CREATE TRIGGER IF NOT EXISTS asset_stats_update AFTER UPDATE OF format,deleted_ms ON assets
+             WHEN old.format IS NOT new.format OR (old.deleted_ms IS NULL) != (new.deleted_ms IS NULL) BEGIN
+                UPDATE asset_search_stats SET total=total-1,trashed=trashed-(old.deleted_ms IS NOT NULL)
+                    WHERE format=old.format;
+                INSERT INTO asset_search_stats VALUES(new.format,1,new.deleted_ms IS NOT NULL)
+                    ON CONFLICT(format) DO UPDATE SET total=total+1,trashed=trashed+excluded.trashed;
+             END;
+             PRAGMA user_version=22;",
+        ).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

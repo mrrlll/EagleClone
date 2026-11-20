@@ -48,6 +48,7 @@ import type { Structure } from "./Structure";
 import type { TagEntry } from "./TagEntry";
 import type { TagGroup } from "./TagGroup";
 import type { TextFile } from "./TextFile";
+import type { ThumbnailUpdate } from "./ThumbnailUpdate";
 
 export type Commands = {
   add_dev_plugin: { args: { path: string }; result: string; error: AppError };
@@ -146,7 +147,7 @@ export type Commands = {
   save_settings: { args: { settings: AppSettings }; result: AppSettings; error: AppError };
   save_tag_group: { args: { group: TagGroup }; result: TagGroup; error: AppError };
   save_ui_state: { args: { key: string; value: string }; result: void; error: AppError };
-  search_assets: { args: { request: SearchRequest }; result: Page; error: AppError };
+  search_assets: { args: { request: SearchRequest; knownTotal?: number | null }; result: Page; error: AppError };
   selection_formats: { args: { selection: Selection }; result: Array<string>; error: AppError };
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
@@ -169,6 +170,7 @@ export type Commands = {
   start_file_drag: { args: { selection: Selection; primary: string }; result: number; error: AppError };
   tag_favorites: { args: Record<string, never>; result: Array<string>; error: AppError };
   tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };
+  thumbnail_updates: { args: { ids: Array<string> }; result: Array<ThumbnailUpdate>; error: AppError };
   trash_selection: { args: { selection: Selection }; result: Array<string>; error: AppError };
   ui_state: { args: { key: string }; result: string | null; error: AppError };
   undo_rating: { args: { expected: number; previous: Array<Array<string>> }; result: number; error: AppError };

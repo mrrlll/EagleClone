@@ -728,45 +728,64 @@ fn sort_index(sort: &Sort) -> Option<&'static str> {
     })
 }
 
+#[derive(serde::Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct ThumbnailUpdate {
+    pub id: String,
+    pub path: String,
+    pub thumbnail: Option<String>,
+    pub width: i64,
+    pub height: i64,
+    pub duration_ms: Option<f64>,
+}
+
 impl Catalog {
     pub async fn search(&self, request: SearchRequest) -> Result<Page> {
+        self.search_with_total(request, None).await
+    }
+
+    /// Later pages can use the count obtained by the first page of this result.
+    pub async fn search_with_total(&self, request: SearchRequest, known_total: Option<i64>) -> Result<Page> {
         let mut tx = self.db.begin().await?;
-        let mut count = QueryBuilder::new("SELECT count(*) FROM assets a");
-        if numeric_only(&request.filter, 0) {
-            count.push(" INDEXED BY asset_numeric");
-        }
-        count.push(" WHERE ");
-        predicate(&mut count, &request.filter, 0)?;
-        // A standalone indexed search can count its candidates directly. In
-        // particular, color counts must not perform 100k random asset lookups.
-        let any_trashed: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM assets WHERE deleted_ms IS NOT NULL) OR EXISTS(SELECT 1 FROM assets WHERE format IN (SELECT format FROM hidden_formats))",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        match single_rule(&request.filter).filter(|_| !any_trashed) {
-            Some(Filter::Color { hex, tolerance }) => {
-                count = QueryBuilder::new("SELECT count(DISTINCT c.asset_id) FROM asset_colors c INDEXED BY asset_color_asset_lab WHERE ");
-                color_condition(&mut count, hex, *tolerance)?;
+        let total = if let Some(total) = known_total.filter(|total| request.offset > 0 && *total >= 0) {
+            total
+        } else {
+            let mut count = QueryBuilder::new("SELECT count(*) FROM assets a");
+            if numeric_only(&request.filter, 0) {
+                count.push(" INDEXED BY asset_numeric");
             }
-            Some(Filter::Text { value }) if normalized(value).chars().count() >= 3 => {
-                let text = normalized(value);
-                count = QueryBuilder::new(
-                    "SELECT count(*) FROM (SELECT rowid FROM asset_search WHERE asset_search MATCH ",
-                );
-                count.push_bind(fts_phrase(&text)).push(" UNION ");
-                annotation_candidates(&mut count, &text);
-                count.push(")");
-            }
-            _ => {}
-        }
-        let total = count
-            .build_query_scalar::<i64>()
+            count.push(" WHERE ");
+            predicate(&mut count, &request.filter, 0)?;
+            // Count indexed candidates directly only if nothing is hidden.
+            let any_trashed: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM asset_search_stats
+                 WHERE trashed>0 OR (total>0 AND format IN (SELECT format FROM hidden_formats)))",
+            )
             .fetch_one(&mut *tx)
             .await?;
+            match single_rule(&request.filter).filter(|_| !any_trashed) {
+                Some(Filter::Color { hex, tolerance }) => {
+                    count = QueryBuilder::new("SELECT count(DISTINCT c.asset_id) FROM asset_colors c INDEXED BY asset_color_asset_lab WHERE ");
+                    color_condition(&mut count, hex, *tolerance)?;
+                }
+                Some(Filter::Text { value }) if normalized(value).chars().count() >= 3 => {
+                    let text = normalized(value);
+                    count = QueryBuilder::new(
+                        "SELECT count(*) FROM (SELECT rowid FROM asset_search WHERE asset_search MATCH ",
+                    );
+                    count.push_bind(fts_phrase(&text)).push(" UNION ");
+                    annotation_candidates(&mut count, &text);
+                    count.push(")");
+                }
+                _ => {}
+            }
+            count
+                .build_query_scalar::<i64>()
+                .fetch_one(&mut *tx)
+                .await?
+        };
         let mut color_exists = false;
         if total > 0 && matches!(single_rule(&request.filter), Some(Filter::Color { .. })) {
-            let all: i64 = sqlx::query_scalar("SELECT count(*) FROM assets")
+            let all: i64 = sqlx::query_scalar("SELECT coalesce(sum(total), 0) FROM asset_search_stats")
                 .fetch_one(&mut *tx)
                 .await?;
             // A dense, early color page needs only a small number of covering
@@ -808,6 +827,22 @@ impl Catalog {
         tx.commit().await?;
         Ok(Page { items, total })
     }
+    pub async fn thumbnail_updates(&self, ids: Vec<String>) -> Result<Vec<ThumbnailUpdate>> {
+        ensure!(ids.len() <= 512, "サムネイルは一度に512件まで取得できます");
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut query = QueryBuilder::new(
+            "SELECT id,path,thumbnail,width,height,duration_ms FROM assets WHERE id IN (",
+        );
+        let mut values = query.separated(",");
+        for id in ids {
+            values.push_bind(id);
+        }
+        values.push_unseparated(")");
+        Ok(query.build_query_as().fetch_all(&self.db).await?)
+    }
+
     /// Number of files matching a filter, for previews and sidebar counts.
     pub async fn count(&self, filter: &Filter) -> Result<i64> {
         let mut query = QueryBuilder::new("SELECT count(*) FROM assets a WHERE ");

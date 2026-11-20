@@ -1,3 +1,4 @@
+import { useJobEvents } from "./jobUpdates";
 import { createJobRefresh, terminalJob as terminal } from "./jobRefresh";
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,6 +36,7 @@ export function JobsPanel({
   onDuplicates: (jobId: string) => void;
 }) {
   const qc = useQueryClient();
+  const liveThumbnails = useJobEvents();
   const refresh = useRef(createJobRefresh());
   const delivered = useRef(new Set<string>());
   const query = useQuery({
@@ -44,7 +46,11 @@ export function JobsPanel({
   });
   useEffect(() => {
     if (!query.data) return;
-    const result = refresh.current(query.data, performance.now());
+    const result = refresh.current(
+      query.data,
+      performance.now(),
+      liveThumbnails.current,
+    );
     if (!result.refresh) return;
     void qc.invalidateQueries({ queryKey: ["assets"], refetchType: "active" });
     if (result.completed) {

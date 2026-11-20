@@ -534,3 +534,28 @@ async fn smart_folder_rules_cover_text_sets_kinds_shapes_dates_and_negation() ->
     assert_eq!(ids(&cat, legacy).await?, ["a", "b"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn later_pages_reuse_first_page_total_and_stats_track_trash_and_formats() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cat = catalog::Catalog::open(&dir.path().join("library")).await?;
+    sqlx::raw_sql(
+        "WITH RECURSIVE data(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM data WHERE n<300)
+         INSERT INTO assets(id,path,name,search,format) SELECT n,'path'||n,'Studio','studio','png' FROM data;
+         UPDATE assets SET deleted_ms=1 WHERE id='1';
+         UPDATE assets SET format='csv' WHERE id='2';
+         DELETE FROM assets WHERE id='3';",
+    ).execute(&cat.db).await?;
+    let request = catalog::search::SearchRequest {
+        filter: catalog::search::Filter::Text { value: "Studio".into() },
+        ..Default::default()
+    };
+    let first = cat.search(request.clone()).await?;
+    assert_eq!(first.total, 297);
+    let later = cat.search_with_total(catalog::search::SearchRequest { offset: 256, ..request.clone() }, Some(first.total)).await?;
+    assert_eq!((later.items.len(), later.total), (41, 297));
+    sqlx::raw_sql("UPDATE assets SET deleted_ms=NULL WHERE id='1'; DELETE FROM hidden_formats WHERE format='csv';")
+        .execute(&cat.db).await?;
+    assert_eq!(cat.search(request).await?.total, 299);
+    Ok(())
+}

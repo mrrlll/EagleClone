@@ -460,6 +460,18 @@ async fn selection_preview(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn rate_selection(
+    cat: State<'_, SharedCatalog>, selection: Selection, rating: i32,
+) -> Result<Vec<Vec<String>>, AppError> {
+    cat.rate_selection(selection, rating).await.map_err(command_error)
+}
+#[tauri::command]
+async fn undo_rating(
+    cat: State<'_, SharedCatalog>, expected: i32, previous: Vec<Vec<String>>,
+) -> Result<u32, AppError> {
+    cat.undo_rating(expected, previous).await.map_err(command_error)
+}
+#[tauri::command]
 async fn update_selection(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
@@ -881,12 +893,34 @@ fn list_jobs(jobs: State<'_, Arc<JobManager>>) -> Vec<JobInfo> {
     jobs.list()
 }
 #[tauri::command]
+fn reveal_job_failure(
+    app: tauri::AppHandle, jobs: State<'_, Arc<JobManager>>, id: String, index: usize,
+) -> Result<(), AppError> {
+    let path = jobs.list().into_iter().find(|job| job.id == id)
+        .and_then(|job| job.failures.into_iter().nth(index))
+        .filter(|failure| !failure.path.is_empty())
+        .map(|failure| std::path::PathBuf::from(failure.path))
+        .ok_or_else(|| command_error(anyhow::anyhow!("処理に失敗したファイルが見つかりません")))?;
+    if path.exists() {
+        app.opener().reveal_item_in_dir(path).map_err(command_error)
+    } else {
+        let parent = path.ancestors().skip(1).find(|parent| parent.is_dir())
+            .ok_or_else(|| command_error(anyhow::anyhow!("ファイルの場所が見つかりません")))?;
+        app.opener().open_path(parent.to_string_lossy().to_string(), None::<&str>)
+            .map_err(command_error)
+    }
+}
+#[tauri::command]
 fn cancel_job(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<(), AppError> {
     jobs.cancel(&id).map_err(command_error)
 }
 #[tauri::command]
 fn retry_job(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<String, AppError> {
     jobs.retry(&id).map_err(command_error)
+}
+#[tauri::command]
+fn retry_asset_thumbnail(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<String, AppError> {
+    jobs.submit(JobRequest::Refresh { ids: vec![id] }).map_err(command_error)
 }
 #[tauri::command]
 async fn prioritize_assets(
@@ -1391,8 +1425,10 @@ fn main() {
             update_metadata,
             list_jobs,
             cancel_job,
+            reveal_job_failure,
             retry_job,
             prioritize_assets,
+            retry_asset_thumbnail,
             duplicate_result,
             duplicate_page,
             get_asset,
@@ -1442,6 +1478,8 @@ fn main() {
             selection_formats,
             selection_preview,
             update_selection,
+            rate_selection,
+            undo_rating,
             trash_selection,
             restore_selection,
             purge_selection,

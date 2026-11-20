@@ -369,3 +369,19 @@ async fn invalid_selection_or_patch_never_partially_changes_metadata() -> Result
     assert_eq!(cat.asset("asset-0").await?.tags, "");
     Ok(())
 }
+
+#[tokio::test]
+async fn rating_undo_restores_mixed_ratings_without_overwriting_newer_changes() -> Result<()> {
+    let (_dir, cat) = seed(3).await?;
+    sqlx::query("UPDATE assets SET rating=3 WHERE id='asset-1'")
+        .execute(&cat.db).await?;
+    let previous = cat.rate_selection(all(), 5).await?;
+    assert_eq!(previous[0].len(), 2);
+    assert_eq!(previous[3], ["asset-1"]);
+    let _ = cat.rate_selection(Selection::Ids { ids: vec!["asset-2".into()] }, 2).await?;
+    assert_eq!(cat.undo_rating(5, previous).await?, 2);
+    assert_eq!(cat.asset("asset-0").await?.rating, 0);
+    assert_eq!(cat.asset("asset-1").await?.rating, 3);
+    assert_eq!(cat.asset("asset-2").await?.rating, 2);
+    Ok(())
+}

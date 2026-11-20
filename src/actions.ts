@@ -11,6 +11,39 @@ const altArrow = (key: string) => (e: KeyEvent) =>
   e.key === key && e.altKey && !primary(e) && !e.shiftKey;
 
 export const actions = {
+  search: {
+    description: "検索欄に移動",
+    label: "検索欄に移動",
+    id: "focus-search",
+    shortcut: "Ctrl + F / /",
+    when: (e: KeyEvent) =>
+      !e.altKey &&
+      !e.shiftKey &&
+      ((primary(e) && e.key.toLowerCase() === "f") ||
+        (!primary(e) && e.key === "/")),
+  },
+  rate: {
+    description: "選択したファイルの評価を設定（0 で解除）",
+    shortcut: "0〜5",
+    when: (e: KeyEvent) =>
+      !primary(e) &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !e.repeat &&
+      /^[0-5]$/.test(e.key),
+  },
+  undo: {
+    description: "直前の操作を元に戻す",
+    label: "直前の操作を元に戻す",
+    id: "undo-library",
+    shortcut: "Ctrl + Z",
+    when: (e: KeyEvent) =>
+      primary(e) &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !e.repeat &&
+      e.key.toLowerCase() === "z",
+  },
   preview: {
     description: "プレビュー（ポインタの下、または選択中のもの）",
     shortcut: "Space",
@@ -27,8 +60,8 @@ export const actions = {
     when: (e: KeyEvent) => primary(e) && e.key.toLowerCase() === "a",
   },
   trash: {
-    description: "ゴミ箱へ移す",
-    label: "ゴミ箱に移動",
+    description: "ライブラリから外す（ゴミ箱へ）",
+    label: "ライブラリから外す（ゴミ箱へ）",
     id: "library-trash",
     shortcut: "Delete",
     when: (e: KeyEvent) => e.key === "Delete",
@@ -82,11 +115,16 @@ export function matchesShortcut(action: keyof typeof actions, event: KeyEvent) {
 }
 
 export function menuAction(
-  action: "rename" | "trash" | "settings",
+  action: "rename" | "trash" | "settings" | "search" | "undo",
   run: () => void | Promise<void>,
 ) {
   const { id, label, shortcut } = actions[action];
-  return { id, label, shortcut: shortcut.replaceAll(" ", ""), run };
+  return {
+    id,
+    label,
+    shortcut: shortcut.includes("/") ? shortcut : shortcut.replaceAll(" ", ""),
+    run,
+  };
 }
 
 function shortcutRow(action: keyof typeof actions): [string, string] {
@@ -99,6 +137,9 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
   {
     title: "一覧",
     items: [
+      shortcutRow("search"),
+      shortcutRow("rate"),
+      shortcutRow("undo"),
       shortcutRow("preview"),
       shortcutRow("open"),
       ["前後のファイルへ移る", "← → ↑ ↓"],

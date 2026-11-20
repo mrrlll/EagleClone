@@ -227,3 +227,42 @@
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
+
+.app > main {
+  container-type: inline-size;
+}
+.library-search button {
+  flex: none;
+}
+@container (max-width: 690px) {
+  .library-header .thumbnail-control input[type="range"] {
+    display: none;
+  }
+}
+@container (max-width: 510px) {
+  .library-header .thumbnail-control {
+    display: none;
+  }
+  .library-header .library-search {
+    flex: 0 0 32px;
+    min-width: 32px;
+    padding: 0 2px;
+    position: relative;
+  }
+  .library-search input {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    width: 0;
+    padding: 0;
+    opacity: 0;
+  }
+  .library-search input:focus {
+    z-index: 30;
+    width: min(260px, 80cqw);
+    padding: var(--space-2) var(--space-3);
+    background: var(--bg-input);
+    border-radius: var(--radius-m);
+    opacity: 1;
+  }
+}

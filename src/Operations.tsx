@@ -210,7 +210,7 @@ export function FileOperations({
           disabled={!count || busy}
           onClick={() => prepare({ kind: "trash_selection", selection })}
         >
-          ごみ箱へ…
+          Windows のごみ箱へ…
         </button>
         {asset?.missing && <button onClick={relink}>リンク先を再指定…</button>}
       </div>
@@ -264,7 +264,7 @@ export function FileOperations({
               {rename
                 ? "表示名と実ファイル名は別々に管理されます。"
                 : plan?.kind === "trash"
-                  ? "原本をごみ箱へ移動します。タグやメモは保持します。"
+                  ? "元ファイルを Windows のごみ箱に移します。タグやメモは保持します。"
                   : plan?.kind === "relink"
                     ? "選択した画像を元の項目へ結び直します。原本は移動しません。"
                     : "元ファイルの場所が変わります。内容を確認してから実行してください。"}

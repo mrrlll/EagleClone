@@ -1,8 +1,9 @@
+import { rememberUndo } from "./libraryUndo";
 import type { QueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import type { Selection } from "../generated/Selection";
 import type { ConfirmRequest } from "./ConfirmDialog";
-import type { ToastMessage } from "./Toast";
+import type { ToastMessage } from "./useNotifications";
 
 export function useTrashActions({
   qc,
@@ -36,16 +37,10 @@ export function useTrashActions({
         .then(async (moved) => {
           await done();
           if (moved.length)
-            notify(
-              `${moved.length.toLocaleString()} 件をゴミ箱に移動しました`,
-              {
-                label: "元に戻す",
-                // Exactly the files this action moved, never a re-run query.
-                run: () =>
-                  void restore({ kind: "ids", ids: moved }).catch((e) =>
-                    setError(String(e)),
-                  ),
-              },
+            rememberUndo(
+              `${moved.length.toLocaleString()} 件をライブラリのゴミ箱に移しました`,
+              "trash",
+              () => restore({ kind: "ids", ids: moved }),
             );
         })
         .catch((e) => setError(String(e)));

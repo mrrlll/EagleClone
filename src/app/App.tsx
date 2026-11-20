@@ -1,3 +1,4 @@
+import { jobsQuery } from "../Jobs";
 import {
   lazy,
   Suspense,
@@ -8,6 +9,7 @@ import {
   useCallback,
 } from "react";
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -35,7 +37,8 @@ import { DuplicateResults } from "../DuplicateResults";
 import { Subfolders } from "../Subfolders";
 import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
-import { matchesShortcut } from "../actions";
+import { matchesShortcut, menuAction } from "../actions";
+import { rememberUndo, undoLibrary, useLibraryUndo } from "./libraryUndo";
 import { useTrashActions } from "./useTrashActions";
 import { useLibraryKeyboard } from "./useLibraryKeyboard";
 import { pluginCenterAction, settingsAction } from "../sidebar/AppMenu";
@@ -60,8 +63,9 @@ import { Toolbar } from "../toolbar/Toolbar";
 import { Inspector } from "../inspector/Inspector";
 import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
-import { useNotifications } from "./useNotifications";
-import { Toast } from "./Toast";
+import { notify, notifyError as setError } from "./useNotifications";
+import { emptyLibraryTitle } from "./LibraryEmpty";
+import { ToastStack } from "./Toast";
 import { ContextMenu } from "../ContextMenu";
 import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
@@ -136,10 +140,7 @@ export function App() {
         void qc.invalidateQueries({ queryKey: [key] });
       // 環境設定 → 通知 → ブラウザ拡張で追加したときに通知する.
       if (event.payload && useSettings.getState().saved.notifications.collector)
-        setToast({
-          id: Date.now(),
-          text: `ブラウザーから ${event.payload} 件追加しました`,
-        });
+        notify(`ブラウザーから ${event.payload} 件追加しました`);
     })
       .then((unlisten) => {
         if (disposed) unlisten();
@@ -154,6 +155,14 @@ export function App() {
   const smartFolder = useSmartFolderDialog();
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean | null>(null);
+  const focusSearch = () => {
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  };
+  const focusList = () =>
+    document.querySelector<HTMLElement>(".canvas")?.focus();
   const [context, setContext] = useState<ContextTarget | null>(null);
   const [contextFileAction, setContextFileAction] = useState<FileAction | null>(
     null,
@@ -243,9 +252,7 @@ export function App() {
     focusOnly: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [dropMessage, setDropMessage] = useState("");
-  const { toast, setToast, dismissToast, notify } = useNotifications();
   const [trashMenu, setTrashMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -319,6 +326,10 @@ export function App() {
     queryFn: () => invoke("selection_summary", { selection }),
     enabled: hasSelection && !pendingSelection,
   });
+  useEffect(() => {
+    if (preferenceError) setError(preferenceError);
+    if (summary.error) setError(String(summary.error));
+  }, [preferenceError, summary.error]);
   usePluginBridge({
     plugins,
     qc,
@@ -448,11 +459,23 @@ export function App() {
     setSelected(asset);
     setPreviewOpen(true);
   }
-  function retryThumbnail(id: string) {
-    invoke("prioritize_assets", { ids: [id] })
-      .then(() => qc.invalidateQueries({ queryKey: ["assets"] }))
-      .catch((error) => setError(String(error)));
-  }
+  const jobData = useQuery({ ...jobsQuery, enabled: false }).data;
+  const thumbnailFailures = useMemo(
+    () =>
+      new Set(
+        jobData
+          ?.filter((job) => job.kind !== "duplicates")
+          .flatMap((job) =>
+            job.failures.map((failure) => failure.path.toLowerCase()),
+          ),
+      ),
+    [jobData],
+  );
+  const retryThumbnail = async (id: string) => {
+    const jobId = await invoke("retry_asset_thumbnail", { id });
+    void qc.invalidateQueries({ queryKey: ["jobs"] });
+    return jobId;
+  };
   // The list grows as the user scrolls; each page is the next 256 matches.
   const assets = useInfiniteQuery({
     queryKey: ["assets", filter, sort, descending, seed],
@@ -461,6 +484,7 @@ export function App() {
         request: { filter, offset: pageParam, sort, descending, seed },
       }),
     initialPageParam: 0,
+    placeholderData: keepPreviousData,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce(
         (count, page) => count + page.items.length,
@@ -525,7 +549,6 @@ export function App() {
   }, [source, sources.data]);
   async function register(paths: string[]) {
     setBusy(true);
-    setError("");
     try {
       await invoke("register_sources", { paths });
       await qc.invalidateQueries();
@@ -711,6 +734,41 @@ export function App() {
     setError,
     setConfirm,
   });
+  const hasUndo = useLibraryUndo((state) => state.actions.length > 0);
+  const hasTrashUndo = useLibraryUndo((state) =>
+    state.actions.some((item) => item.kind === "trash"),
+  );
+  const ratingBusy = useRef(false);
+  async function rate(rating: number, target = selection) {
+    if (
+      ratingBusy.current ||
+      inTrash ||
+      (target.kind === "ids" && !target.ids.length)
+    )
+      return;
+    ratingBusy.current = true;
+    try {
+      const previous = await invoke("rate_selection", {
+        selection: target,
+        rating,
+      });
+      if (!previous.some((ids) => ids.length)) return;
+      rememberUndo(
+        rating ? `評価を ${rating} に設定しました` : "評価を解除しました",
+        "rating",
+        async () => {
+          await invoke("undo_rating", { expected: rating, previous });
+          await qc.invalidateQueries();
+          notify("評価の変更を元に戻しました");
+        },
+      );
+      await qc.invalidateQueries();
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      ratingBusy.current = false;
+    }
+  }
   useLibraryKeyboard({
     go: library.history.go,
     previewOpen,
@@ -719,6 +777,9 @@ export function App() {
     setPreviewOpen,
     dragActive,
     openPalette,
+    focusSearch,
+    undo: () => undoLibrary(),
+    rate,
     scope,
     request,
     random,
@@ -893,6 +954,9 @@ export function App() {
     >
       <div
         className="app"
+        data-inspector={
+          inspectorOpen == null ? "auto" : inspectorOpen ? "open" : "closed"
+        }
         style={
           {
             "--sidebar-width": `${preferences.leftWidth}px`,
@@ -933,6 +997,18 @@ export function App() {
         <ColumnResizer side="left" />
         <main>
           <Toolbar
+            jobFailureCount={
+              jobData?.reduce((sum, job) => sum + job.failure_count, 0) ?? 0
+            }
+            onOpenJobFailures={() => {
+              const jobs =
+                document.querySelector<HTMLDetailsElement>("#background-jobs");
+              if (jobs) {
+                jobs.open = true;
+                jobs.scrollIntoView({ block: "nearest" });
+                jobs.querySelector("summary")?.focus();
+              }
+            }}
             reader={inlinePreview}
             onCloseReader={() => setPreviewOpen(false)}
             title={locationTitle(library.location)}
@@ -944,6 +1020,22 @@ export function App() {
             activeFilters={activeFilterRows.length}
             onToggleFilterBar={() => setFilterBarOpen((open) => !open)}
             searchText={text}
+            appliedSearch={search}
+            updating={
+              assets.isPlaceholderData || assets.isPending || text !== search
+            }
+            searchInput={searchInput}
+            onSearchEscape={() => {
+              setText("");
+              setSearch("");
+              focusList();
+            }}
+            onToggleInspector={() =>
+              setInspectorOpen(
+                (open) =>
+                  !(open ?? !window.matchMedia("(max-width: 1060px)").matches),
+              )
+            }
             onSearchText={setText}
             onRegisterFiles={() => void choose(false)}
             onSelectAll={() => useSelectionStore.getState().all(scope, request)}
@@ -995,15 +1087,9 @@ export function App() {
                 }}
               />
             )}
-            {(error ||
-              preferenceError ||
-              assets.error ||
-              sources.error ||
-              summary.error) && (
+            {(assets.error || sources.error) && (
               <div role="alert" className="error">
-                {error ||
-                  preferenceError ||
-                  String(assets.error || sources.error || summary.error)}
+                {String(assets.error || sources.error)}
               </div>
             )}
             <LinkReviews
@@ -1043,27 +1129,72 @@ export function App() {
               items={items}
               resetKey={scope}
               onEndReached={loadMore}
-              canLoadMore={!!assets.hasNextPage && !assets.isFetching}
+              canLoadMore={
+                !!assets.hasNextPage &&
+                !assets.isFetching &&
+                !assets.isPlaceholderData
+              }
               view={preferences.view}
               size={size}
               onSizeChange={setSize}
               onKeyDown={gridKeyDown}
               onError={setError}
+              updating={assets.isPlaceholderData}
               empty={
-                <div className="empty">
-                  <div>▧</div>
-                  <h2>
-                    {source
-                      ? "このフォルダにファイルはありません"
-                      : "ファイルのある場所を追加"}
-                  </h2>
-                  <p>
-                    フォルダや画像をここにドロップするか、
-                    <br />
-                    「フォルダを追加」から登録してください。
-                  </p>
-                  <button onClick={() => choose(true)}>フォルダを選ぶ</button>
-                </div>
+                assets.isPending ||
+                sources.isPending ||
+                assets.isPlaceholderData ? (
+                  <div className="empty" role="status">
+                    読み込み中…
+                  </div>
+                ) : assets.isError || sources.isError ? null : (
+                  <div className="empty">
+                    <h2>
+                      {emptyLibraryTitle(
+                        library.location,
+                        search,
+                        activeFilterRows.length > 0,
+                        !!sources.data?.length,
+                      )}
+                    </h2>
+                    {search && (
+                      <button
+                        onClick={() => {
+                          setText("");
+                          setSearch("");
+                        }}
+                      >
+                        検索をクリア
+                      </button>
+                    )}
+                    {activeFilterRows.length > 0 && (
+                      <button onClick={() => setFilterRows([])}>
+                        フィルターを外す
+                      </button>
+                    )}
+                    {collection?.filter && (
+                      <button onClick={() => smartFolder.open({ collection })}>
+                        条件を編集
+                      </button>
+                    )}
+                    {tag && (
+                      <button onClick={() => library.showView("tags")}>
+                        タグを管理
+                      </button>
+                    )}
+                    {!search &&
+                      !activeFilterRows.length &&
+                      !sources.data?.length &&
+                      !source &&
+                      !collection &&
+                      !tag &&
+                      libraryView === "all" && (
+                        <button onClick={() => void choose(true)}>
+                          フォルダを選ぶ
+                        </button>
+                      )}
+                  </div>
+                )
               }
               renderItem={(a, index, column, imageHeight) => (
                 <AssetTile
@@ -1072,14 +1203,17 @@ export function App() {
                   index={index}
                   column={column}
                   selected={selectedAt(a.id, index)}
-                  disabled={pendingSelection}
+                  disabled={pendingSelection || assets.isPlaceholderData}
                   view={preferences.view}
                   size={size}
                   imageHeight={imageHeight}
                   total={total || items.length}
                   onSelect={selectAsset}
                   onPreview={previewAsset}
-                  onThumbnailError={retryThumbnail}
+                  search={search}
+                  thumbnailFailed={thumbnailFailures.has(a.path.toLowerCase())}
+                  jobs={jobData}
+                  onRetryThumbnail={retryThumbnail}
                   onContextMenu={fileContext}
                 />
               )}
@@ -1163,6 +1297,7 @@ export function App() {
           }
         />
         <Inspector
+          search={search}
           onSearchColor={(hex) => {
             setFilterRows((rows) => [
               ...rows.filter((row) => row.field !== "color"),
@@ -1183,6 +1318,7 @@ export function App() {
       </div>
       <ContextActions
         target={context}
+        onRate={rate}
         palette={
           paletteOpen
             ? {
@@ -1197,6 +1333,25 @@ export function App() {
                     : null,
                 actions: [
                   settingsAction,
+                  {
+                    ...menuAction("search", () => {
+                      requestAnimationFrame(focusSearch);
+                    }),
+                    icon: "search",
+                  },
+                  {
+                    ...menuAction("undo", () => undoLibrary()),
+                    disabled: !hasUndo,
+                  },
+                  ...Array.from({ length: 6 }, (_, rating) => ({
+                    id: "rate-" + rating,
+                    label: rating
+                      ? "評価を " + rating + " に設定"
+                      : "評価を解除",
+                    shortcut: String(rating),
+                    disabled: !hasSelection || pendingSelection || inTrash,
+                    run: () => rate(rating),
+                  })),
                   pluginCenterAction,
                   {
                     id: "clipboard-capture",
@@ -1290,7 +1445,7 @@ export function App() {
             library.replaceSource(movedPath(source, from, to));
         }}
       />
-      {toast && <Toast toast={toast} onDismiss={dismissToast} />}
+      <ToastStack />
       {trashMenu && (
         <ContextMenu
           x={trashMenu.x}
@@ -1321,6 +1476,12 @@ export function App() {
                       );
                     },
                   }),
+              },
+              {
+                id: "restore-last",
+                label: "直前にゴミ箱へ移した項目を復元",
+                disabled: !hasTrashUndo,
+                run: () => undoLibrary("trash"),
               },
               {
                 id: "restore-all",

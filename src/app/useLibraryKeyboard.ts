@@ -20,6 +20,9 @@ export function useLibraryKeyboard({
   setPreviewOpen,
   dragActive,
   openPalette,
+  focusSearch,
+  undo,
+  rate,
   scope,
   request,
   random,
@@ -43,6 +46,9 @@ export function useLibraryKeyboard({
   setPreviewOpen: (open: boolean) => void;
   dragActive: RefObject<boolean>;
   openPalette: () => void;
+  focusSearch: () => void;
+  undo: () => void;
+  rate: (rating: number) => void;
   scope: string;
   request: SearchRequest;
   random: boolean;
@@ -133,13 +139,36 @@ export function useLibraryKeyboard({
       return;
     }
     const element = e.target as HTMLElement;
-    if (element.closest("input,textarea,select,[contenteditable=true]")) return;
+    const editing = element.closest(
+      "input,textarea,select,[contenteditable=true]",
+    );
+    if (matchesShortcut("search", e) && (!editing || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      focusSearch();
+      return;
+    }
+    if (editing) return;
     if (matchesShortcut("selectAll", e)) {
       e.preventDefault();
       useSelectionStore.getState().all(scope, request);
       return;
     }
+    if (matchesShortcut("undo", e)) {
+      e.preventDefault();
+      undo();
+      return;
+    }
     if (e.ctrlKey || e.metaKey) return;
+    if (
+      hasSelection &&
+      !pendingSelection &&
+      !inTrash &&
+      matchesShortcut("rate", e)
+    ) {
+      e.preventDefault();
+      rate(Number(e.key));
+      return;
+    }
     if (element.closest("button:not(.tile)")) return;
     if (random && matchesShortcut("shuffle", e)) {
       e.preventDefault();

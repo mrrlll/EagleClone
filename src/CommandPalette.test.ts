@@ -71,3 +71,15 @@ describe("コマンドパレット", () => {
     expect(isCommandPaletteShortcut({ ...event, ctrlKey: false })).toBe(false);
   });
 });
+
+it("searches alternate kana and prioritizes recent items within each match tier", () => {
+  const run = vi.fn();
+  const first = { id: "a", label: "タグを開く", run };
+  const recent = { id: "b", label: "タグを追加", run };
+  const key = JSON.stringify([recent.id, recent.label, null]);
+  expect(paletteMatches([first, recent], "たぐ", [key])).toEqual([
+    recent,
+    first,
+  ]);
+  expect(matchesMenuItem(recent, "たぐ")).toBe(true);
+});

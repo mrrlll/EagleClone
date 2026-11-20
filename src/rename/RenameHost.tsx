@@ -1,3 +1,4 @@
+import { notifyError } from "../app/useNotifications";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { NameDialog, stemEnd } from "../NameDialog";
@@ -45,10 +46,19 @@ export function RenameHost({
             const plan = await invoke("plan_operation", {
               request: { kind: "rename", asset_id: asset.id, filename: name },
             });
-            const done = await invoke("execute_operation", { id: plan.id });
+            let done = await invoke("execute_operation", { id: plan.id });
+            if (done.state === "needs_review") {
+              // The journal can finish a rename whose disk move already succeeded.
+              done = await invoke("execute_operation", { id: plan.id });
+            }
             if (done.state !== "completed") {
-              // Nothing was renamed: do not leave it among unfinished operations.
-              await invoke("cancel_operation", { id: plan.id }).catch(() => {});
+              // The backend refuses cancellation after a successful disk move.
+              await invoke("cancel_operation", { id: plan.id }).catch((error) =>
+                notifyError(
+                  String(error),
+                  "未完了の名前変更を確認してください",
+                ),
+              );
               throw Error(
                 done.items.find((i) => i.message)?.message ??
                   "名前を変更できませんでした",

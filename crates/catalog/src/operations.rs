@@ -350,6 +350,21 @@ impl Catalog {
             ),
             "実行中の操作は終了後に確認してください"
         );
+        if plan.kind == "rename" && plan.state == OperationState::NeedsReview {
+            // A failed catalog update can leave the file already at its destination.
+            let payload: String = sqlx::query_scalar(
+                "SELECT payload FROM operation_items WHERE operation_id=? LIMIT 1",
+            )
+            .bind(id)
+            .fetch_one(&self.db)
+            .await?;
+            let item: JournalItem = serde_json::from_str(&payload)?;
+            ensure!(
+                !item.public.target.as_ref().is_some_and(|target|
+                    owns_destination(&item, Path::new(target))),
+                "ファイル名は変更済みです。未完了の操作から再試行してください"
+            );
+        }
         self.operation_state(id, OperationState::Cancelled).await
     }
     pub async fn plan_operation(&self, request: OperationRequest) -> Result<OperationPlan> {
@@ -1019,6 +1034,25 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn rename_that_moved_on_disk_cannot_be_cancelled_and_can_resume() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("before.png");
+        image::RgbaImage::new(20, 30).save(&source)?;
+        let cat = Catalog::open(&dir.path().join("data")).await?;
+        cat.register(vec![source.to_string_lossy().into()]).await?;
+        let id = cat.query("".into(), 0, None).await?.items[0].id.clone();
+        let plan = cat.plan_operation(OperationRequest::Rename {
+            asset_id: id.clone(), filename: "after.png".into(),
+        }).await?;
+        let target = PathBuf::from(plan.items[0].target.as_ref().unwrap());
+        std::fs::rename(&source, &target)?;
+        cat.operation_state(&plan.id, OperationState::NeedsReview).await?;
+        assert!(cat.cancel_operation(&plan.id).await.is_err());
+        assert_eq!(cat.execute_operation(&plan.id).await?.state, OperationState::Completed);
+        assert_eq!(cat.asset(&id).await?.path, target.to_string_lossy());
+        Ok(())
+    }
     async fn prepared() -> Result<(
         tempfile::TempDir,
         Catalog,

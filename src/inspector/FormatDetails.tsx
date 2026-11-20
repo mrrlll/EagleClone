@@ -1,8 +1,8 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Asset } from "../generated/Asset";
 import { invoke } from "../ipc";
 import { formatDuration } from "../format";
+import { InspectorSection } from "./InspectorSection";
 
 type Row = [label: string, value: string | number | null];
 
@@ -140,26 +140,44 @@ export function FormatDetails({
   asset: Asset;
   extension: string;
 }) {
-  const [open, setOpen] = useState(false);
   const supported =
     asset.kind !== "image" ||
     ["PDF", "GIF", "APNG", "WEBP"].includes(extension);
+  if (!supported || asset.missing) return null;
+  return (
+    <InspectorSection
+      id="format"
+      title="形式別の詳細"
+      startClosed
+      className="inspector-format-details"
+    >
+      {(open) => (
+        <FormatRows asset={asset} extension={extension} enabled={open} />
+      )}
+    </InspectorSection>
+  );
+}
+
+function FormatRows({
+  asset,
+  extension,
+  enabled,
+}: {
+  asset: Asset;
+  extension: string;
+  enabled: boolean;
+}) {
   const details = useQuery({
     queryKey: ["inspectorDetails", asset.id, asset.path, asset.modified_ms],
     queryFn: () => readDetails(asset, extension),
-    enabled: open && supported && !asset.missing,
+    enabled,
     staleTime: 60_000,
   });
-  if (!supported || asset.missing) return null;
   const rows = details.data?.filter(
     ([, value]) => value != null && value !== "",
   );
   return (
-    <details
-      className="inspector-section inspector-format-details"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>形式別の詳細</summary>
+    <>
       {details.isFetching && !details.data ? (
         <p role="status">読み込み中…</p>
       ) : null}
@@ -178,6 +196,6 @@ export function FormatDetails({
       ) : details.isSuccess ? (
         <p>詳細はありません。</p>
       ) : null}
-    </details>
+    </>
   );
 }

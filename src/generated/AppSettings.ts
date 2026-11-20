@@ -2,6 +2,7 @@
 import type { CaptureSettings } from "./CaptureSettings";
 import type { ControlSettings } from "./ControlSettings";
 import type { GeneralSettings } from "./GeneralSettings";
+import type { InspectorSettings } from "./InspectorSettings";
 import type { NotificationSettings } from "./NotificationSettings";
 import type { PreviewSettings } from "./PreviewSettings";
 import type { SidebarSettings } from "./SidebarSettings";
@@ -10,4 +11,4 @@ import type { SidebarSettings } from "./SidebarSettings";
  * The 環境設定 screen. Every field falls back to its default when missing or
  * unreadable, so older and newer versions read each other's settings.
  */
-export type AppSettings = { general: GeneralSettings, sidebar: SidebarSettings, controls: ControlSettings, preview: PreviewSettings, capture: CaptureSettings, notifications: NotificationSettings, };
+export type AppSettings = { general: GeneralSettings, sidebar: SidebarSettings, controls: ControlSettings, preview: PreviewSettings, capture: CaptureSettings, notifications: NotificationSettings, inspector: InspectorSettings, };

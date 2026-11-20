@@ -15,6 +15,7 @@ import type { Asset } from "../generated/Asset";
 import { invoke } from "../ipc";
 import { renameAsset } from "../rename/renameStore";
 import { FormatDetails } from "./FormatDetails";
+import { InspectorSection } from "./InspectorSection";
 
 function dimensions(width: number, height: number) {
   let a = width;
@@ -153,16 +154,14 @@ export function MetadataEditor({
           </button>
         ))}
       </span>
-      <section className="inspector-section">
-        <h3>タグ</h3>
+      <InspectorSection id="tags" title="タグ">
         <TagField
           values={draft.tags ? draft.tags.split(",") : []}
           onChange={(values) => change({ tags: values.join(",") })}
         />
-      </section>
+      </InspectorSection>
       {folders}
-      <section className="inspector-section inspector-note">
-        <h3>メモ</h3>
+      <InspectorSection id="note" title="メモ" className="inspector-note">
         <textarea
           className="inspector-field"
           aria-label="メモ"
@@ -194,7 +193,7 @@ export function MetadataEditor({
             ))}
           </div>
         )}
-      </section>
+      </InspectorSection>
       {search &&
         (
           [
@@ -216,8 +215,7 @@ export function MetadataEditor({
         })}
       {saving && <p role="status">保存中…</p>}
       {palette}
-      <section className="inspector-section">
-        <h3>インフォメーション</h3>
+      <InspectorSection id="info" title="インフォメーション">
         <dl className="inspector-info">
           {extension !== "PDF" &&
             (asset.kind === "image" || asset.kind === "video") &&
@@ -320,7 +318,7 @@ export function MetadataEditor({
             <Icon name="eye" />
           </button>
         </div>
-      </section>
+      </InspectorSection>
       <FormatDetails asset={asset} extension={extension} />
     </div>
   );

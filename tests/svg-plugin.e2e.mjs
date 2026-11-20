@@ -114,10 +114,22 @@ await withApp(
       await browser.waitUntil(async () =>
         (await browser.$("#status").getText()).includes("コピー"),
       );
+      assert.equal(
+        await browser.executeAsync((done) => {
+          window.eagleclone.ui.setPanelHeight(260).then(
+            () => done("applied"),
+            (error) => done(String(error)),
+          );
+        }),
+        "applied",
+      );
     } finally {
       await browser.switchFrame(null);
     }
     assert.equal(clipboard(), "#e5484d");
+    await browser.waitUntil(
+      async () => (await panel().getSize()).height === 260,
+    );
     await browser.saveScreenshot(join(run, "svg-inspector.png"));
     app.check(
       "inspector panel: size, viewBox and the colours used; a colour is copied with a click",

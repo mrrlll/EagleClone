@@ -558,6 +558,7 @@ textarea:focus {
   outline: 1px solid var(--accent-hover);
 }
 .app {
+  position: relative;
   height: 100vh;
   display: grid;
   grid-template-columns:
@@ -743,16 +744,22 @@ button:focus-visible {
 }
 
 .app[data-inspector="closed"] {
-  --inspector-column: 140px;
+  --inspector-column: 0px;
 }
-.app[data-inspector="closed"] .inspector > :not(.inspector-heading) {
+.app[data-inspector="closed"] > .inspector {
   display: none;
 }
-@media (max-width: 1060px) {
-  .app[data-inspector="auto"] {
-    --inspector-column: 140px;
-  }
-  .app[data-inspector="auto"] .inspector > :not(.inspector-heading) {
-    display: none;
-  }
+.app[data-inspector-drawer] {
+  --inspector-column: 0px;
+}
+.app[data-inspector-drawer] > .inspector {
+  position: absolute;
+  z-index: 35;
+  inset: var(--toolbar-height) 0 0 auto;
+  width: min(var(--inspector-width, 290px), 70vw);
+  box-shadow: var(--shadow-popover);
+}
+.app[data-inspector-drawer] .inspector-heading {
+  flex-basis: auto;
+  min-height: 32px;
 }

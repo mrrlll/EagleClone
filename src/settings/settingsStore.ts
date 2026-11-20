@@ -26,6 +26,7 @@ export const defaultSettings: AppSettings = {
   },
   capture: { autoTag: false },
   notifications: { collector: true },
+  inspector: { order: [], hidden: [] },
 };
 
 export type Section = keyof AppSettings;

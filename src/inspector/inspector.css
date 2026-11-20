@@ -15,6 +15,10 @@
   justify-content: flex-end;
 }
 .inspector-content {
+  display: flex;
+  flex-direction: column;
+  reading-flow: flex-visual;
+  gap: var(--space-2);
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
@@ -40,9 +44,65 @@
   border-radius: var(--radius-m);
 }
 .metadata-editor {
+  display: contents;
+}
+.inspector-content > *,
+.metadata-editor > * {
+  flex-shrink: 0;
+}
+.inspector-heading .inspector-layout-button {
+  margin-inline-end: auto;
+  border: 0;
+  background: transparent;
+}
+.inspector-panel > summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  font-weight: var(--weight-label);
+  margin-bottom: var(--space-2);
+}
+.inspector-panel > .asset-memberships {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.inspector-panel .membership-heading {
+  font-size: 0;
+}
+.inspector-layout-dialog {
+  position: fixed;
+  z-index: 101;
+  top: 50%;
+  left: 50%;
+  width: min(440px, 90vw);
+  max-height: 85vh;
+  translate: -50% -50%;
+  overflow: auto;
+  padding: var(--space-4);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popover);
+}
+.inspector-layout-dialog ul {
+  list-style: none;
+  padding: 0;
+}
+.inspector-layout-dialog li,
+.inspector-layout-dialog footer {
   display: flex;
-  flex-direction: column;
   gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-1) 0;
+}
+.inspector-layout-dialog li label {
+  flex: 1;
+}
+.inspector-layout-dialog li input {
+  margin-right: var(--space-2);
+}
+.inspector-layout-dialog footer {
+  justify-content: flex-end;
 }
 .inspector-preview {
   display: grid;

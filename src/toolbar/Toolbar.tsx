@@ -36,6 +36,8 @@ export function Toolbar({
   searchInput,
   onSearchEscape,
   onToggleInspector,
+  inspectorVisible,
+  windowControls,
   onSearchText,
   onRegisterFiles,
   onSelectAll,
@@ -68,6 +70,8 @@ export function Toolbar({
   searchInput: RefObject<HTMLInputElement | null>;
   onSearchEscape: () => void;
   onToggleInspector: () => void;
+  inspectorVisible: boolean;
+  windowControls?: React.ReactNode;
   onSearchText: (text: string) => void;
   onRegisterFiles: () => void;
   onSelectAll: () => void;
@@ -94,6 +98,7 @@ export function Toolbar({
         <div className="pdf-location-title">{reader.name}</div>
         <span className="toolbar-spacer" />
         <small>Escで一覧に戻る</small>
+        {windowControls}
       </header>
     );
   return (
@@ -268,10 +273,11 @@ export function Toolbar({
         <button
           className="header-icon"
           aria-label="情報パネルを切り替え"
-          title="情報パネルを切り替え"
+          title="情報パネルを切り替え (Ctrl+I)"
+          aria-pressed={inspectorVisible}
           onClick={onToggleInspector}
         >
-          <Icon name="list" />
+          <Icon name="inspector" />
         </button>
         <button
           aria-label="絞り込み"
@@ -309,6 +315,7 @@ export function Toolbar({
           onChange={(e) => onSearchText(e.target.value)}
         />
       </div>
+      {windowControls}
     </header>
   );
 }

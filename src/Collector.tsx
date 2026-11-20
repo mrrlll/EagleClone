@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import type { CollectorPage } from "./generated/CollectorPage";
 import type { CollectorEntry } from "./generated/CollectorEntry";
+import { InspectorSection } from "./inspector/InspectorSection";
 
 /** Paths are kept with the Windows long-path prefix; shown without it. */
 const plainPath = (path: string) =>
@@ -65,15 +66,18 @@ export function CollectorSources({
   });
   if (!assetId || !query.data?.items.length) return null;
   return (
-    <section className="capture-sources">
-      <h3>収集元の履歴</h3>
+    <InspectorSection
+      id="sources"
+      title="収集元の履歴"
+      className="capture-sources"
+    >
       {query.data.items.map((entry) => (
         <CaptureLink key={entry.id} entry={entry} onError={onError} />
       ))}
       {query.data.total > 64 && (
         <p>ほかの履歴は「ブラウザー収集」から確認できます。</p>
       )}
-    </section>
+    </InspectorSection>
   );
 }
 /** 環境設定 → ブラウザー収集: the link with Chrome／Edge, where files go, and what arrived. */

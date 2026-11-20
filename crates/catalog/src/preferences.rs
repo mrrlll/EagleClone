@@ -74,6 +74,14 @@ pub struct AppSettings {
     pub preview: PreviewSettings,
     pub capture: CaptureSettings,
     pub notifications: NotificationSettings,
+    pub inspector: InspectorSettings,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+pub struct InspectorSettings {
+    pub order: Vec<String>,
+    pub hidden: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -214,6 +222,11 @@ impl AppSettings {
         self.sidebar.hidden.sort();
         self.sidebar.hidden.dedup();
         self.sidebar.hidden.truncate(32);
+        for keys in [&mut self.inspector.order, &mut self.inspector.hidden] {
+            let mut seen = std::collections::HashSet::new();
+            keys.retain(|key| !key.is_empty() && key.len() <= 200 && seen.insert(key.clone()));
+            keys.truncate(256);
+        }
         self
     }
 }
@@ -300,7 +313,11 @@ mod tests {
         settings.general.zoom = 999;
         settings.general.close_to_tray = false;
         settings.controls.space = SpaceAction::Scroll;
+        settings.inspector.order = vec!["note".into(), "plugin:svg".into(), "note".into()];
+        settings.inspector.hidden = vec!["palette".into()];
         let saved = cat.save_settings(settings).await?;
+        assert_eq!(saved.inspector.order, ["note", "plugin:svg"]);
+        assert_eq!(saved.inspector.hidden, ["palette"]);
         assert_eq!(saved.general.zoom, 200);
         cat.db.close().await;
         let reopened = Catalog::open(temp.path()).await?;

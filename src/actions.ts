@@ -9,6 +9,12 @@ type KeyEvent = Pick<
 const primary = (e: KeyEvent) => e.ctrlKey || e.metaKey;
 const altArrow = (key: string) => (e: KeyEvent) =>
   e.key === key && e.altKey && !primary(e) && !e.shiftKey;
+const bare = (key: string) => (e: KeyEvent) =>
+  e.key.toLowerCase() === key &&
+  !primary(e) &&
+  !e.shiftKey &&
+  !e.altKey &&
+  !e.repeat;
 
 export const actions = {
   search: {
@@ -86,7 +92,41 @@ export const actions = {
     label: "名前を変更…",
     id: "rename",
     shortcut: "F2",
-    when: (e: KeyEvent) => e.key === "F2",
+    when: (e: KeyEvent) => e.key === "F2" && !e.shiftKey,
+  },
+  inspector: {
+    description: "情報パネルを切り替え",
+    label: "情報パネルを切り替え",
+    id: "toggle-inspector",
+    shortcut: "Ctrl + I",
+    when: (e: KeyEvent) =>
+      primary(e) &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !e.repeat &&
+      e.key.toLowerCase() === "i",
+  },
+  inspectorTags: {
+    description: "タグの入力へ移動",
+    label: "タグの入力へ移動",
+    id: "inspector-tags",
+    shortcut: "T",
+    when: bare("t"),
+  },
+  inspectorNote: {
+    description: "メモへ移動",
+    label: "メモへ移動",
+    id: "inspector-note",
+    shortcut: "M",
+    when: bare("m"),
+  },
+  inspectorName: {
+    description: "表示名へ移動",
+    label: "表示名へ移動",
+    id: "inspector-name",
+    shortcut: "Shift + F2",
+    when: (e: KeyEvent) =>
+      e.key === "F2" && e.shiftKey && !primary(e) && !e.altKey && !e.repeat,
   },
   settings: {
     description: "環境設定",
@@ -115,7 +155,16 @@ export function matchesShortcut(action: keyof typeof actions, event: KeyEvent) {
 }
 
 export function menuAction(
-  action: "rename" | "trash" | "settings" | "search" | "undo",
+  action:
+    | "rename"
+    | "trash"
+    | "settings"
+    | "search"
+    | "undo"
+    | "inspector"
+    | "inspectorTags"
+    | "inspectorNote"
+    | "inspectorName",
   run: () => void | Promise<void>,
 ) {
   const { id, label, shortcut } = actions[action];
@@ -156,6 +205,9 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
         actions.back.shortcut + " / " + actions.forward.shortcut,
       ],
       shortcutRow("rename"),
+      shortcutRow("inspectorTags"),
+      shortcutRow("inspectorNote"),
+      shortcutRow("inspectorName"),
       ["サムネイルの大きさ", "Ctrl + ホイール"],
       ["キーボードでドラッグを始める", "Ctrl + Shift + Space"],
     ],
@@ -173,6 +225,10 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
   },
   {
     title: "アプリ",
-    items: [shortcutRow("settings"), shortcutRow("palette")],
+    items: [
+      shortcutRow("settings"),
+      shortcutRow("palette"),
+      shortcutRow("inspector"),
+    ],
   },
 ];

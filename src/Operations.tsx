@@ -12,7 +12,7 @@ import { renameAsset } from "./rename/renameStore";
 const names: Record<string, string> = {
   rename: "実ファイル名の変更",
   move: "元ファイルの移動",
-  trash: "ごみ箱へ移動",
+  trash: "Windows のごみ箱へ移動",
   relink: "リンク先の再指定",
 };
 const states: Record<OperationState, string> = {
@@ -20,7 +20,7 @@ const states: Record<OperationState, string> = {
   executing: "実行中",
   prepared: "コピー検証済み",
   moved: "移動済み",
-  trashed: "ごみ箱へ移動済み",
+  trashed: "Windows のごみ箱へ移動済み",
   completed: "完了",
   needs_review: "確認が必要",
   cancelled: "中止",
@@ -331,7 +331,7 @@ export function FileOperations({
                         {busy
                           ? "処理中…"
                           : plan.kind === "trash"
-                            ? "ごみ箱へ移動する"
+                            ? "Windows のごみ箱へ移動する"
                             : "確認して実行する"}
                       </button>
                     )}

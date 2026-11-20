@@ -119,6 +119,14 @@ try {
     assert.equal(visible, true, name);
   }
   await browser.$('[aria-label="検索欄を開く"]').click();
+  assert.ok(
+    await browser.execute(
+      () =>
+        document
+          .querySelector('[aria-label="画像を検索"]')
+          .getBoundingClientRect().width >= 200,
+    ),
+  );
   await browser.keys(["Control", "a", "Null", "Backspace"]);
   await browser.$('[aria-label="画像を検索"]').addValue("zzzz-no-hit");
   await browser.waitUntil(async () =>

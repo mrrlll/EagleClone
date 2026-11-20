@@ -1,3 +1,4 @@
+import { Icon } from "../Icon";
 import { notifyError } from "../app/useNotifications";
 import { matchingFields } from "../assetMatches";
 import type { JobInfo } from "../generated/JobInfo";
@@ -185,7 +186,7 @@ export const AssetTile = memo(function AssetTile({
                     : "サムネイル生成待ち"
               }
             >
-              {asset.missing ? "⛓" : failed ? "!" : "▧"}
+              {asset.missing ? <Icon name="missing" /> : failed ? "!" : "▧"}
             </span>
           )}
           {hoverSession && (

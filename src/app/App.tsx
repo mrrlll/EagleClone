@@ -35,7 +35,7 @@ import { DuplicateResults } from "../DuplicateResults";
 import { Subfolders } from "../Subfolders";
 import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
-import { rowProblem, toFilter, type Row } from "../smart/rules";
+import { newRow, rowProblem, toFilter, type Row } from "../smart/rules";
 import { Preview } from "../Preview";
 import {
   useSelectionStore,
@@ -1347,6 +1347,13 @@ export function App() {
           }
         />
         <Inspector
+          onSearchColor={(hex) => {
+            setFilterRows((rows) => [
+              ...rows.filter((row) => row.field !== "color"),
+              { ...newRow("color"), text: hex },
+            ]);
+            setFilterBarOpen(true);
+          }}
           asset={singleAsset}
           selection={selection}
           selectedCount={selectedCount}

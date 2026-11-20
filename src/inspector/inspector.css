@@ -26,6 +26,18 @@
   line-height: 1.8;
   text-align: center;
 }
+.inspector-palette {
+  display: flex;
+  gap: var(--space-1);
+  margin-block: var(--space-3);
+}
+.inspector-palette button {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+}
 .metadata-editor {
   display: flex;
   flex-direction: column;

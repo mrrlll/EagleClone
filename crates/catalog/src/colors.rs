@@ -33,6 +33,48 @@ pub fn hex_lab(hex: &str) -> Result<[f64; 3]> {
         u8::from_str_radix(&s[4..6], 16)?,
     ]))
 }
+
+fn lab_hex([l, a, b]: [f64; 3]) -> String {
+    let y = (l + 16.0) / 116.0;
+    let inverse = |v: f64| {
+        if v.powi(3) > 0.008856 {
+            v.powi(3)
+        } else {
+            (v - 16.0 / 116.0) / 7.787
+        }
+    };
+    let x = inverse(y + a / 500.0) * 0.95047;
+    let z = inverse(y - b / 200.0) * 1.08883;
+    let y = inverse(y);
+    let [r, g, b] = [
+        x * 3.2404542 - y * 1.5371385 - z * 0.4985314,
+        -x * 0.9692660 + y * 1.8760108 + z * 0.0415560,
+        x * 0.0556434 - y * 0.2040259 + z * 1.0572252,
+    ]
+    .map(|v| {
+        let s = if v <= 0.0031308 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (s.clamp(0.0, 1.0) * 255.0).round() as u8
+    });
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+impl crate::Catalog {
+    pub async fn asset_palette(&self, id: &str) -> Result<Vec<String>> {
+        let colors: Vec<(f64, f64, f64)> =
+            sqlx::query_as("SELECT l,a,b FROM asset_colors WHERE asset_id=? ORDER BY rowid")
+                .bind(id)
+                .fetch_all(&self.db)
+                .await?;
+        Ok(colors
+            .into_iter()
+            .map(|(l, a, b)| lab_hex([l, a, b]))
+            .collect())
+    }
+}
 pub fn dominant(path: &std::path::Path) -> Result<Vec<[f64; 3]>> {
     let img = image::open(path)?.thumbnail(64, 64).to_rgba8();
     let mut bins = std::collections::HashMap::<[u8; 3], u32>::new();
@@ -46,4 +88,47 @@ pub fn dominant(path: &std::path::Path) -> Result<Vec<[f64; 3]>> {
         .take(5)
         .map(|(rgb, _)| rgb_lab(rgb.map(|v| v * 32 + 16)))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stored_palette_keeps_dominant_order_and_exact_filter_centers() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cat = crate::Catalog::open(dir.path()).await?;
+        sqlx::query("INSERT INTO assets(id,path,name) VALUES('image','image.png','image')")
+            .execute(&cat.db)
+            .await?;
+        for hex in ["#F01050", "#1030D0"] {
+            let [l, a, b] = hex_lab(hex)?;
+            sqlx::query("INSERT INTO asset_colors VALUES('image',?,?,?)")
+                .bind(l)
+                .bind(a)
+                .bind(b)
+                .execute(&cat.db)
+                .await?;
+        }
+        assert_eq!(cat.asset_palette("image").await?, ["#F01050", "#1030D0"]);
+        assert!(cat.asset_palette("unknown").await?.is_empty());
+        for hex in cat.asset_palette("image").await? {
+            let filter = crate::search::Filter::Color {
+                hex,
+                tolerance: 0.1,
+            };
+            assert_eq!(cat.matching_ids(&filter).await?, ["image"]);
+        }
+        for r in (16..=240).step_by(32) {
+            for g in (16..=240).step_by(32) {
+                for b in (16..=240).step_by(32) {
+                    assert_eq!(
+                        lab_hex(rgb_lab([r, g, b])),
+                        format!("#{r:02X}{g:02X}{b:02X}")
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 }

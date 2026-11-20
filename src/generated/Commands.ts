@@ -87,6 +87,7 @@ export type Commands = {
   forget_capture_record: { args: { key: string }; result: void; error: AppError };
   freeze_range: { args: { request: SearchRequest; anchorId: string; targetId: string; addTo?: Selection | null }; result: Selection; error: AppError };
   get_asset: { args: { id: string }; result: Asset; error: AppError };
+  asset_palette: { args: { id: string }; result: Array<string>; error: AppError };
   get_preferences: { args: Record<string, never>; result: DisplayPreferences | null; error: AppError };
   get_settings: { args: Record<string, never>; result: AppSettings; error: AppError };
   install_plugin: { args: { path: string }; result: string; error: AppError };

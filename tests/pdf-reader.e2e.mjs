@@ -22,6 +22,16 @@ await withApp(
     await browser.waitUntil(
       async () => (await browser.$$(".tile")).length === 1,
     );
+    await browser.$(".tile").click();
+    await browser.$(".inspector-format-details summary").click();
+    await browser.waitUntil(async () => {
+      const info = await browser.$(".inspector-format-details").getText();
+      return (
+        /ページ数\s+2\b/.test(info) &&
+        /1ページ目\s+[\d.]+ × [\d.]+ mm/.test(info)
+      );
+    });
+    app.check("inspector shows the PDF page count and first page dimensions");
     // pdf.js's stylesheet must not touch the app around the reader: it once
     // resized and shifted the left pane, and that stayed after closing.
     const paneLayout = () =>

@@ -273,8 +273,19 @@ export function App() {
   }, []);
   // Opening a file in the preview or a reader counts as using it (最近使用).
   useEffect(() => {
-    if (previewOpen && selected)
-      invoke("mark_used", { id: selected.id }).catch(() => {});
+    if (!previewOpen || !selected) return;
+    const { id } = selected;
+    void invoke("mark_used", { id })
+      .then(() => invoke("get_asset", { id }))
+      .then(({ used_ms }) => {
+        setSelected((current) =>
+          current?.id === id ? { ...current, used_ms } : current,
+        );
+        qc.setQueryData<Asset>(["singleAsset", id], (current) =>
+          current ? { ...current, used_ms } : current,
+        );
+      })
+      .catch(() => {});
   }, [previewOpen, selected?.id]);
   // Status messages ("3 件をゴミ箱に移動しました") clear themselves.
   useEffect(() => {

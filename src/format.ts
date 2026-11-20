@@ -34,6 +34,15 @@ const time = new Intl.DateTimeFormat("ja-JP", {
   second: "2-digit",
 });
 
+export function formatRelativeDate(milliseconds: number, now = Date.now()) {
+  const days = Math.floor(Math.abs(milliseconds - now) / 86_400_000);
+  if (days === 0) return formatDateTime(milliseconds);
+  return new Intl.RelativeTimeFormat("ja-JP", { numeric: "always" }).format(
+    milliseconds > now ? days : -days,
+    "day",
+  );
+}
+
 export function formatDateTime(
   milliseconds: number,
   style: "default" | "compact" | "full" | "time" = "default",

@@ -16,6 +16,8 @@ it("reports a failed draft after the selection moves on and saves a newer queued
     size: 12,
     duration_ms: null,
     indexed_ms: 0,
+    modified_ms: 0,
+    used_ms: null,
     annotation_match: false,
     name: "file",
     tags: "",

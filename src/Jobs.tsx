@@ -1,3 +1,4 @@
+import { createJobRefresh, terminalJob as terminal } from "./jobRefresh";
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
@@ -21,8 +22,6 @@ const kindNames = {
   changes: "変更を反映",
   duplicates: "重複の検出",
 };
-const terminal = (state: JobState) =>
-  ["completed", "cancelled", "failed"].includes(state);
 export const jobsQuery = {
   queryKey: ["jobs"],
   queryFn: () => invoke("list_jobs"),
@@ -36,32 +35,28 @@ export function JobsPanel({
   onDuplicates: (jobId: string) => void;
 }) {
   const qc = useQueryClient();
-  const previous = useRef("");
+  const refresh = useRef(createJobRefresh());
   const delivered = useRef(new Set<string>());
   const query = useQuery({
     ...jobsQuery,
-    refetchInterval: 750,
+    refetchInterval: (state) =>
+      state.state.data?.some((job) => !terminal(job.state)) ? 750 : 5000,
   });
-  const signature = JSON.stringify(
-    query.data?.map((j) => [j.id, j.state, j.done]),
-  );
-  const terminalSignature = JSON.stringify(
-    query.data
-      ?.filter((j) => terminal(j.state) && j.kind !== "refresh")
-      .map((j) => [j.id, j.state]),
-  );
   useEffect(() => {
-    void qc.invalidateQueries({ queryKey: ["folders"] });
-    void qc.invalidateQueries({ queryKey: ["tags"] });
-  }, [terminalSignature, qc]);
-  useEffect(() => {
-    if (signature === previous.current) return;
-    previous.current = signature;
-    void qc.invalidateQueries({ queryKey: ["assets"] });
+    if (!query.data) return;
+    const result = refresh.current(query.data, performance.now());
+    if (!result.refresh) return;
+    void qc.invalidateQueries({ queryKey: ["assets"], refetchType: "active" });
+    if (result.completed) {
+      void qc.invalidateQueries({ queryKey: ["selectionSummary"] });
+      void qc.invalidateQueries({ queryKey: ["singleAsset"] });
+    }
     void qc.invalidateQueries({ queryKey: ["sources"] });
-    void qc.invalidateQueries({ queryKey: ["selectionSummary"] });
-    void qc.invalidateQueries({ queryKey: ["singleAsset"] });
-  }, [signature, qc]);
+    if (result.libraryChanged) {
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+    }
+  }, [query.data, qc]);
   useEffect(() => {
     for (const job of query.data ?? []) {
       if (

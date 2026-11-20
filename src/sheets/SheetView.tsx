@@ -94,7 +94,8 @@ export default function SheetView({
       .then((result) => {
         opened = result.session;
         if (disposed) {
-          void invoke("sheet_close", { session: result.session });
+          // The workbook was never opened in the editor.
+          void invoke("sheet_close", { session: result.session }).catch(() => {});
           return;
         }
         setBook(result);
@@ -106,7 +107,13 @@ export default function SheetView({
       .catch((e) => !disposed && setError(message(e)));
     return () => {
       disposed = true;
-      if (opened) void invoke("sheet_close", { session: opened }).catch(() => {});
+      const session = opened;
+      if (session) {
+        void autosave.flush().finally(() => {
+          // The autosave controller reports any write failure before cleanup.
+          void invoke("sheet_close", { session }).catch(() => {});
+        });
+      }
     };
   }, [asset.id, loadKey]);
 
@@ -427,7 +434,7 @@ export default function SheetView({
         return void clearSelection();
       case "Escape":
         event.preventDefault();
-        return void autosave.flush().finally(onClose);
+        return void autosave.flush().then((ok) => { if (ok) onClose(); });
     }
     if (mod) {
       const k = event.key.toLowerCase();

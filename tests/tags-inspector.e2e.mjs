@@ -158,7 +158,10 @@ await withApp(
     await browser.waitUntil(() => matchesAll(true));
     await browser.$('.multi-inspector [aria-label="スタディを外す"]').click();
     await browser.waitUntil(() => matchesAll(false));
-    await browser.$("button=元に戻す").click();
+    await browser
+      .$(".toast*=3 件のタグを更新しました")
+      .$("button=元に戻す")
+      .click();
     await browser.waitUntil(() => matchesAll(true));
     await browser.$('.multi-inspector [aria-label="スタディを外す"]').click();
     await browser.waitUntil(() => matchesAll(false));

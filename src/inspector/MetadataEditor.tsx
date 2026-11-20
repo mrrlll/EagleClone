@@ -38,6 +38,7 @@ export function MetadataEditor({
   warning,
   folders,
   palette,
+  pluginRows,
 }: {
   asset: Asset;
   search: string;
@@ -48,6 +49,7 @@ export function MetadataEditor({
   warning?: ReactNode;
   folders: ReactNode;
   palette: ReactNode;
+  pluginRows: ReactNode;
 }) {
   const [draft, setDraft] = useState(() => edits(asset));
   const saved = useRef(edits(asset));
@@ -198,6 +200,7 @@ export function MetadataEditor({
         (
           [
             ["名前", draft.name],
+            ["ファイル名", filename === draft.name ? "" : filename],
             ["タグ", draft.tags],
             ["メモ", draft.note],
           ] as const
@@ -258,6 +261,7 @@ export function MetadataEditor({
               </div>
             ) : null,
           )}
+          {pluginRows}
         </dl>
         <nav
           className="inspector-path"

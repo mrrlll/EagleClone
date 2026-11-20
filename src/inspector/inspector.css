@@ -162,6 +162,34 @@
   align-items: center;
   gap: var(--space-1);
 }
+.inspector-linked-assets {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inspector-linked-assets button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.inspector-linked-assets img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.inspector-plugin-info dd {
+  overflow-wrap: anywhere;
+}
+.plugin-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
 .inspector-filename span,
 .inspector-note-links {
   overflow-wrap: anywhere;

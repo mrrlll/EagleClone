@@ -292,6 +292,20 @@ impl JobManager {
         );
         Ok(record.duplicates.clone())
     }
+    /// A group from the last successful duplicate scan in this session.
+    pub fn recent_duplicates(&self, asset_id: &str) -> Vec<crate::Asset> {
+        let records = self.records.lock().unwrap_or_else(|e| e.into_inner());
+        records
+            .values()
+            .filter(|record| matches!(record.request, JobRequest::Duplicates)
+                && matches!(record.info.state, JobState::Completed))
+            .max_by(|a, b| a.info.created_ms.total_cmp(&b.info.created_ms))
+            .and_then(|record| record.duplicates.iter().find(|group| {
+                group.items.iter().any(|item| item.id == asset_id)
+            }))
+            .map(|group| group.items.clone())
+            .unwrap_or_default()
+    }
     pub fn duplicate_page(&self, id: &str, offset: u32) -> Result<DuplicatePage> {
         let records = self.records.lock().unwrap_or_else(|e| e.into_inner());
         let record = records.get(id).ok_or_else(|| {

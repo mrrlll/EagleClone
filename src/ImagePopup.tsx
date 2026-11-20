@@ -6,6 +6,7 @@ import { invoke } from "./ipc";
 import { Annotations } from "./Annotations";
 import { fitScale, zoomAt, type View } from "./previewMath";
 import type { Asset } from "./generated/Asset";
+import type { AnnotationTarget } from "./inspector/InspectorExtras";
 
 type Props = {
   asset: Asset;
@@ -13,6 +14,7 @@ type Props = {
   onNavigate: (delta: number) => void;
   canPrevious: boolean;
   canNext: boolean;
+  annotationTarget?: AnnotationTarget;
 };
 export function ImagePopup({
   asset,
@@ -20,11 +22,15 @@ export function ImagePopup({
   onNavigate,
   canPrevious,
   canNext,
+  annotationTarget,
 }: Props) {
   const [animate, setAnimate] = useState(true),
     [fit, setFit] = useState(true),
     [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 }),
-    [annotation, setAnnotation] = useState(false);
+    [annotation, setAnnotation] = useState(!!annotationTarget);
+  useEffect(() => {
+    if (annotationTarget) setAnnotation(true);
+  }, [annotationTarget]);
   const [stage, setStage] = useState<HTMLDivElement | null>(null),
     [viewport, setViewport] = useState({ width: 0, height: 0 }),
     [natural, setNatural] = useState({ width: 0, height: 0 });
@@ -149,7 +155,8 @@ export function ImagePopup({
         // A slow first frame would show the growth half done; start it over
         // from that frame instead.
         requestAnimationFrame(() => {
-          if (growth && Number(growth.currentTime) > 40) growth.currentTime = 16;
+          if (growth && Number(growth.currentTime) > 40)
+            growth.currentTime = 16;
         });
       });
     };
@@ -531,6 +538,7 @@ export function ImagePopup({
         </Dialog.Content>
         <Annotations
           asset={asset}
+          target={annotationTarget}
           open={annotation}
           onClose={() => setAnnotation(false)}
         />

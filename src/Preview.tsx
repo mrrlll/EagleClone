@@ -9,6 +9,7 @@ import { fitScale, zoomAt, type View } from "./previewMath";
 import { ImagePopup } from "./ImagePopup";
 import { Annotations } from "./Annotations";
 import { useSettings } from "./settings/settingsStore";
+import type { AnnotationTarget } from "./inspector/InspectorExtras";
 type PreviewProps = {
   asset: Asset | null;
   open: boolean;
@@ -16,6 +17,7 @@ type PreviewProps = {
   onNavigate: (delta: number) => void;
   canPrevious: boolean;
   canNext: boolean;
+  annotationTarget?: AnnotationTarget;
 };
 export function Preview(props: PreviewProps) {
   if (!props.open || !props.asset) return null;

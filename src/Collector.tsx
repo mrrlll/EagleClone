@@ -65,12 +65,31 @@ export function CollectorSources({
     enabled: !!assetId,
   });
   if (!assetId || !query.data?.items.length) return null;
+  const sourceUrl = query.data.items.find(({ page_url }) =>
+    /^https?:\/\//i.test(page_url ?? ""),
+  )?.page_url;
   return (
     <InspectorSection
       id="sources"
       title="収集元の履歴"
       className="capture-sources"
     >
+      {sourceUrl && (
+        <p className="inspector-path">
+          出典 URL{" "}
+          <a
+            href={sourceUrl}
+            onClick={(event) => {
+              event.preventDefault();
+              void invoke("open_link", { url: sourceUrl }).catch((error) =>
+                onError(String(error)),
+              );
+            }}
+          >
+            {sourceUrl}
+          </a>
+        </p>
+      )}
       {query.data.items.map((entry) => (
         <CaptureLink key={entry.id} entry={entry} onError={onError} />
       ))}

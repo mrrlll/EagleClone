@@ -256,6 +256,10 @@ try {
   report.checks.push("json formats and saves");
 
   // Images and [[links]] point at library files.
+  await (await tile("links.md")).click();
+  await browser.$('[data-inspector-section="links"] summary').click();
+  await browser.$('[data-inspector-section="links"] .inspector-linked-assets img').waitForDisplayed();
+  report.checks.push("inspector lists registered images referenced by a Markdown document");
   await open("links.md");
   await browser.waitUntil(
     () =>

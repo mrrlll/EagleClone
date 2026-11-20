@@ -85,6 +85,9 @@ export function Inspector({
   onOpenFolder,
   onRelink,
   onRemoveMissing,
+  onRate,
+  onSelectIds,
+  onBulkEdit,
   onSearchColor,
   onError,
 }: {
@@ -103,6 +106,9 @@ export function Inspector({
   onOpenFolder: (path: string) => void;
   onRelink: (asset: Asset) => void;
   onRemoveMissing?: (asset: Asset) => void;
+  onRate: (rating: number, selection: Selection) => Promise<void>;
+  onSelectIds: (ids: string[]) => void;
+  onBulkEdit: () => void;
   onSearchColor: (hex: string) => void;
   onError: (message: string) => void;
 }) {
@@ -239,7 +245,13 @@ export function Inspector({
               }}
             />
           ) : selectedCount > 1 ? (
-            <MultiInspector selection={selection} count={selectedCount} />
+            <MultiInspector
+              selection={selection}
+              count={selectedCount}
+              onRate={onRate}
+              onSelectIds={onSelectIds}
+              onBulkEdit={onBulkEdit}
+            />
           ) : (
             <div className="hint">
               画像を選択すると

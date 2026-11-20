@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { studies, withApp } from "./support/app.mjs";
 
-const editors = ".inspector .metadata-editor, .inspector .multi-inspector form";
+const editors = ".inspector .metadata-editor, .inspector .multi-inspector";
 
 await withApp(
   "tags-inspector",
@@ -144,12 +144,41 @@ await withApp(
       .$$(".tile.selected")
       .map((e) => e.getAttribute("data-asset-id"));
     assert.equal(selectedIds.length, 3);
+    const partial = browser.$('[aria-label="スタディを全部に付ける"]');
+    await partial.waitForDisplayed();
+    await partial.click();
+    const matchesAll = async (expected) => {
+      const assets = await Promise.all(
+        selectedIds.map((id) => ipc("get_asset", { id })),
+      );
+      return assets.every(
+        (asset) => asset.tags.split(",").includes("スタディ") === expected,
+      );
+    };
+    await browser.waitUntil(() => matchesAll(true));
+    await browser.$('.multi-inspector [aria-label="スタディを外す"]').click();
+    await browser.waitUntil(() => matchesAll(false));
+    await browser.$("button=元に戻す").click();
+    await browser.waitUntil(() => matchesAll(true));
+    await browser.$('.multi-inspector [aria-label="スタディを外す"]').click();
+    await browser.waitUntil(() => matchesAll(false));
+    await browser.$(".selection-compare summary").click();
+    await browser.$(".selection-compare table").waitForDisplayed();
+    assert.match(await browser.$(".selection-formats").getText(), /SVG 3/);
+    app.check("partial tag can be added to all, removed from all and restored");
     await browser.$('[aria-label="選択ファイルの評価 3"]').click();
-    await browser.$('[aria-label="選択ファイルのタグ"]').setValue("一括検証");
-    await browser.$('.multi-inspector button[type="submit"]').click();
     await browser.waitUntil(
       async () => (await ipc("get_asset", { id: selectedIds[0] })).rating === 3,
     );
+    await browser.$('.multi-inspector [aria-label="タグを追加"]').click();
+    await browser.$('[aria-label="タグを検索"]').setValue("一括検証");
+    await browser.keys("Enter");
+    await browser.waitUntil(async () =>
+      (await ipc("get_asset", { id: selectedIds[0] })).tags.includes(
+        "一括検証",
+      ),
+    );
+    await browser.keys("Escape");
     for (const id of selectedIds) {
       const item = await ipc("get_asset", { id });
       assert.equal(item.rating, 3);

@@ -157,6 +157,46 @@
   font-size: var(--text-m);
   font-weight: var(--weight-label);
 }
+
+.multi-inspector fieldset {
+  min-width: 0;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+}
+.selection-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.selection-overflow {
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.tag-chip button.partial-tag-name {
+  display: inline;
+  width: auto;
+  height: auto;
+  padding: 0 var(--space-1);
+  color: var(--fg);
+}
+.selection-compare > div {
+  overflow: auto;
+}
+.selection-compare :is(th, td) {
+  padding: var(--space-1);
+  font-weight: normal;
+  text-align: start;
+}
+.selection-compare thead,
+.selection-compare .values-differ {
+  background: var(--bg-control);
+}
+.multi-bulk-edit {
+  margin-top: var(--space-3);
+}
 .inspector-info {
   display: grid;
   grid-template-columns: 84px minmax(0, 1fr);

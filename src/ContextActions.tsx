@@ -44,6 +44,11 @@ export type FileAction = {
   kind: "rename" | "move" | "trash" | "relink";
   token: number;
 };
+export type BulkEditRequest = {
+  selection: Selection;
+  count: number;
+  token: number;
+};
 export function ContextActions({
   target: context,
   palette,
@@ -61,6 +66,8 @@ export function ContextActions({
   inImports,
   onTrashAction,
   onRate,
+  bulk,
+  onBulkEdit,
 }: {
   target: ContextTarget | null;
   palette: {
@@ -84,6 +91,8 @@ export function ContextActions({
   /** The list is showing 「インポート」. */
   inImports: boolean;
   onRate: (rating: number, selection: Selection) => Promise<void>;
+  bulk: BulkEditRequest | null;
+  onBulkEdit: (request: BulkEditRequest) => void;
   onTrashAction: (
     action: "trash" | "restore" | "purge",
     selection: Selection,
@@ -93,11 +102,6 @@ export function ContextActions({
   const qc = useQueryClient();
   const plugins = useEnabledPlugins();
   const [name, setName] = useState<NameRequest | null>(null),
-    [bulk, setBulk] = useState<{
-      selection: Selection;
-      count: number;
-      token: number;
-    } | null>(null),
     [editing, setEditing] = useState<Collection | null>(null);
   const [appearance, setAppearance] = useState<string | null>(null);
   const [deleteIntent, setDeleteIntent] = useState(false);
@@ -289,7 +293,7 @@ export function ContextActions({
           id: "metadata",
           label: "タグ・評価・メモを編集…",
           icon: "sliders",
-          run: () => setBulk({ selection, count, token: Date.now() }),
+          run: () => onBulkEdit({ selection, count, token: Date.now() }),
         },
         {
           id: "rating",

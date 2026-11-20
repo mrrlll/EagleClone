@@ -1,3 +1,5 @@
+import { matchExcerpt } from "../assetMatches";
+import { notifyError, notifySuccess } from "../app/useNotifications";
 import { formatDateTime, formatDuration, formatFileSize } from "../format";
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -24,39 +26,57 @@ const same = (a: Edits, b: Edits) =>
  */
 export function MetadataEditor({
   asset,
+  search,
   onSave,
   onPreview,
 }: {
   asset: Asset;
-  onSave: (asset: Asset) => Promise<boolean>;
+  search: string;
+  onSave: (asset: Asset) => Promise<void>;
   onPreview: () => void;
 }) {
   const [draft, setDraft] = useState(() => edits(asset));
   const saved = useRef(edits(asset));
   const latest = useRef({ asset, draft, onSave });
   latest.current = { asset, draft, onSave };
-  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const queue = useRef(Promise.resolve());
+  const mounted = useRef(true);
   // Adopt changes made elsewhere (bulk edit, drag onto a tag) unless the user is mid-edit.
   useEffect(() => {
     const incoming = edits(asset);
     setDraft((current) => (same(current, saved.current) ? incoming : current));
     saved.current = incoming;
   }, [asset]);
-  async function save(next: Edits) {
+  function save(next: Edits) {
     const current = latest.current;
-    if (same(next, saved.current) || !next.name.trim()) return;
-    const previous = saved.current;
-    saved.current = next;
-    const ok = await current.onSave({ ...current.asset, ...next });
-    if (!ok) saved.current = previous;
-    setFailed(!ok);
+    if (!next.name.trim()) return;
+    queue.current = queue.current.then(async () => {
+      if (same(next, saved.current)) return;
+      if (mounted.current) setSaving(true);
+      try {
+        await current.onSave({ ...current.asset, ...next });
+        saved.current = next;
+        notifySuccess("保存しました");
+      } catch (error) {
+        notifyError(String(error), "ファイル情報を保存できませんでした");
+      } finally {
+        if (mounted.current) setSaving(false);
+      }
+    });
   }
   useEffect(() => {
-    const timer = setTimeout(() => void save(draft), 600);
+    const timer = setTimeout(() => save(draft), 600);
     return () => clearTimeout(timer);
   }, [draft]);
-  // Leaving this file (another selection, closing) must not lose the last keystrokes.
-  useEffect(() => () => void save(latest.current.draft), []);
+  // Leaving this file must preserve edits typed while a previous save was running.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      save(latest.current.draft);
+    };
+  }, []);
   const change = (patch: Partial<Edits>) =>
     setDraft((current) => ({ ...current, ...patch }));
   const extension = asset.path.split(".").at(-1)?.toUpperCase() ?? "—";
@@ -98,11 +118,26 @@ export function MetadataEditor({
         onChange={(e) => change({ note: e.target.value })}
         onBlur={() => void save(draft)}
       />
-      {failed && (
-        <p role="alert" className="inspector-error">
-          保存できませんでした。入力内容は残っています。
-        </p>
-      )}
+      {search &&
+        (
+          [
+            ["名前", draft.name],
+            ["タグ", draft.tags],
+            ["メモ", draft.note],
+          ] as const
+        ).map(([label, value]) => {
+          const hit = matchExcerpt(value, search);
+          return (
+            hit && (
+              <p className="inspector-match" key={label}>
+                <small>{label}</small> {hit[0]}
+                <mark>{hit[1]}</mark>
+                {hit[2]}
+              </p>
+            )
+          );
+        })}
+      {saving && <p role="status">保存中…</p>}
       <section className="inspector-section">
         <h3>タグ</h3>
         <TagField

@@ -1,3 +1,4 @@
+import { menuAction } from "./actions";
 import { FolderAppearancePicker } from "./FolderAppearancePicker";
 import { useFolderCovers } from "./folderCovers";
 import { useState } from "react";
@@ -361,12 +362,9 @@ export function ContextActions({
       ],
       [
         {
-          id: "rename",
-          label: "名前を変更…",
+          ...menuAction("rename", () => renameAsset(asset)),
           icon: "edit",
-          shortcut: "F2",
           disabled: !single,
-          run: () => renameAsset(asset),
         },
         {
           id: "move",
@@ -393,11 +391,8 @@ export function ContextActions({
               run: () => onTrashAction("purge", selection),
             }
           : {
-              id: "library-trash",
-              label: "ゴミ箱に移動",
+              ...menuAction("trash", () => onTrashAction("trash", selection)),
               icon: "trash" as const,
-              shortcut: "Delete",
-              run: () => onTrashAction("trash", selection),
             },
         {
           id: "trash",
@@ -457,11 +452,8 @@ export function ContextActions({
             }),
         },
         {
-          id: "rename",
-          label: "名前を変更…",
+          ...menuAction("rename", () => renameFolder(path)),
           icon: "edit",
-          shortcut: "F2",
-          run: () => renameFolder(path),
         },
         {
           id: "appearance",

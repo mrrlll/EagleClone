@@ -1,3 +1,4 @@
+import { matchesShortcut } from "./actions";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { MenuItem } from "./ContextMenu";
@@ -30,28 +31,9 @@ export function paletteMatches(items: PaletteItem[], query: string) {
 }
 
 export function isCommandPaletteShortcut(
-  event: Pick<
-    KeyboardEvent,
-    | "key"
-    | "ctrlKey"
-    | "shiftKey"
-    | "altKey"
-    | "metaKey"
-    | "isComposing"
-    | "repeat"
-    | "defaultPrevented"
-  >,
+  event: Parameters<typeof matchesShortcut>[1],
 ) {
-  return (
-    event.ctrlKey &&
-    !event.shiftKey &&
-    !event.altKey &&
-    !event.metaKey &&
-    !event.isComposing &&
-    !event.repeat &&
-    !event.defaultPrevented &&
-    event.key.toLowerCase() === "k"
-  );
+  return matchesShortcut("palette", event);
 }
 
 export function CommandPalette({

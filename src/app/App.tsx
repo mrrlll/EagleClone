@@ -35,7 +35,9 @@ import { DuplicateResults } from "../DuplicateResults";
 import { Subfolders } from "../Subfolders";
 import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
-import { isCommandPaletteShortcut } from "../CommandPalette";
+import { matchesShortcut } from "../actions";
+import { useTrashActions } from "./useTrashActions";
+import { useLibraryKeyboard } from "./useLibraryKeyboard";
 import { pluginCenterAction, settingsAction } from "../sidebar/AppMenu";
 import { sidebarRows } from "../sidebar/rows";
 import { clipboardCaptureLabel } from "../ClipboardCapture";
@@ -58,7 +60,8 @@ import { Toolbar } from "../toolbar/Toolbar";
 import { Inspector } from "../inspector/Inspector";
 import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
-import { Toast, type ToastMessage } from "./Toast";
+import { useNotifications } from "./useNotifications";
+import { Toast } from "./Toast";
 import { ContextMenu } from "../ContextMenu";
 import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
@@ -67,17 +70,14 @@ import { readerKind } from "./readers";
 import {
   pluginExtensions,
   pluginViewer,
-  LOCATION_SENT,
-  SELECTION_SENT,
-  sendingSelection,
   useEnabledPlugins,
-  watchLibraryForPlugins,
 } from "../plugins/plugins";
 import { PluginCenter } from "../plugins/PluginCenter";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { loadSettings, useSettings } from "../settings/settingsStore";
 import { PluginToolbar } from "../plugins/PluginPanel";
 import { PluginFrame } from "../plugins/PluginFrame";
+import { usePluginBridge } from "./usePluginBridge";
 import { useDismissMenus } from "./useDismissMenus";
 import {
   locationTitle,
@@ -112,9 +112,9 @@ export function App() {
   useEffect(() => {
     loadSettings();
     const open = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ",") {
+      if (matchesShortcut("settings", e)) {
         e.preventDefault();
-        useSettings.getState().show();
+        void settingsAction.run?.();
       }
     };
     window.addEventListener("keydown", open);
@@ -245,10 +245,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropMessage, setDropMessage] = useState("");
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const dismissToast = useCallback(() => setToast(null), []);
-  const notify = (text: string, action?: ToastMessage["action"]) =>
-    setToast({ id: Date.now(), text, action });
+  const { toast, setToast, dismissToast, notify } = useNotifications();
   const [trashMenu, setTrashMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -322,71 +319,17 @@ export function App() {
     queryFn: () => invoke("selection_summary", { selection }),
     enabled: hasSelection && !pendingSelection,
   });
-  const hasPluginPages = plugins.some(
-    (p) => p.manifest.window || p.manifest.service || p.manifest.inspector,
-  );
-  useEffect(() => {
-    if (!hasPluginPages || pendingSelection) return;
-    let sent!: () => void;
-    sendingSelection(new Promise<void>((resolve) => (sent = resolve)));
-    const timer = setTimeout(
-      () =>
-        invoke("set_plugin_selection", { selection })
-          .catch(() => {})
-          .finally(() => {
-            sent();
-            window.dispatchEvent(new Event(SELECTION_SENT));
-          }),
-      150,
-    );
-    return () => {
-      clearTimeout(timer);
-      sent();
-    };
-  }, [selection, pendingSelection, hasPluginPages]);
-  useEffect(
-    () => (hasPluginPages ? watchLibraryForPlugins(qc) : undefined),
-    [hasPluginPages, qc],
-  );
-  // Plugins hear where the user is browsing (context().location).
-  const pluginLocation = JSON.stringify({
-    title: locationTitle(library.location),
-    view: libraryView,
-    folder: source,
-    includeSubfolders,
-    collection: collection && { id: collection.id, name: collection.name },
-    tag,
+  usePluginBridge({
+    plugins,
+    qc,
+    selection,
+    pendingSelection,
+    library,
+    notify,
+    previewAsset,
+    setError,
+    closeViewer: () => setPreviewOpen(false),
   });
-  useEffect(() => {
-    if (!hasPluginPages) return;
-    invoke("set_plugin_location", { location: JSON.parse(pluginLocation) })
-      .then(() => window.dispatchEvent(new Event(LOCATION_SENT)))
-      .catch(() => {});
-  }, [pluginLocation, hasPluginPages]);
-  useEffect(() => {
-    const stops = [
-      listen<{ plugin: string; text: string }>("plugin-notify", (e) =>
-        notify(`${e.payload.plugin}: ${e.payload.text}`),
-      ),
-      listen<{ id: string }>("plugin-open", (e) =>
-        invoke("get_asset", { id: e.payload.id }).then(previewAsset, (error) =>
-          setError(String(error)),
-        ),
-      ),
-      listen<{ ids: string[] }>("plugin-select", (e) =>
-        useSelectionStore.setState((state) => ({
-          selection: { kind: "ids", ids: e.payload.ids },
-          anchorId: e.payload.ids[0] ?? null,
-          pending: false,
-          sequence: state.sequence + 1,
-        })),
-      ),
-      listen("plugin-changed", () => qc.invalidateQueries()),
-      // Escape inside a viewer goes to the plugin, which hands it back.
-      listen("plugin-close-viewer", () => setPreviewOpen(false)),
-    ];
-    return () => stops.forEach((stop) => stop.then((f) => f()));
-  }, []);
   const selectedCount =
     hasSelection && !pendingSelection ? (summary.data?.count ?? 0) : 0;
   const single = useQuery({
@@ -681,7 +624,7 @@ export function App() {
     if (dragActive.current) return;
     if (e.nativeEvent.isComposing) return;
     const toggle = e.ctrlKey || e.metaKey;
-    if (toggle && e.key.toLowerCase() === "a") {
+    if (matchesShortcut("selectAll", e)) {
       e.preventDefault();
       e.stopPropagation();
       useSelectionStore.getState().all(scope, request);
@@ -758,196 +701,44 @@ export function App() {
     assets.hasNextPage,
     assets.isFetching,
   ]);
-  // Alt+←→ and the mouse's back and forward buttons move through the places
-  // visited, as in Explorer. The webview would otherwise take them for its
-  // own page history.
-  const historyGo = useRef(library.history.go);
-  historyGo.current = library.history.go;
-  const historyBlocked = previewOpen && (!!readerKind(selected) || !!viewer);
-  useEffect(() => {
-    const blocked = () =>
-      historyBlocked || !!document.querySelector('[role="dialog"]');
-    function keys(e: KeyboardEvent) {
-      if (
-        !e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.shiftKey ||
-        (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
-      )
-        return;
-      e.preventDefault();
-      const element = e.target as HTMLElement;
-      if (
-        e.isComposing ||
-        blocked() ||
-        element.closest("input,textarea,select,[contenteditable=true]")
-      )
-        return;
-      historyGo.current(e.key === "ArrowLeft" ? -1 : 1);
-    }
-    function buttons(e: MouseEvent) {
-      if (e.button !== 3 && e.button !== 4) return;
-      e.preventDefault();
-      if (e.type === "mouseup" && !blocked())
-        historyGo.current(e.button === 3 ? -1 : 1);
-    }
-    window.addEventListener("keydown", keys);
-    window.addEventListener("mousedown", buttons);
-    window.addEventListener("mouseup", buttons);
-    return () => {
-      window.removeEventListener("keydown", keys);
-      window.removeEventListener("mousedown", buttons);
-      window.removeEventListener("mouseup", buttons);
-    };
-  }, [historyBlocked]);
-  // A plugin's viewer closes with Escape like the app's own readers (while
-  // the main window has the keys; inside the viewer they are the plugin's).
-  const viewerOpen = !!viewer;
-  useEffect(() => {
-    if (!viewerOpen) return;
-    function close(e: KeyboardEvent) {
-      if (
-        e.key === "Escape" &&
-        !e.defaultPrevented &&
-        !document.querySelector('[role="dialog"]')
-      )
-        setPreviewOpen(false);
-    }
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [viewerOpen]);
-  useEffect(() => {
-    function keyboard(e: KeyboardEvent) {
-      if (
-        (previewOpen && (readerKind(selected) || viewerOpen)) ||
-        e.isComposing ||
-        dragActive.current ||
-        e.defaultPrevented ||
-        document.querySelector('[role="dialog"]')
-      )
-        return;
-      if (isCommandPaletteShortcut(e)) {
-        e.preventDefault();
-        openPalette();
-        return;
-      }
-      const element = e.target as HTMLElement;
-      if (element.closest("input,textarea,select,[contenteditable=true]"))
-        return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        useSelectionStore.getState().all(scope, request);
-        return;
-      }
-      if (e.ctrlKey || e.metaKey) return;
-      if (element.closest("button:not(.tile)")) return;
-      if (random && e.key.toLowerCase() === "r" && !e.altKey) {
-        e.preventDefault();
-        reshuffle();
-        return;
-      }
-      // F2: rename, as in Explorer (the picked subfolder card, else the file).
-      if (e.key === "F2") {
-        const folder = useFolderPick.getState().path;
-        if (folder) renameFolder(folder);
-        else if (selected && selectedCount <= 1) renameAsset(selected);
-        else return;
-        e.preventDefault();
-        return;
-      }
-      if (e.key === "Delete" && hasSelection && !pendingSelection && !inTrash) {
-        e.preventDefault();
-        void trashAction("trash", selection);
-        return;
-      }
-      // 環境設定 → Space キー: リストをスクロール leaves Space to the list.
-      if (
-        e.code === "Space" &&
-        useSettings.getState().saved.controls.space === "scroll"
-      )
-        return;
-      // Space opens the file under the mouse (Eagle-like); Enter, or Space
-      // after moving by keyboard, opens the selected one.
-      const hovered =
-        e.code === "Space" && pointerAims.current ? hoveredTile() : null;
-      if (hovered) {
-        e.preventDefault();
-        // Within a multi-selection it only becomes the shown file.
-        if (!selectedAt(hovered.asset.id, hovered.index))
-          selectAsset(hovered.asset, hovered.index);
-        else setSelected(hovered.asset);
-        setPreviewOpen(true);
-      } else if (selected && (e.code === "Space" || e.key === "Enter")) {
-        e.preventDefault();
-        setPreviewOpen(true);
-      }
-    }
-    window.addEventListener("keydown", keyboard);
-    return () => window.removeEventListener("keydown", keyboard);
-  }, [
-    selected,
-    scope,
+  const trashAction = useTrashActions({
+    qc,
+    clearSelection: () => {
+      useSelectionStore.getState().clear();
+      setSelected(null);
+    },
+    notify,
+    setError,
+    setConfirm,
+  });
+  useLibraryKeyboard({
+    go: library.history.go,
     previewOpen,
-    viewerOpen,
-    selection,
-    inTrash,
-    pendingSelection,
-    random,
-    selectedCount,
+    viewerOpen: !!viewer,
+    selected,
+    setPreviewOpen,
+    dragActive,
     openPalette,
-  ]);
+    scope,
+    request,
+    random,
+    reshuffle,
+    selectedCount,
+    hasSelection,
+    pendingSelection,
+    inTrash,
+    selection,
+    trashAction,
+    pointerAims,
+    hoveredTile,
+    selectedAt,
+    selectAsset,
+    setSelected,
+  });
   // Picking a file drops the picked subfolder card, as in Explorer.
   useEffect(() => {
     if (selected) useFolderPick.setState({ path: null });
   }, [selected]);
-  /** Trash, restore or permanently remove files, then report the result. */
-  async function trashAction(
-    action: "trash" | "restore" | "purge",
-    target: Selection,
-  ) {
-    const done = async () => {
-      useSelectionStore.getState().clear();
-      setSelected(null);
-      await qc.invalidateQueries();
-    };
-    const restore = async (selection: Selection) => {
-      const changed = await invoke("restore_selection", { selection });
-      await done();
-      notify(`${changed.toLocaleString()} 件を元に戻しました`);
-    };
-    if (action === "trash")
-      return invoke("trash_selection", { selection: target })
-        .then(async (moved) => {
-          await done();
-          if (moved.length)
-            notify(
-              `${moved.length.toLocaleString()} 件をゴミ箱に移動しました`,
-              {
-                label: "元に戻す",
-                // Exactly the files this action moved, never a re-run query.
-                run: () =>
-                  void restore({ kind: "ids", ids: moved }).catch((e) =>
-                    setError(String(e)),
-                  ),
-              },
-            );
-        })
-        .catch((e) => setError(String(e)));
-    if (action === "restore")
-      return restore(target).catch((e) => setError(String(e)));
-    setConfirm({
-      title: "完全に削除",
-      message:
-        "選択したアイテムは復元できなくなります。このまま削除しますか？元ファイルは削除されず、同じ場所を再走査しても再登録されません。",
-      action: "完全に削除",
-      run: async () => {
-        const changed = await invoke("purge_selection", { selection: target });
-        await done();
-        notify(`${changed.toLocaleString()} 件をライブラリから削除しました`);
-      },
-    });
-  }
   /** Every file in the trash, for 「すべての項目を復元」. */
   const wholeTrash: Selection = {
     kind: "query",

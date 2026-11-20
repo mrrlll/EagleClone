@@ -1,0 +1,199 @@
+import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
+import { matchesShortcut } from "../actions";
+import {
+  renameAsset,
+  renameFolder,
+  useFolderPick,
+} from "../rename/renameStore";
+import { useSettings } from "../settings/settingsStore";
+import { useSelectionStore } from "../store";
+import { readerKind } from "./readers";
+import type { Asset } from "../generated/Asset";
+import type { SearchRequest } from "../generated/SearchRequest";
+import type { Selection } from "../generated/Selection";
+
+export function useLibraryKeyboard({
+  go,
+  previewOpen,
+  viewerOpen,
+  selected,
+  setPreviewOpen,
+  dragActive,
+  openPalette,
+  scope,
+  request,
+  random,
+  reshuffle,
+  selectedCount,
+  hasSelection,
+  pendingSelection,
+  inTrash,
+  selection,
+  trashAction,
+  pointerAims,
+  hoveredTile,
+  selectedAt,
+  selectAsset,
+  setSelected,
+}: {
+  go: (delta: number) => void;
+  previewOpen: boolean;
+  viewerOpen: boolean;
+  selected: Asset | null;
+  setPreviewOpen: (open: boolean) => void;
+  dragActive: RefObject<boolean>;
+  openPalette: () => void;
+  scope: string;
+  request: SearchRequest;
+  random: boolean;
+  reshuffle: () => void;
+  selectedCount: number;
+  hasSelection: boolean;
+  pendingSelection: boolean;
+  inTrash: boolean;
+  selection: Selection;
+  trashAction: (action: "trash", selection: Selection) => Promise<void>;
+  pointerAims: RefObject<boolean>;
+  hoveredTile: () => { asset: Asset; index: number } | null;
+  selectedAt: (id: string, index: number) => boolean;
+  selectAsset: (asset: Asset, index: number) => void;
+  setSelected: (asset: Asset) => void;
+}) {
+  // Alt+←→ and the mouse's back and forward buttons move through the places
+  // visited, as in Explorer. The webview would otherwise take them for its
+  // own page history.
+  const historyGo = useRef(go);
+  historyGo.current = go;
+  const historyBlocked = previewOpen && (!!readerKind(selected) || viewerOpen);
+  useEffect(() => {
+    const blocked = () =>
+      historyBlocked || !!document.querySelector('[role="dialog"]');
+    function keys(e: KeyboardEvent) {
+      if (
+        !e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        (!matchesShortcut("back", e) && !matchesShortcut("forward", e))
+      )
+        return;
+      e.preventDefault();
+      const element = e.target as HTMLElement;
+      if (
+        e.isComposing ||
+        blocked() ||
+        element.closest("input,textarea,select,[contenteditable=true]")
+      )
+        return;
+      historyGo.current(e.key === "ArrowLeft" ? -1 : 1);
+    }
+    function buttons(e: MouseEvent) {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (e.type === "mouseup" && !blocked())
+        historyGo.current(e.button === 3 ? -1 : 1);
+    }
+    window.addEventListener("keydown", keys);
+    window.addEventListener("mousedown", buttons);
+    window.addEventListener("mouseup", buttons);
+    return () => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("mousedown", buttons);
+      window.removeEventListener("mouseup", buttons);
+    };
+  }, [historyBlocked]);
+  // A plugin's viewer closes with Escape like the app's own readers (while
+  // the main window has the keys; inside the viewer they are the plugin's).
+
+  useEffect(() => {
+    if (!viewerOpen) return;
+    function close(e: KeyboardEvent) {
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector('[role="dialog"]')
+      )
+        setPreviewOpen(false);
+    }
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [viewerOpen]);
+  const keyboard = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      (previewOpen && (readerKind(selected) || viewerOpen)) ||
+      e.isComposing ||
+      dragActive.current ||
+      e.defaultPrevented ||
+      document.querySelector('[role="dialog"]')
+    )
+      return;
+    if (matchesShortcut("palette", e)) {
+      e.preventDefault();
+      openPalette();
+      return;
+    }
+    const element = e.target as HTMLElement;
+    if (element.closest("input,textarea,select,[contenteditable=true]")) return;
+    if (matchesShortcut("selectAll", e)) {
+      e.preventDefault();
+      useSelectionStore.getState().all(scope, request);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) return;
+    if (element.closest("button:not(.tile)")) return;
+    if (random && matchesShortcut("shuffle", e)) {
+      e.preventDefault();
+      reshuffle();
+      return;
+    }
+    // F2: rename, as in Explorer (the picked subfolder card, else the file).
+    if (matchesShortcut("rename", e)) {
+      const folder = useFolderPick.getState().path;
+      if (folder) renameFolder(folder);
+      else if (selected && selectedCount <= 1) renameAsset(selected);
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (
+      matchesShortcut("trash", e) &&
+      hasSelection &&
+      !pendingSelection &&
+      !inTrash
+    ) {
+      e.preventDefault();
+      void trashAction("trash", selection);
+      return;
+    }
+    // 環境設定 → Space キー: リストをスクロール leaves Space to the list.
+    if (
+      matchesShortcut("preview", e) &&
+      useSettings.getState().saved.controls.space === "scroll"
+    )
+      return;
+    // Space opens the file under the mouse (Eagle-like); Enter, or Space
+    // after moving by keyboard, opens the selected one.
+    const hovered =
+      matchesShortcut("preview", e) && pointerAims.current
+        ? hoveredTile()
+        : null;
+    if (hovered) {
+      e.preventDefault();
+      // Within a multi-selection it only becomes the shown file.
+      if (!selectedAt(hovered.asset.id, hovered.index))
+        selectAsset(hovered.asset, hovered.index);
+      else setSelected(hovered.asset);
+      setPreviewOpen(true);
+    } else if (
+      selected &&
+      (matchesShortcut("preview", e) || matchesShortcut("open", e))
+    ) {
+      e.preventDefault();
+      setPreviewOpen(true);
+    }
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  });
+}

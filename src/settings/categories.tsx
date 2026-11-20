@@ -1,3 +1,4 @@
+import { shortcutGroups } from "../actions";
 import type { ReactNode } from "react";
 import type { Icon } from "../Icon";
 import type { AppSettings } from "../generated/AppSettings";
@@ -31,48 +32,6 @@ export type Category = {
   keywords: string[];
   render: (context: Context) => ReactNode;
 };
-
-/** Keys that work today, grouped as in Eagle. Changing them comes later. */
-export const shortcutGroups: { title: string; items: [string, string][] }[] = [
-  {
-    title: "一覧",
-    items: [
-      ["プレビュー（ポインタの下、または選択中のもの）", "Space"],
-      ["選択中のものを開く", "Enter"],
-      ["前後のファイルへ移る", "← → ↑ ↓"],
-      ["範囲を選ぶ", "Shift + 矢印"],
-      ["選択を変えずに移る", "Ctrl + 矢印"],
-      ["選択に加える／外す", "Ctrl + Space"],
-      ["最初／最後へ", "Home / End"],
-      ["すべて選択", "Ctrl + A"],
-      ["ゴミ箱へ移す", "Delete"],
-      ["選択を解除・閉じる", "Esc"],
-      ["ランダムで並べ直す（ランダム表示中）", "R"],
-      ["前／次の場所へ（戻る／進む）", "Alt + ← / →"],
-      ["名前を変更", "F2"],
-      ["サムネイルの大きさ", "Ctrl + ホイール"],
-      ["キーボードでドラッグを始める", "Ctrl + Shift + Space"],
-    ],
-  },
-  {
-    title: "プレビュー",
-    items: [
-      ["前／次のファイル", "← / →"],
-      ["拡大／縮小", "+ / -"],
-      ["画面に合わせる", "0 / F"],
-      ["実寸", "1"],
-      ["PDF の前／次のページ", "PageUp / PageDown"],
-      ["閉じる", "Space / Esc"],
-    ],
-  },
-  {
-    title: "アプリ",
-    items: [
-      ["環境設定", "Ctrl + ,"],
-      ["コマンドパレット", "Ctrl + K"],
-    ],
-  },
-];
 
 /** The plugin center is a dialog of its own: this one closes first. */
 function openPlugins(category: "all" | "dev") {

@@ -66,8 +66,8 @@
   padding: 0;
   border: 0;
 }
-.inspector-panel .membership-heading {
-  font-size: 0;
+.inspector-panel .membership-heading > span {
+  display: none;
 }
 .inspector-layout-dialog {
   position: fixed;

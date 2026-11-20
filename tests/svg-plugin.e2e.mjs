@@ -5,7 +5,7 @@
 // originals are checked unchanged as usual.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
@@ -47,7 +47,7 @@ await withApp(
       ]),
   },
   async (app) => {
-    const { browser, ipc, run, originals, data } = app;
+    const { browser, ipc, run, originals } = app;
     await app.waitTiles(3);
     const all = async () => (await ipc("search_assets", { request: {} })).items;
     const logo = (await all()).find((a) => a.name === "logo.svg");
@@ -319,9 +319,7 @@ await withApp(
     ])
       assert.ok(tidied.includes(kept), `${kept} kept`);
     assert.ok(
-      readdirSync(join(data, "backups", "documents")).some((f) =>
-        f.endsWith("logo.svg"),
-      ),
+      (await ipc("list_document_backups", { id: logo.id })).length > 0,
       "a backup copy is kept",
     );
     const after = await ipc("get_asset", { id: logo.id });

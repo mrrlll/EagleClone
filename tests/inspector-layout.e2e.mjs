@@ -22,11 +22,19 @@ await withApp(
         (await app.ipc("get_settings")).inspector.order.indexOf("folders"),
     );
     app.check("inspector section order is saved");
+    await browser.waitUntil(
+      async () =>
+        JSON.parse(
+          (await app.ipc("ui_state", { key: "inspector_expanded" })) ?? "{}",
+        ).note === false,
+    );
     const restarted = await app.restart();
     await restarted.$(".tile").click();
-    assert.equal(
-      await restarted.$('[data-inspector-section="note"]').getProperty("open"),
-      false,
+    await restarted.waitUntil(
+      async () =>
+        !(await restarted
+          .$('[data-inspector-section="note"]')
+          .getProperty("open")),
     );
     await restarted.keys("m");
     await restarted.waitUntil(() =>

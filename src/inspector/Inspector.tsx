@@ -26,10 +26,10 @@ import "../plugins/plugins.css";
 import "./inspector.css";
 import "../smart/smart-folder.css";
 
-const expandedKey = "eagleclone:inspector-expanded";
-function readExpanded(): Record<string, boolean> {
+const expandedKey = "inspector_expanded";
+function readExpanded(raw: string | null): Record<string, boolean> {
   try {
-    const value = JSON.parse(localStorage.getItem(expandedKey) ?? "{}");
+    const value = JSON.parse(raw ?? "{}");
     return Object.fromEntries(
       Object.entries(value).filter(
         (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
@@ -182,15 +182,19 @@ export function Inspector({
     layout.order,
   );
   const order = entries.map(([id]) => id);
-  const [expanded, setExpanded] = useState(readExpanded);
+  const savedExpanded = useQuery({
+    queryKey: ["inspectorExpanded"],
+    queryFn: () => invoke("ui_state", { key: expandedKey }).then(readExpanded),
+  });
+  const [expandedOverrides, setExpandedOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const saveExpanded = useRef(Promise.resolve());
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [reveal, setReveal] = useState<{
     field: InspectorField;
     contentKey: string;
   } | null>(null);
-  useEffect(() => {
-    localStorage.setItem(expandedKey, JSON.stringify(expanded));
-  }, [expanded]);
   const qc = useQueryClient();
   const [colorMenu, setColorMenu] = useState<{
     hex: string;
@@ -269,20 +273,25 @@ export function Inspector({
         value={{
           order,
           hidden: layout.hidden,
-          expanded,
+          expanded: { ...savedExpanded.data, ...expandedOverrides },
           reveal: reveal?.contentKey === contentKey ? reveal.field : null,
           onToggle: (id, open, solo) => {
             setReveal(null);
-            setExpanded((previous) =>
-              solo
-                ? {
-                    ...previous,
-                    ...Object.fromEntries(
-                      order.map((key) => [key, key === id]),
-                    ),
-                  }
-                : { ...previous, [id]: open },
-            );
+            const changes = solo
+              ? Object.fromEntries(order.map((key) => [key, key === id]))
+              : { [id]: open };
+            setExpandedOverrides((previous) => ({ ...previous, ...changes }));
+            saveExpanded.current = saveExpanded.current
+              .then(async () => {
+                const stored = readExpanded(
+                  await invoke("ui_state", { key: expandedKey }),
+                );
+                await invoke("save_ui_state", {
+                  key: expandedKey,
+                  value: JSON.stringify({ ...stored, ...changes }),
+                });
+              })
+              .catch((error) => onError(String(error)));
           },
         }}
       >

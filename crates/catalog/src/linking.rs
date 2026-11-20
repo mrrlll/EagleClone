@@ -396,6 +396,8 @@ mod tests {
                 kind: crate::MediaKind::Image,
                 duration_ms: None,
                 indexed_ms: 0.,
+                modified_ms: 0.,
+                used_ms: None,
                 annotation_match: false,
             },
             identity: storage::identity(&path),

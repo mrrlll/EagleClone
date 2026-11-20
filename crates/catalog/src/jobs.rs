@@ -14,7 +14,7 @@ use std::{
         Arc, Mutex,
     },
 };
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::{mpsc, watch, Semaphore};
 use ts_rs::TS;
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -90,6 +90,7 @@ pub struct JobManager {
     pub catalog: Arc<Catalog>,
     records: Mutex<BTreeMap<String, Record>>,
     sender: mpsc::UnboundedSender<String>,
+    changes: watch::Sender<u64>,
     priority: Mutex<VecDeque<PathBuf>>,
     discovery: Semaphore,
     changes_discovery: Semaphore,
@@ -105,6 +106,7 @@ impl JobManager {
             catalog,
             records: Mutex::new(BTreeMap::new()),
             sender,
+            changes: watch::channel(0).0,
             priority: Mutex::new(VecDeque::new()),
             discovery: Semaphore::new(1),
             changes_discovery: Semaphore::new(1),
@@ -155,6 +157,12 @@ impl JobManager {
             }
         });
         this
+    }
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+    fn changed(&self) {
+        self.changes.send_modify(|revision| *revision = revision.wrapping_add(1));
     }
     pub fn list(&self) -> Vec<JobInfo> {
         let mut list: Vec<_> = self
@@ -227,6 +235,7 @@ impl JobManager {
             },
         );
         self.sender.send(id.clone())?;
+        self.changed();
         Ok(id)
     }
     pub fn cancel(&self, id: &str) -> Result<()> {
@@ -241,6 +250,7 @@ impl JobManager {
             record.cancel.store(true, Ordering::Relaxed);
             if record.info.state == JobState::Queued {
                 record.info.state = JobState::Cancelled;
+                self.changed();
             }
         }
         Ok(())
@@ -317,7 +327,8 @@ impl JobManager {
             .unwrap_or_else(|e| e.into_inner())
             .get_mut(id)
         {
-            f(&mut r.info)
+            f(&mut r.info);
+            self.changed();
         }
     }
     fn failure(&self, id: &str, path: String, message: String) {
@@ -386,6 +397,7 @@ impl JobManager {
                 duplicates: vec![],
             },
         );
+        self.changed();
     }
     pub async fn prioritize(&self, ids: Vec<String>) -> Result<()> {
         ensure!(ids.len() <= 256, "一度に優先できる画像は256件までです");

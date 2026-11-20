@@ -91,6 +91,14 @@ async fn main() -> Result<()> {
             "page_last",
             shape(Filter::default(), Sort::Name, rows - 256),
         ),
+        (
+            "page_middle_known_total",
+            shape(Filter::default(), Sort::Name, rows / 2),
+        ),
+        (
+            "page_last_known_total",
+            shape(Filter::default(), Sort::Name, rows - 256),
+        ),
         ("trigram_common", shape(text("写真素材"), Sort::Name, 0)),
         ("trigram_note", shape(text("夕焼け"), Sort::Name, 0)),
         ("trigram_rare", shape(text("097531"), Sort::Name, 0)),
@@ -142,13 +150,18 @@ async fn main() -> Result<()> {
         {
             continue;
         }
+        let known_total = if name.ends_with("_known_total") {
+            Some(cat.search(SearchRequest { offset: 0, ..request.clone() }).await?.total)
+        } else {
+            None
+        };
         let cold = Instant::now();
-        let result = cat.search(request.clone()).await?;
+        let result = cat.search_with_total(request.clone(), known_total).await?;
         let cold_ms = cold.elapsed().as_secs_f64() * 1000.;
         let mut samples = vec![];
         for _ in 0..20 {
             let start = Instant::now();
-            let page = cat.search(request.clone()).await?;
+            let page = cat.search_with_total(request.clone(), known_total).await?;
             assert_eq!(page.total, result.total);
             samples.push(start.elapsed().as_secs_f64() * 1000.);
         }

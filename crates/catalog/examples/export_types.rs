@@ -26,6 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::annotations::AnnotationPage::export_all(&cfg)?;
     catalog::annotations::AnnotationLayer::export_all(&cfg)?;
     catalog::search::SearchRequest::export_all(&cfg)?;
+    catalog::search::ThumbnailUpdate::export_all(&cfg)?;
     catalog::collections::Collection::export_all(&cfg)?;
     catalog::collections::CollectionCount::export_all(&cfg)?;
     catalog::tag_groups::TagGroup::export_all(&cfg)?;

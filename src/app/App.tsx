@@ -107,6 +107,16 @@ const FontReader = lazy(() => import("../FontReader"));
 const PdfReader = lazy(() => import("../PdfReader"));
 const DocumentReader = lazy(() => import("../documents/DocumentReader"));
 const SheetView = lazy(() => import("../sheets/SheetView"));
+const selectJobDisplay = (
+  jobs: Awaited<ReturnType<typeof jobsQuery.queryFn>>,
+) =>
+  jobs.map(({ id, kind, state, failures, failure_count }) => ({
+    id,
+    kind,
+    state,
+    failures,
+    failure_count,
+  }));
 const emptyIds: Selection = { kind: "ids", ids: [] };
 
 export function App() {
@@ -459,7 +469,11 @@ export function App() {
     setSelected(asset);
     setPreviewOpen(true);
   }
-  const jobData = useQuery({ ...jobsQuery, enabled: false }).data;
+  const jobData = useQuery({
+    ...jobsQuery,
+    enabled: false,
+    select: selectJobDisplay,
+  }).data;
   const thumbnailFailures = useMemo(
     () =>
       new Set(
@@ -481,16 +495,23 @@ export function App() {
     queryKey: ["assets", filter, sort, descending, seed],
     queryFn: ({ pageParam }) =>
       invoke("search_assets", {
-        request: { filter, offset: pageParam, sort, descending, seed },
+        request: { filter, offset: pageParam.offset, sort, descending, seed },
+        knownTotal: pageParam.total,
       }),
-    initialPageParam: 0,
+    initialPageParam: { offset: 0, total: null } as {
+      offset: number;
+      total: number | null;
+    },
     placeholderData: keepPreviousData,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce(
         (count, page) => count + page.items.length,
         0,
       );
-      return last.items.length && loaded < last.total ? loaded : undefined;
+      const total = pages[0].total;
+      return last.items.length && loaded < total
+        ? { offset: loaded, total }
+        : undefined;
     },
   });
   const sources = useQuery({

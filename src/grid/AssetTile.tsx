@@ -34,7 +34,7 @@ interface Props {
   ) => void;
   onPreview: (asset: Asset) => void;
   thumbnailFailed?: boolean;
-  jobs?: JobInfo[];
+  jobs?: Pick<JobInfo, "id" | "state">[];
   search?: string;
   onRetryThumbnail: (id: string) => Promise<string>;
   onContextMenu?: (

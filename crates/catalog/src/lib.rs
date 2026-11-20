@@ -74,6 +74,7 @@ pub struct Catalog {
     pub(crate) capture_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) render_queue: Arc<render_queue::RenderQueue>,
     pub(crate) plugin_formats: Arc<std::sync::RwLock<plugins::PluginFormats>>,
+    thumbnail_updates: tokio::sync::broadcast::Sender<String>,
     pub(crate) sheet_sessions: Arc<sheets::Sessions>,
     index_locks: Arc<
         std::sync::Mutex<
@@ -164,6 +165,7 @@ impl Catalog {
                 handlers: Default::default(),
                 hidden: hidden.into_iter().collect(),
             })),
+            thumbnail_updates: tokio::sync::broadcast::channel(4096).0,
             sheet_sessions: Default::default(),
         };
         catalog.recover_operations().await?;
@@ -177,6 +179,10 @@ impl Catalog {
             .store(bytes.max(0) as u64, std::sync::atomic::Ordering::Relaxed);
         Ok(catalog)
     }
+    pub fn subscribe_thumbnails(&self) -> tokio::sync::broadcast::Receiver<String> {
+        self.thumbnail_updates.subscribe()
+    }
+
     pub async fn sources(&self) -> Result<Vec<Source>> {
         Ok(
             sqlx::query("SELECT path,identity FROM sources ORDER BY path")
@@ -479,6 +485,7 @@ impl Catalog {
                     .await?;
             }
             tx.commit().await?;
+            let _ = self.thumbnail_updates.send(actual_id.clone());
             self.record_cache(&dest, &actual_id, "thumbnail").await?;
         }
         decoded?;

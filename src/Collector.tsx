@@ -1,3 +1,4 @@
+import { formatDateTime } from "./format";
 import { useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,7 +24,7 @@ function CaptureLink({
         {entry.kind === "screenshot"
           ? "ページのスクリーンショット"
           : "ブラウザーから収集"}{" "}
-        · {new Date(entry.received_ms).toLocaleString("ja-JP")}
+        · {formatDateTime(entry.received_ms, "full")}
       </small>
       {entry.page_url && (
         <>

@@ -1,3 +1,4 @@
+import { formatDateTime } from "../format";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -400,11 +401,6 @@ function PluginRow({
   );
 }
 
-const time = new Intl.DateTimeFormat("ja-JP", {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
 const pageLabels: Record<string, string> = {
   window: "ウィンドウ",
   service: "サービス",
@@ -426,7 +422,7 @@ function PluginLogView({ id }: { id: string }) {
       ) : (
         lines.map((line, i) => (
           <div key={i} className={`plugin-log-line ${line.level}`}>
-            <time>{time.format(line.time_ms)}</time>
+            <time>{formatDateTime(line.time_ms, "time")}</time>
             <span>{pageLabels[line.page] ?? line.page}</span>
             <code>{line.text}</code>
           </div>

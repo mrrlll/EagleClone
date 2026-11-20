@@ -239,7 +239,7 @@
     display: none;
   }
 }
-@container (max-width: 510px) {
+@container (max-width: 560px) {
   .library-header .thumbnail-control {
     display: none;
   }

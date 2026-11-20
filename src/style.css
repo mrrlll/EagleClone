@@ -745,14 +745,14 @@ button:focus-visible {
 .app[data-inspector="closed"] {
   --inspector-column: 140px;
 }
-.app[data-inspector="closed"] .inspector-content {
+.app[data-inspector="closed"] .inspector > :not(.inspector-heading) {
   display: none;
 }
 @media (max-width: 1060px) {
   .app[data-inspector="auto"] {
     --inspector-column: 140px;
   }
-  .app[data-inspector="auto"] .inspector-content {
+  .app[data-inspector="auto"] .inspector > :not(.inspector-heading) {
     display: none;
   }
 }

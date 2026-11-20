@@ -77,7 +77,7 @@ export function ImagePopup({
     setError("");
     setAnimate(true);
     setMenu(null);
-    setAnnotation(false);
+    setAnnotation(!!annotationTarget);
     setMotion("none");
   }, [asset.id]);
   useEffect(() => {

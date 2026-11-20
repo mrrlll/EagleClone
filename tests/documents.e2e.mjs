@@ -225,6 +225,17 @@ try {
   await browser.waitUntil(async () => (await saveState()) === "保存済み");
   assert.equal(await browser.$(".document-reader .error").isExisting(), false, "no save error");
   await browser.$(".document-markdown").saveScreenshot(join(run, "markdown.png"));
+  await browser.$("button=前の版に戻す").click();
+  const history = browser.$(".document-history-panel");
+  await browser.waitUntil(async () => (await history.$$("li")).length >= 3);
+  const versions = await history.$$("li button");
+  assert.ok((await versions.at(-1).getText()).includes("その日の最初の保存前"));
+  await versions.at(-1).click();
+  await browser.saveScreenshot(join(run, "document-history.png"));
+  await history.$("button=選択した版に戻す").click();
+  await waitFile(memo, (text) => text.includes("- [ ] 牛乳") && !text.includes("追記した行"), "first daily version restored");
+  await browser.waitUntil(async () => !(await history.isExisting()));
+  report.checks.push("document history retains and restores the original daily version");
   await backToList();
   report.checks.push("conflict notice when the file changed elsewhere; overwrite on request");
 

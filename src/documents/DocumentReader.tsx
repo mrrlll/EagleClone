@@ -1,7 +1,8 @@
-import { notifyError } from "../app/useNotifications";
+import { DocumentHistory } from "./DocumentHistory";
+import { notifyError, notifySuccess } from "../app/useNotifications";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { invoke } from "../ipc";
 import type { Asset } from "../generated/Asset";
 import { documentFormat, editorExtensions } from "./editor";
@@ -32,6 +33,8 @@ export default function DocumentReader({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const [historyLock] = useState(() => new Compartment());
+  const restoring = useRef(false);
   const text = useRef("");
   const revision = useRef<string | null>(null);
   const [info, setInfo] = useState<{
@@ -82,27 +85,30 @@ export default function DocumentReader({
           parent: host.current,
           state: EditorState.create({
             doc: file.text,
-            extensions: editorExtensions({
-              format,
-              readOnly: file.read_only,
-              onChange: (value) => {
-                text.current = value;
-                autosave.changed();
-              },
-              links: {
-                openLink: (href) =>
-                  void invoke("open_link", { url: href }).catch((e) =>
-                    setError(String(e instanceof Error ? e.message : e)),
-                  ),
-                // Save first, so coming back finds the edits on disk.
-                openAsset: (id) =>
-                  void autosave.flush().then((ok) => {
-                    if (ok) openAssetRef.current(id);
-                  }),
-                resolve: (refs) =>
-                  invoke("resolve_document_refs", { id: asset.id, refs }),
-              },
-            }),
+            extensions: [
+              historyLock.of([]),
+              editorExtensions({
+                format,
+                readOnly: file.read_only,
+                onChange: (value) => {
+                  text.current = value;
+                  autosave.changed();
+                },
+                links: {
+                  openLink: (href) =>
+                    void invoke("open_link", { url: href }).catch((e) =>
+                      setError(String(e instanceof Error ? e.message : e)),
+                    ),
+                  // Save first, so coming back finds the edits on disk.
+                  openAsset: (id) =>
+                    void autosave.flush().then((ok) => {
+                      if (ok) openAssetRef.current(id);
+                    }),
+                  resolve: (refs) =>
+                    invoke("resolve_document_refs", { id: asset.id, refs }),
+                },
+              }),
+            ],
           }),
         });
         view.current.focus();
@@ -163,6 +169,7 @@ export default function DocumentReader({
     setLoadKey((k) => k + 1);
   }
   function formatJson() {
+    if (restoring.current) return;
     const current = view.current;
     if (!current) return;
     try {
@@ -196,6 +203,39 @@ export default function DocumentReader({
           </small>
         )}
         <span className="toolbar-spacer" />
+        {info && !info.readOnly && (
+          <DocumentHistory
+            id={asset.id}
+            revision={revision.current}
+            onRestore={async (version) => {
+              if (restoring.current) return false;
+              restoring.current = true;
+              const editor = view.current;
+              editor?.dispatch({
+                effects: historyLock.reconfigure([
+                  EditorState.readOnly.of(true),
+                  EditorView.editable.of(false),
+                ]),
+              });
+              try {
+                if (!(await autosave.flush()) || !revision.current)
+                  return false;
+                revision.current = await invoke("restore_document_backup", {
+                  id: asset.id,
+                  version,
+                  revision: revision.current,
+                });
+                reload();
+                notifySuccess("文書を選択した版に戻しました");
+                return true;
+              } finally {
+                restoring.current = false;
+                if (editor && view.current === editor)
+                  editor.dispatch({ effects: historyLock.reconfigure([]) });
+              }
+            }}
+          />
+        )}
         {format === "json" && !info?.readOnly && (
           <button onClick={formatJson}>整形</button>
         )}

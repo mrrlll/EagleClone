@@ -355,3 +355,28 @@ async fn markdown_links_find_library_files() -> Result<()> {
     assert!(cat.asset(&near[0].as_ref().unwrap().id).await?.path.contains(r"\day\"));
     Ok(())
 }
+
+#[tokio::test]
+async fn text_history_restores_original_bytes_and_keeps_the_replaced_version() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("memo.txt");
+    let first = "\u{feff}始まり\r\n";
+    std::fs::write(&path, first)?;
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    cat.register(vec![path.to_string_lossy().into()]).await?;
+    let id = id(&cat, "memo.txt").await?;
+    let original = cat.read_text(&id).await?;
+    let saved = cat.write_text(&id, "2版目\n".into(), Some(original.revision)).await?;
+    let latest = cat.write_text(&id, "3版目\n".into(), Some(saved.clone())).await?;
+    let history = cat.document_backups(&id).await?;
+    assert_eq!(history.len(), 2);
+    assert!(history[1].daily);
+    assert!(cat.restore_document_backup(&id, &history[1].version, &saved).await.is_err());
+    assert_eq!(cat.read_text(&id).await?.text, "3版目\n");
+    cat.restore_document_backup(&id, &history[1].version, &latest).await?;
+    assert_eq!(std::fs::read(&path)?, first.as_bytes());
+    let restored = cat.document_backups(&id).await?;
+    assert_eq!(restored.len(), 3);
+    assert_eq!(restored[2].version, history[1].version);
+    Ok(())
+}

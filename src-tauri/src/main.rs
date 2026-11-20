@@ -844,6 +844,22 @@ async fn read_text_file(
     cat.read_text(&id).await.map_err(command_error)
 }
 #[tauri::command]
+async fn list_document_backups(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<Vec<catalog::text_files::DocumentBackup>, AppError> {
+    cat.document_backups(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn restore_document_backup(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    version: String,
+    revision: String,
+) -> Result<String, AppError> {
+    cat.restore_document_backup(&id, &version, &revision).await.map_err(command_error)
+}
+#[tauri::command]
 async fn write_text_file(
     cat: State<'_, SharedCatalog>,
     id: String,
@@ -1513,6 +1529,8 @@ fn main() {
             open_link,
             read_text_file,
             write_text_file,
+            list_document_backups,
+            restore_document_backup,
             resolve_document_refs,
             sheet_open,
             sheet_cells,

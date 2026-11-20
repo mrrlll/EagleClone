@@ -33,6 +33,7 @@ pub mod search;
 pub mod selection;
 pub mod sheets;
 pub mod tags;
+mod text_backups;
 pub mod text_files;
 pub mod trash;
 pub mod tag_groups;

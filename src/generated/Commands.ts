@@ -15,6 +15,7 @@ import type { Collection } from "./Collection";
 import type { CollectionCount } from "./CollectionCount";
 import type { CollectorPage } from "./CollectorPage";
 import type { DisplayPreferences } from "./DisplayPreferences";
+import type { DocumentBackup } from "./DocumentBackup";
 import type { DocumentRef } from "./DocumentRef";
 import type { DuplicateGroup } from "./DuplicateGroup";
 import type { DuplicatePage } from "./DuplicatePage";
@@ -95,6 +96,7 @@ export type Commands = {
   leave_inbox: { args: { selection: Selection }; result: number; error: AppError };
   link_review_count: { args: Record<string, never>; result: number; error: AppError };
   link_reviews: { args: { offset: number }; result: LinkReviewPage; error: AppError };
+  list_document_backups: { args: { id: string }; result: Array<DocumentBackup>; error: AppError };
   list_folders: { args: { path: string }; result: Array<FolderEntry>; error: AppError };
   list_jobs: { args: Record<string, never>; result: Array<JobInfo>; error: never };
   list_plugins: { args: Record<string, never>; result: PluginList; error: never };
@@ -132,6 +134,7 @@ export type Commands = {
   rescan: { args: Record<string, never>; result: string; error: AppError };
   resolve_document_refs: { args: { id: string; refs: Array<DocumentRef> }; result: Array<LinkedAsset | null>; error: AppError };
   resolve_link_review: { args: { expected: LinkReview; choice: LinkChoice }; result: Asset; error: AppError };
+  restore_document_backup: { args: { id: string; version: string; revision: string }; result: string; error: AppError };
   restore_selection: { args: { selection: Selection }; result: number; error: AppError };
   retry_asset_thumbnail: { args: { id: string }; result: string; error: AppError };
   retry_capture_record: { args: { key: string; confirmLegacy: boolean }; result: SavedCapture; error: AppError };

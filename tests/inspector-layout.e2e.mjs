@@ -56,8 +56,11 @@ await withApp(
         () =>
           document.querySelector(".app > main").getBoundingClientRect().width,
       );
+    const toggle = restarted.$('[aria-label="情報パネルを切り替え"]');
+    if ((await toggle.getAttribute("aria-pressed")) === "true")
+      await toggle.click();
     const before = await width();
-    await restarted.$('[aria-label="情報パネルを切り替え"]').click();
+    await toggle.click();
     await restarted.$(".inspector").waitForDisplayed();
     assert.equal(await width(), before);
     await restarted.keys(["Control", "i"]);

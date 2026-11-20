@@ -742,7 +742,6 @@ export function App() {
   async function rate(rating: number, target = selection) {
     if (
       ratingBusy.current ||
-      inTrash ||
       (target.kind === "ids" && !target.ids.length)
     )
       return;

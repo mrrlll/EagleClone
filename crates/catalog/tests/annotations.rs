@@ -3,6 +3,7 @@ use catalog::{
     annotations::*,
     linking::LinkChoice,
     operations::{OperationRequest, OperationState},
+    search::{Filter, SearchRequest},
     Catalog,
 };
 use std::path::PathBuf;
@@ -40,6 +41,56 @@ async fn layer(cat: &Catalog, id: &str) -> Result<AnnotationLayer> {
             },
         }],
     })
+}
+
+#[tokio::test]
+async fn annotation_search_indexes_legacy_layers_and_tracks_latest_save() -> Result<()> {
+    let (temp, cat, _, id) = fixture().await?;
+    let mut draft = layer(&cat, &id).await?;
+    draft.shapes[0].geometry = AnnotationGeometry::Label {
+        x: 0.1,
+        y: 0.2,
+        text: "色を修正 ＡＢＣ「引用」".into(),
+    };
+    let saved = cat.save_annotation_layer(draft, false).await?;
+    // Recreate the v20 schema and keep the persisted shapes for the upgrade.
+    sqlx::raw_sql(
+        "DROP TRIGGER annotations_search_insert;
+         DROP TRIGGER annotations_search_update;
+         DROP TRIGGER annotations_search_delete;
+         DROP TABLE annotation_search;
+         ALTER TABLE annotations DROP COLUMN search;
+         PRAGMA user_version=20;",
+    )
+    .execute(&cat.db)
+    .await?;
+    cat.db.close().await;
+    let cat = Catalog::open(&temp.path().join("data")).await?;
+    for term in ["色を修正", "AbC", "修正"] {
+        let filter = Filter::Text { value: term.into() };
+        let page = cat
+            .search(SearchRequest {
+                filter: filter.clone(),
+                ..Default::default()
+            })
+            .await?;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].id, id);
+        assert!(page.items[0].annotation_match);
+        assert_eq!(cat.matching_ids(&filter).await?, [id.clone()]);
+    }
+    assert!(!cat.query("元画像".into(), 0, None).await?.items[0].annotation_match);
+    let mut edited = saved.clone();
+    if let AnnotationGeometry::Label { text, .. } = &mut edited.shapes[0].geometry {
+        *text = "書き直した色".into();
+    }
+    let edited = cat.save_annotation_layer(edited, false).await?;
+    assert_eq!(cat.query("色を修正".into(), 0, None).await?.total, 0);
+    assert_eq!(cat.query("書き直し".into(), 0, None).await?.total, 1);
+    cat.delete_annotation_layer(&id, &edited.id, edited.revision)
+        .await?;
+    assert_eq!(cat.query("書き直し".into(), 0, None).await?.total, 0);
+    Ok(())
 }
 
 #[tokio::test]

@@ -409,6 +409,42 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         sqlx::raw_sql("CREATE INDEX IF NOT EXISTS asset_inbox ON assets(inbox_ms) WHERE inbox_ms IS NOT NULL; UPDATE assets SET inbox_ms=(SELECT max(c.received_ms) FROM collector_imports c WHERE c.asset_id=assets.id) WHERE inbox_ms IS NULL AND id IN (SELECT asset_id FROM collector_imports WHERE asset_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM collection_assets ca WHERE ca.asset_id=assets.id); PRAGMA user_version=20;").execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(db)
+        .await?;
+    if version < 21 {
+        backup(db, dir, true).await?;
+        let mut tx = db.begin().await?;
+        let has_search: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('annotations') WHERE name='search')",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !has_search {
+            sqlx::query("ALTER TABLE annotations ADD COLUMN search TEXT NOT NULL DEFAULT ''")
+                .execute(&mut *tx)
+                .await?;
+        }
+        crate::annotations::backfill_search(&mut tx).await?;
+        sqlx::raw_sql(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS annotation_search USING fts5(search,content='annotations',content_rowid='rowid',tokenize='trigram');
+            INSERT INTO annotation_search(annotation_search) VALUES('rebuild');
+            CREATE TRIGGER IF NOT EXISTS annotations_search_insert AFTER INSERT ON annotations BEGIN
+                INSERT INTO annotation_search(rowid,search) VALUES(new.rowid,new.search);
+            END;
+            CREATE TRIGGER IF NOT EXISTS annotations_search_update AFTER UPDATE OF search ON annotations WHEN new.search <> old.search BEGIN
+                INSERT INTO annotation_search(annotation_search,rowid,search) VALUES('delete',old.rowid,old.search);
+                INSERT INTO annotation_search(rowid,search) VALUES(new.rowid,new.search);
+            END;
+            CREATE TRIGGER IF NOT EXISTS annotations_search_delete AFTER DELETE ON annotations BEGIN
+                INSERT INTO annotation_search(annotation_search,rowid,search) VALUES('delete',old.rowid,old.search);
+            END;
+            PRAGMA user_version=21;",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

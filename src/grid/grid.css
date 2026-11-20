@@ -61,7 +61,8 @@
   filter: brightness(1.1);
   outline-color: #ffffff70;
 }
-.tile:hover:not(:disabled, .selected, .asset-list) .picture:has(> span:only-child) {
+.tile:hover:not(:disabled, .selected, .asset-list)
+  .picture:has(> span:only-child) {
   outline: 2px solid #ffffff70;
   outline-offset: 1px;
 }
@@ -89,6 +90,10 @@
   min-width: 0;
   margin-top: var(--space-2);
   overflow: hidden;
+}
+.annotation-match {
+  margin-inline-end: var(--space-1);
+  color: var(--fg-secondary);
 }
 .filename {
   display: inline-block;

@@ -176,7 +176,7 @@ export function ContextMenu({
                       <span className="context-icon-space" />
                     )}
                     <span>
-                      {item.label}
+                      <span className="context-label">{item.label}</span>
                       {item.detail && (
                         <small className="context-detail">{item.detail}</small>
                       )}

@@ -147,6 +147,15 @@ fn owns_destination(item: &JournalItem, target: &Path) -> bool {
                 .as_ref()
                 .is_some_and(|s| item.copied_hash.is_some() && s.identity == identity))
 }
+fn rename_reached_target(item: &JournalItem, target: &Path) -> Result<bool> {
+    if !target.try_exists()? || !owns_destination(item, target) {
+        return Ok(false);
+    }
+    // Windows resolves both spellings of a case-only rename before and after
+    // the move. Compare the directory entry's spelling, not lookup success.
+    Ok(target.canonicalize()?.file_name() == target.file_name())
+}
+
 #[cfg(windows)]
 fn delete_verified_source(
     source: &Path,
@@ -359,11 +368,12 @@ impl Catalog {
             .fetch_one(&self.db)
             .await?;
             let item: JournalItem = serde_json::from_str(&payload)?;
-            ensure!(
-                !item.public.target.as_ref().is_some_and(|target|
-                    owns_destination(&item, Path::new(target))),
-                "ファイル名は変更済みです。未完了の操作から再試行してください"
-            );
+            if let Some(target) = item.public.target.as_ref() {
+                ensure!(
+                    !rename_reached_target(&item, Path::new(target))?,
+                    "ファイル名は変更済みです。未完了の操作から再試行してください"
+                );
+            }
         }
         self.operation_state(id, OperationState::Cancelled).await
     }
@@ -650,7 +660,10 @@ impl Catalog {
                 .context("操作前の情報がありません")?;
             // An interrupted same-volume move can be identified without deleting any files.
             if let Some(target) = &target {
-                if !source.try_exists()? && target.try_exists()? && owns_destination(item, target) {
+                let moved = !source.try_exists()? && target.try_exists()? && owns_destination(item, target);
+                let case_only = kind == "rename" && source != *target
+                    && source.to_string_lossy().eq_ignore_ascii_case(&target.to_string_lossy());
+                if moved || (case_only && rename_reached_target(item, target)?) {
                     self.set_asset_path(&item.public.asset_id, target).await?;
                     item.public.state = OperationState::Completed;
                     item.public.message = None;
@@ -1051,6 +1064,23 @@ mod tests {
         assert!(cat.cancel_operation(&plan.id).await.is_err());
         assert_eq!(cat.execute_operation(&plan.id).await?.state, OperationState::Completed);
         assert_eq!(cat.asset(&id).await?.path, target.to_string_lossy());
+        Ok(())
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn case_only_rename_can_cancel_until_the_directory_entry_changes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("before.png");
+        image::RgbaImage::new(20, 30).save(&source)?;
+        let cat = Catalog::open(&dir.path().join("data")).await?;
+        cat.register(vec![source.to_string_lossy().into()]).await?;
+        let id = cat.query("".into(), 0, None).await?.items[0].id.clone();
+        let plan = cat.plan_operation(OperationRequest::Rename {
+            asset_id: id, filename: "BEFORE.png".into(),
+        }).await?;
+        cat.operation_state(&plan.id, OperationState::NeedsReview).await?;
+        cat.cancel_operation(&plan.id).await?;
+        assert_eq!(cat.operation(&plan.id).await?.state, OperationState::Cancelled);
         Ok(())
     }
     async fn prepared() -> Result<(

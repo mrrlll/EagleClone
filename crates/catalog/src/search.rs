@@ -259,10 +259,16 @@ fn predicate_with_color(
                 q.push("1");
             } else if text.chars().count() >= 3 {
                 q.push("a.rowid IN (SELECT rowid FROM asset_search WHERE asset_search MATCH ")
-                    .push_bind(format!("\"{}\"", text.replace('"', "\"\"")))
-                    .push(")");
+                    .push_bind(fts_phrase(&text))
+                    .push(" UNION ");
+                annotation_candidates(q, &text);
+                q.push(")");
             } else {
-                q.push("instr(a.search,").push_bind(text).push(")>0");
+                q.push("(instr(a.search,")
+                    .push_bind(text.clone())
+                    .push(")>0 OR ");
+                annotation_match(q, &text);
+                q.push(")");
             }
         }
         Filter::Tag { value } => {
@@ -475,6 +481,40 @@ fn predicate_with_color(
         }
     }
     Ok(())
+}
+
+fn fts_phrase(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\"\""))
+}
+
+fn annotation_candidates(q: &mut QueryBuilder<'_, Sqlite>, text: &str) {
+    q.push("SELECT matched.rowid FROM annotation_search JOIN annotations n ON n.rowid=annotation_search.rowid JOIN assets matched ON matched.id=n.asset_id WHERE annotation_search MATCH ")
+        .push_bind(fts_phrase(text));
+}
+
+fn annotation_match(q: &mut QueryBuilder<'_, Sqlite>, text: &str) {
+    if text.chars().count() >= 3 {
+        q.push("a.id IN (SELECT n.asset_id FROM annotation_search JOIN annotations n ON n.rowid=annotation_search.rowid WHERE annotation_search MATCH ")
+            .push_bind(fts_phrase(text))
+            .push(")");
+    } else {
+        q.push("EXISTS(SELECT 1 FROM annotations n WHERE n.asset_id=a.id AND instr(n.search,")
+            .push_bind(text.to_owned())
+            .push(")>0)");
+    }
+}
+
+fn display_text(filter: &Filter) -> Option<String> {
+    let rule = match filter {
+        Filter::All { rules } => rules
+            .iter()
+            .find(|rule| matches!(rule, Filter::Text { value } if !value.is_empty()))?,
+        rule => rule,
+    };
+    match rule {
+        Filter::Text { value } => Some(normalized(value)).filter(|text| !text.is_empty()),
+        _ => None,
+    }
 }
 fn format_name(value: &str) -> String {
     value
@@ -710,10 +750,13 @@ impl Catalog {
                 color_condition(&mut count, hex, *tolerance)?;
             }
             Some(Filter::Text { value }) if normalized(value).chars().count() >= 3 => {
+                let text = normalized(value);
                 count = QueryBuilder::new(
-                    "SELECT count(*) FROM asset_search WHERE asset_search MATCH ",
+                    "SELECT count(*) FROM (SELECT rowid FROM asset_search WHERE asset_search MATCH ",
                 );
-                count.push_bind(format!("\"{}\"", normalized(value).replace('"', "\"\"")));
+                count.push_bind(fts_phrase(&text)).push(" UNION ");
+                annotation_candidates(&mut count, &text);
+                count.push(")");
             }
             _ => {}
         }
@@ -734,7 +777,13 @@ impl Catalog {
         }
         // Select the page's row IDs first, so sorts never carry notes, paths and
         // the large normalized full-text column for every matching asset.
-        let mut query = QueryBuilder::new("SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,a.missing,a.thumbnail,a.duration_ms,a.indexed_ms FROM assets a JOIN (SELECT a.rowid AS selected_rowid FROM assets a");
+        let mut query = QueryBuilder::new("SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,a.missing,a.thumbnail,a.duration_ms,a.indexed_ms");
+        if let Some(text) = display_text(&request.filter) {
+            query.push(",");
+            annotation_match(&mut query, &text);
+            query.push(" AS annotation_match");
+        }
+        query.push(" FROM assets a JOIN (SELECT a.rowid AS selected_rowid FROM assets a");
         // For broad matches, walk the sort index until the requested page is
         // filled instead of fetching and sorting thousands of full records.
         // Sparse matches keep SQLite's selective filter-index plan.
@@ -789,5 +838,6 @@ pub(crate) fn asset_from_row(r: &sqlx::sqlite::SqliteRow) -> Asset {
         kind,
         duration_ms: r.get("duration_ms"),
         indexed_ms: r.try_get("indexed_ms").unwrap_or(0.),
+        annotation_match: r.try_get("annotation_match").unwrap_or(false),
     }
 }

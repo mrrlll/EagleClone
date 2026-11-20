@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { WindowControls } from "../WindowControls";
 import { MultiInspector } from "../MultiInspector";
@@ -48,6 +48,7 @@ export function Inspector({
   onPreview,
   onAssetChanged,
   onOpenCollection,
+  onSearchColor,
   onError,
 }: {
   /** The single selected file, or null for none or several. */
@@ -61,6 +62,7 @@ export function Inspector({
   onPreview: (asset: Asset) => void;
   onAssetChanged: (asset: Asset | null) => void;
   onOpenCollection: (collection: Collection) => void;
+  onSearchColor: (hex: string) => void;
   onError: (message: string) => void;
 }) {
   // Panels of plugins for this kind of file (or for several files).
@@ -68,6 +70,11 @@ export function Inspector({
     inspectorPlugins(useEnabledPlugins(), asset, selectedCount),
   );
   const qc = useQueryClient();
+  const palette = useQuery({
+    queryKey: ["assetPalette", asset?.id, asset?.thumbnail],
+    queryFn: () => invoke("asset_palette", { id: asset!.id }),
+    enabled: !!asset,
+  });
   // The file's own sections start afresh for each selection; plugin panels
   // stay and are told the selection changed, so they do not load again.
   const content = useRef<HTMLDivElement>(null);
@@ -109,6 +116,28 @@ export function Inspector({
               画像を選択すると
               <br />
               情報を確認・編集できます
+            </div>
+          )}
+          {!!palette.data?.length && (
+            <div className="inspector-palette" role="group" aria-label="代表色">
+              {palette.data.map((hex, index) => (
+                <button
+                  key={`${hex}-${index}`}
+                  type="button"
+                  style={{ background: hex }}
+                  aria-label={`${hex} に近い色を検索`}
+                  title={`${hex}　クリックで検索・右クリックでコピー`}
+                  onClick={() => onSearchColor(hex)}
+                  onContextMenu={async (event) => {
+                    event.preventDefault();
+                    try {
+                      await navigator.clipboard.writeText(hex);
+                    } catch (error) {
+                      onError(String(error));
+                    }
+                  }}
+                />
+              ))}
             </div>
           )}
           {asset && (

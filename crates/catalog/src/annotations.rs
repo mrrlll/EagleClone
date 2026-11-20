@@ -63,6 +63,43 @@ pub struct AnnotationPage {
     pub total: i64,
     pub layers: Vec<AnnotationHeader>,
 }
+
+fn label_search(shapes: &[AnnotationShape]) -> String {
+    let labels: Vec<_> = shapes
+        .iter()
+        .filter_map(|shape| match &shape.geometry {
+            AnnotationGeometry::Label { text, .. } => Some(crate::normalized(text)),
+            _ => None,
+        })
+        .collect();
+    labels.join("\n")
+}
+
+pub(crate) async fn backfill_search(tx: &mut Transaction<'_, Sqlite>) -> Result<()> {
+    let mut cursor = None::<String>;
+    loop {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id,shapes FROM annotations WHERE id > coalesce(?, '') ORDER BY id LIMIT 64",
+        )
+        .bind(&cursor)
+        .fetch_all(&mut **tx)
+        .await?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        for (id, shapes) in rows {
+            // Older damaged layers must not prevent the catalog from opening.
+            if let Ok(shapes) = serde_json::from_str::<Vec<AnnotationShape>>(&shapes) {
+                sqlx::query("UPDATE annotations SET search=? WHERE id=?")
+                    .bind(label_search(&shapes))
+                    .bind(&id)
+                    .execute(&mut **tx)
+                    .await?;
+            }
+            cursor = Some(id);
+        }
+    }
+}
 fn coordinate(n: f64) -> bool {
     n.is_finite() && (0.0..=1.0).contains(&n)
 }
@@ -279,9 +316,9 @@ impl Catalog {
                     "参照画像が変更されています。位置を確認してから保存してください"
                 )
             );
-            let changed = sqlx::query("UPDATE annotations SET name=?,revision=?,source_token=?,width=?,height=?,shapes=?,updated_ms=? WHERE id=? AND asset_id=? AND revision=?")
+            let changed = sqlx::query("UPDATE annotations SET name=?,revision=?,source_token=?,width=?,height=?,shapes=?,search=?,updated_ms=? WHERE id=? AND asset_id=? AND revision=?")
                 .bind(&layer.name).bind(next as i64).bind(&token).bind(layer.width).bind(layer.height)
-                .bind(serde_json::to_string(&layer.shapes)?).bind(now()).bind(&layer.id).bind(&layer.asset_id).bind(layer.revision as i64)
+                .bind(serde_json::to_string(&layer.shapes)?).bind(label_search(&layer.shapes)).bind(now()).bind(&layer.id).bind(&layer.asset_id).bind(layer.revision as i64)
                 .execute(&mut *tx).await?.rows_affected();
             ensure!(
                 changed == 1,
@@ -295,9 +332,9 @@ impl Catalog {
                 layer.revision == 0,
                 "注釈が削除または移動されています。読み直してください"
             );
-            sqlx::query("INSERT INTO annotations(id,asset_id,name,revision,source_token,width,height,shapes,updated_ms) VALUES(?,?,?,?,?,?,?,?,?)")
+            sqlx::query("INSERT INTO annotations(id,asset_id,name,revision,source_token,width,height,shapes,search,updated_ms) VALUES(?,?,?,?,?,?,?,?,?,?)")
                 .bind(&layer.id).bind(&layer.asset_id).bind(&layer.name).bind(next as i64).bind(&token).bind(layer.width).bind(layer.height)
-                .bind(serde_json::to_string(&layer.shapes)?).bind(now()).execute(&mut *tx).await?;
+                .bind(serde_json::to_string(&layer.shapes)?).bind(label_search(&layer.shapes)).bind(now()).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(AnnotationLayer {

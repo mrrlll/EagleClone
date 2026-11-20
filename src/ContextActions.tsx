@@ -18,13 +18,21 @@ import type { Selection } from "./generated/Selection";
 import type { Collection } from "./generated/Collection";
 import { extensionOf, useEnabledPlugins } from "./plugins/plugins";
 import { runPlugin } from "./plugins/PluginPanel";
+import { CommandPalette, type PaletteItem } from "./CommandPalette";
+import { flattenMenuActions } from "./menuSearch";
 export type FolderControls = {
   toggle: () => void;
   collapseAll: () => void;
   expanded: boolean;
 };
+type FileTarget = {
+  kind: "file";
+  asset: Asset;
+  selection: Selection;
+  count: number;
+};
 export type ContextTarget = (
-  | { kind: "file"; asset: Asset; selection: Selection; count: number }
+  | FileTarget
   | { kind: "folder"; path: string; controls?: FolderControls }
   | { kind: "collection"; collection: Collection }
 ) & { x: number; y: number };
@@ -36,7 +44,8 @@ export type FileAction = {
   token: number;
 };
 export function ContextActions({
-  target,
+  target: context,
+  palette,
   onClose,
   onPreview,
   onFolder,
@@ -52,6 +61,12 @@ export function ContextActions({
   onTrashAction,
 }: {
   target: ContextTarget | null;
+  palette: {
+    file: FileTarget | null;
+    actions: PaletteItem[];
+    onTag: (tag: string) => void;
+    onClose: () => void;
+  } | null;
   onClose: () => void;
   onPreview: (asset: Asset) => void;
   onFolder: (path: string, recursive?: boolean) => void;
@@ -71,6 +86,7 @@ export function ContextActions({
     selection: Selection,
   ) => void;
 }) {
+  const target = context ?? palette?.file ?? null;
   const qc = useQueryClient();
   const plugins = useEnabledPlugins();
   const [name, setName] = useState<NameRequest | null>(null),
@@ -102,6 +118,17 @@ export function ContextActions({
   const collections = useQuery({
     queryKey: ["collections"],
     queryFn: () => invoke("collections"),
+  });
+  const paletteFolders = useQuery({
+    queryKey: ["folders", "commandPalette", sources.data],
+    queryFn: () => invoke("navigation_folders"),
+    enabled: !!palette && sources.isSuccess,
+    staleTime: 30_000,
+  });
+  const paletteTags = useQuery({
+    queryKey: ["tags"],
+    queryFn: () => invoke("list_tags"),
+    enabled: !!palette,
   });
   const refresh = async () => {
     await qc.invalidateQueries();
@@ -632,14 +659,81 @@ export function ContextActions({
   }
   return (
     <>
-      {target && (
+      {context && (
         <ContextMenu
-          key={`${target.x}-${target.y}-${target.kind}`}
-          x={target.x}
-          y={target.y}
+          key={`${context.x}-${context.y}-${context.kind}`}
+          x={context.x}
+          y={context.y}
           title={title}
           groups={groups}
           onClose={onClose}
+          onError={onError}
+        />
+      )}
+      {palette && (
+        <CommandPalette
+          items={[
+            ...palette.actions,
+            ...flattenMenuActions(groups.flat()),
+            ...plugins
+              .filter(
+                (plugin) =>
+                  (plugin.manifest.window || plugin.manifest.service) &&
+                  (!palette.file ||
+                    plugin.manifest.contextMenu.length > 0 ||
+                    !plugin.manifest.window),
+              )
+              .map((plugin): PaletteItem => ({
+                id: `plugin:${plugin.manifest.id}`,
+                label: plugin.manifest.name,
+                detail: "プラグイン",
+                icon: "puzzle",
+                run: () => runPlugin(plugin, palette.file?.selection ?? null),
+              })),
+            ...(collections.data ?? []).map((collection): PaletteItem => ({
+              id: `collection:${collection.id}`,
+              label: collectionPath(collection, collections.data ?? []),
+              detail: collection.filter ? "スマートフォルダ" : "フォルダ",
+              icon: "collection",
+              run: () => onCollection(collection),
+            })),
+            ...(paletteTags.data ?? []).map(({ name }): PaletteItem => ({
+              id: `tag:${name}`,
+              label: name,
+              detail: "タグ",
+              icon: "tag",
+              run: () => palette.onTag(name),
+            })),
+            ...(paletteFolders.data ?? []).map((path): PaletteItem => {
+              const displayPath = path
+                .replace(/^\\\\\?\\UNC\\/i, "\\\\")
+                .replace(/^\\\\\?\\/, "");
+              return {
+                id: `folder:${path}`,
+                label:
+                  displayPath.split(/[\\/]/).filter(Boolean).at(-1) ??
+                  displayPath,
+                detail: displayPath,
+                icon: "folder",
+                run: () => onFolder(path),
+              };
+            }),
+          ]}
+          loading={
+            paletteFolders.isPending ||
+            paletteTags.isPending ||
+            collections.isPending ||
+            (!!fileTarget && pluginFormats.isFetching)
+          }
+          loadError={
+            sources.isError ||
+            paletteFolders.isError ||
+            paletteTags.isError ||
+            collections.isError
+              ? "一部の移動先を読み込めませんでした"
+              : null
+          }
+          onClose={palette.onClose}
           onError={onError}
         />
       )}

@@ -35,7 +35,12 @@ import { DuplicateResults } from "../DuplicateResults";
 import { Subfolders } from "../Subfolders";
 import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
-import { rowProblem, toFilter, type Row } from "../smart/rules";
+import { isCommandPaletteShortcut } from "../CommandPalette";
+import { pluginCenterAction, settingsAction } from "../sidebar/AppMenu";
+import { sidebarRows } from "../sidebar/rows";
+import { clipboardCaptureLabel } from "../ClipboardCapture";
+import { screenshotCaptureLabel } from "../ScreenshotCapture";
+import { newRow, rowProblem, toFilter, type Row } from "../smart/rules";
 import { Preview } from "../Preview";
 import {
   useSelectionStore,
@@ -154,6 +159,10 @@ export function App() {
     null,
   );
   const closeContext = useCallback(() => setContext(null), []);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
+  const clipboardCapture = useRef<(() => void) | null>(null);
+  const screenshotCapture = useRef<(() => void) | null>(null);
   const sourceAnchor = useRef<SourceAnchor | null>(null);
   // Filter-bar conditions. Incomplete ones (still being edited) do not filter.
   const [filterBarOpen, setFilterBarOpen] = useState(false);
@@ -243,6 +252,11 @@ export function App() {
   const [trashMenu, setTrashMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
+  const openPalette = useCallback(() => {
+    setContext(null);
+    setTrashMenu(null);
+    setPaletteOpen(true);
+  }, []);
   // Opening a file in the preview or a reader counts as using it (最近使用).
   useEffect(() => {
     if (previewOpen && selected)
@@ -383,9 +397,9 @@ export function App() {
       return invoke("get_asset", { id });
     },
     enabled:
-      selectedCount === 1 &&
       !!summary.data?.first_id &&
-      summary.data.first_id !== selected?.id,
+      ((selectedCount === 1 && summary.data.first_id !== selected?.id) ||
+        (paletteOpen && selectedCount > 1 && !selected)),
   });
   const singleAsset =
     selectedCount === 1
@@ -393,6 +407,8 @@ export function App() {
         ? selected
         : (single.data ?? null)
       : null;
+  const paletteAsset =
+    selectedCount === 1 ? singleAsset : (selected ?? single.data ?? null);
   const selectedSet = useMemo(
     () => (selection.kind === "ids" ? new Set(selection.ids) : null),
     [selection],
@@ -811,6 +827,11 @@ export function App() {
         document.querySelector('[role="dialog"]')
       )
         return;
+      if (isCommandPaletteShortcut(e)) {
+        e.preventDefault();
+        openPalette();
+        return;
+      }
       const element = e.target as HTMLElement;
       if (element.closest("input,textarea,select,[contenteditable=true]"))
         return;
@@ -874,6 +895,7 @@ export function App() {
     pendingSelection,
     random,
     selectedCount,
+    openPalette,
   ]);
   // Picking a file drops the picked subfolder card, as in Explorer.
   useEffect(() => {
@@ -1088,6 +1110,9 @@ export function App() {
         }
       >
         <Sidebar
+          clipboardCapture={clipboardCapture}
+          screenshotCapture={screenshotCapture}
+          onOpenPalette={openPalette}
           location={library.location}
           roots={sources.data ?? []}
           busy={busy}
@@ -1347,6 +1372,13 @@ export function App() {
           }
         />
         <Inspector
+          onSearchColor={(hex) => {
+            setFilterRows((rows) => [
+              ...rows.filter((row) => row.field !== "color"),
+              { ...newRow("color"), text: hex },
+            ]);
+            setFilterBarOpen(true);
+          }}
           asset={singleAsset}
           selection={selection}
           selectedCount={selectedCount}
@@ -1360,6 +1392,77 @@ export function App() {
       </div>
       <ContextActions
         target={context}
+        palette={
+          paletteOpen
+            ? {
+                file:
+                  selectedCount > 0 && paletteAsset
+                    ? {
+                        kind: "file",
+                        asset: paletteAsset,
+                        count: selectedCount,
+                        selection,
+                      }
+                    : null,
+                actions: [
+                  settingsAction,
+                  pluginCenterAction,
+                  {
+                    id: "clipboard-capture",
+                    label: clipboardCaptureLabel,
+                    icon: "copy",
+                    run: () => clipboardCapture.current?.(),
+                  },
+                  {
+                    id: "screenshot-capture",
+                    label: screenshotCaptureLabel,
+                    icon: "camera",
+                    run: () => screenshotCapture.current?.(),
+                  },
+                  {
+                    id: "register-files",
+                    label: "ファイルを追加…",
+                    icon: "plus",
+                    disabled: busy,
+                    run: () => choose(false),
+                  },
+                  {
+                    id: "register-folder",
+                    label: "参照元フォルダを追加…",
+                    icon: "folder",
+                    disabled: busy,
+                    run: () => choose(true),
+                  },
+                  {
+                    id: "rescan",
+                    label: "登録フォルダを再走査",
+                    icon: "refresh",
+                    disabled: busy,
+                    run: rescan,
+                  },
+                  {
+                    id: "duplicates",
+                    label: "重複ファイルを探す",
+                    icon: "search",
+                    disabled: busy,
+                    run: () => whileBusy(() => invoke("find_duplicates")),
+                  },
+                  ...sidebarRows.map(({ view, label, icon }) => ({
+                    id: `view:${view}`,
+                    label,
+                    icon,
+                    detail: "ライブラリ",
+                    run: () => showView(view),
+                  })),
+                ],
+                onTag: (name) => {
+                  setPreviewOpen(false);
+                  library.setTag(name);
+                },
+                onClose: closePalette,
+              }
+            : null
+        }
         onClose={closeContext}
         onPreview={previewAsset}
         onFolder={openFolder}

@@ -54,6 +54,7 @@ export type Commands = {
   annotation_layer: { args: { assetId: string; id: string }; result: AnnotationLayer; error: AppError };
   annotation_layers: { args: { assetId: string; offset: number }; result: AnnotationPage; error: AppError };
   asset_collections: { args: { assetId: string }; result: Array<Collection>; error: AppError };
+  asset_palette: { args: { id: string }; result: Array<string>; error: AppError };
   assign_collection: { args: { id: string; assetIds: Array<string>; remove: boolean }; result: void; error: AppError };
   assign_selection: { args: { id: string; selection: Selection; remove: boolean }; result: number; error: AppError };
   assign_tag_group: { args: { id: string; tags: Array<string>; remove: boolean }; result: void; error: AppError };
@@ -98,6 +99,7 @@ export type Commands = {
   list_plugins: { args: Record<string, never>; result: PluginList; error: never };
   list_tags: { args: Record<string, never>; result: Array<TagEntry>; error: AppError };
   mark_used: { args: { id: string }; result: void; error: AppError };
+  navigation_folders: { args: Record<string, never>; result: Array<string>; error: AppError };
   open_asset: { args: { id: string; reveal: boolean }; result: void; error: AppError };
   open_collector_page: { args: { id: string }; result: void; error: AppError };
   open_folder: { args: { path: string }; result: void; error: AppError };

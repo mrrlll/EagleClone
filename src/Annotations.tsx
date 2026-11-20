@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
@@ -47,6 +48,7 @@ export function Annotations({
   open: boolean;
   onClose: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [page, setPage] = useState<AnnotationPage | null>(null);
   const [offset, setOffset] = useState(0);
   const [layer, setLayer] = useState<AnnotationLayer | null>(null);
@@ -245,6 +247,7 @@ export function Annotations({
         },
         acceptSourceChange: acceptChange,
       });
+      void queryClient.invalidateQueries();
       setLayer(saved);
       setDirty(false);
       setAcceptChange(false);
@@ -757,6 +760,7 @@ export function Annotations({
                         id: layer.id,
                         revision: layer.revision,
                       });
+                      void queryClient.invalidateQueries();
                       await load(0);
                     } catch (e) {
                       setError(String(e));

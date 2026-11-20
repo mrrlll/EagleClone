@@ -1,0 +1,63 @@
+.command-palette {
+  position: fixed;
+  z-index: 81;
+  top: min(15vh, 110px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: var(--space-2);
+  width: min(640px, calc(100vw - 32px));
+  padding: var(--space-4);
+  color: var(--fg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  box-shadow: 0 12px 40px #0006;
+}
+.command-palette h2 {
+  margin: 0;
+  font-size: var(--text-l);
+}
+.command-palette input {
+  width: 100%;
+}
+.command-palette [role="listbox"] {
+  overflow-y: auto;
+  max-height: min(52vh, 440px);
+}
+.command-palette [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-m);
+  cursor: pointer;
+}
+.command-palette [role="option"]:hover,
+.command-palette [aria-selected="true"] {
+  background: var(--bg-field);
+}
+.command-palette [role="option"] svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.command-palette [role="option"] span,
+.command-palette [role="option"] small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-palette [role="option"] small,
+.command-palette [role="option"] kbd {
+  margin-inline-start: auto;
+  color: var(--fg-muted);
+}
+.command-palette [role="option"] small {
+  max-width: 48%;
+}
+.command-palette p {
+  margin: var(--space-1) 0;
+  color: var(--fg-muted);
+}

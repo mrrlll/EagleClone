@@ -369,6 +369,10 @@ async fn get_asset(cat: State<'_, SharedCatalog>, id: String) -> Result<catalog:
     cat.asset(&id).await.map_err(command_error)
 }
 #[tauri::command]
+async fn asset_palette(cat: State<'_, SharedCatalog>, id: String) -> Result<Vec<String>, AppError> {
+    cat.asset_palette(&id).await.map_err(command_error)
+}
+#[tauri::command]
 async fn plan_operation(
     cat: State<'_, SharedCatalog>,
     request: OperationRequest,
@@ -690,6 +694,10 @@ async fn list_tags(
     cat: State<'_, SharedCatalog>,
 ) -> Result<Vec<catalog::navigation::TagEntry>, AppError> {
     cat.tags().await.map_err(command_error)
+}
+#[tauri::command]
+async fn navigation_folders(cat: State<'_, SharedCatalog>) -> Result<Vec<String>, AppError> {
+    cat.navigation_folders().await.map_err(command_error)
 }
 #[tauri::command]
 async fn related_tags(
@@ -1388,6 +1396,7 @@ fn main() {
             duplicate_result,
             duplicate_page,
             get_asset,
+            asset_palette,
             plan_operation,
             execute_operation,
             cancel_operation,
@@ -1442,6 +1451,7 @@ fn main() {
             assign_selection,
             leave_inbox,
             list_folders,
+            navigation_folders,
             create_subfolder,
             rename_folder,
             selection_paths,

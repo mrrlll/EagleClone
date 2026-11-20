@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
+import { isCommandPaletteShortcut } from "../CommandPalette";
 import { invoke } from "../ipc";
 import type { PluginInfo } from "../generated/PluginInfo";
 import type { Selection } from "../generated/Selection";
@@ -57,6 +58,10 @@ export function PluginToolbar({
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
     const escape = (e: KeyboardEvent) => {
+      if (isCommandPaletteShortcut(e)) {
+        setOpen(false);
+        return;
+      }
       if (e.key !== "Escape") return;
       e.stopImmediatePropagation();
       setOpen(false);

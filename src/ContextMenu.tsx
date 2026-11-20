@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { matchesMenuItem, runMenuAction } from "./menuSearch";
 export type MenuItem = {
   id: string;
   label: string;
@@ -76,12 +77,7 @@ export function ContextMenu({
   }, [onClose, stack.length]);
   const current = stack.at(-1);
   const visible = (current ? [current.items] : groups).map((group) =>
-    group.filter(
-      (item) =>
-        !query ||
-        item.label.includes(query) ||
-        item.items?.some((child) => child.label.includes(query)),
-    ),
+    group.filter((item) => matchesMenuItem(item, query)),
   );
   function choose(item: MenuItem) {
     if (item.disabled) return;
@@ -91,13 +87,7 @@ export function ContextMenu({
       search.current?.focus();
     } else {
       onClose();
-      try {
-        void Promise.resolve(item.run?.()).catch((error) =>
-          onError(String(error)),
-        );
-      } catch (error) {
-        onError(String(error));
-      }
+      runMenuAction(item, onError);
     }
   }
   return createPortal(

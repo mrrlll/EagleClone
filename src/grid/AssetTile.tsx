@@ -133,6 +133,9 @@ export const AssetTile = memo(function AssetTile({
               : ""}
           </small>
         )}
+        {asset.annotation_match && (
+          <small className="annotation-match">注釈で一致</small>
+        )}
         <span className="filename">{asset.name}</span>
       </span>
       <small className="asset-dimensions">

@@ -1,17 +1,42 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 import { ClipboardCapture } from "../ClipboardCapture";
 import { ScreenshotCapture } from "../ScreenshotCapture";
 import { usePluginCenter } from "../plugins/pluginCenterStore";
 import { useSettings } from "../settings/settingsStore";
+import type { MenuItem } from "../ContextMenu";
+import { isCommandPaletteShortcut } from "../CommandPalette";
+
+export const settingsAction: MenuItem = {
+  id: "settings",
+  label: "環境設定…",
+  icon: "settings",
+  shortcut: "Ctrl+,",
+  run: () => useSettings.getState().show(),
+};
+
+export const pluginCenterAction: MenuItem = {
+  id: "plugin-center",
+  label: "プラグイン…",
+  icon: "puzzle",
+  run: () => usePluginCenter.getState().show("all"),
+};
 
 /**
  * The ≡ button at the top left of the sidebar, as in Eagle: 環境設定 and the
  * app's own tools. The menu stays mounted while hidden, so the capture
  * dialogs it starts keep their state after it closes.
  */
-export function AppMenu() {
+export function AppMenu({
+  onOpenPalette,
+  clipboardCapture,
+  screenshotCapture,
+}: {
+  onOpenPalette: () => void;
+  clipboardCapture: Ref<() => void>;
+  screenshotCapture: Ref<() => void>;
+}) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const button = useRef<HTMLButtonElement>(null);
@@ -24,6 +49,10 @@ export function AppMenu() {
         setOpen(false);
     };
     const key = (event: KeyboardEvent) => {
+      if (isCommandPaletteShortcut(event)) {
+        setOpen(false);
+        return;
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -65,21 +94,26 @@ export function AppMenu() {
           // Every item leaves the menu; dialogs open on their own.
           onClickCapture={() => setOpen(false)}
         >
-          <button role="menuitem" onClick={() => useSettings.getState().show()}>
+          <button role="menuitem" onClick={onOpenPalette}>
+            <Icon name="search" />
+            コマンドパレット…
+            <kbd>Ctrl+K</kbd>
+          </button>
+          <button role="menuitem" onClick={() => void settingsAction.run?.()}>
             <Icon name="settings" />
-            環境設定…
-            <kbd>Ctrl+,</kbd>
+            {settingsAction.label}
+            <kbd>{settingsAction.shortcut}</kbd>
           </button>
           <hr />
-          <ClipboardCapture />
-          <ScreenshotCapture />
+          <ClipboardCapture ref={clipboardCapture} />
+          <ScreenshotCapture ref={screenshotCapture} />
           <hr />
           <button
             role="menuitem"
-            onClick={() => usePluginCenter.getState().show("all")}
+            onClick={() => void pluginCenterAction.run?.()}
           >
             <Icon name="puzzle" />
-            プラグイン…
+            {pluginCenterAction.label}
           </button>
         </div>,
         document.body,

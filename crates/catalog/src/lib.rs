@@ -99,7 +99,9 @@ pub struct Asset {
     #[serde(default)]
     pub duration_ms: Option<f64>,
     #[serde(default)]
-    pub indexed_ms:f64,
+    pub indexed_ms: f64,
+    #[serde(default)]
+    pub annotation_match: bool,
 }
 #[derive(Serialize, ts_rs::TS)]
 pub struct Page {

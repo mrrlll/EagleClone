@@ -2,6 +2,7 @@
 // note, repeated and multiple selection, and what survives a restart.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { readFile, unlink, writeFile } from "node:fs/promises";
 import { studies, withApp } from "./support/app.mjs";
 
 const editors = ".inspector .metadata-editor, .inspector .multi-inspector form";
@@ -20,6 +21,33 @@ await withApp(
     const selectedId = await browser
       .$(".tile.selected")
       .getAttribute("data-asset-id");
+    await browser
+      .$('.metadata-editor input[aria-label="表示名"]')
+      .waitForDisplayed();
+    assert.equal(
+      await browser.execute(() => {
+        const editor = document.querySelector(".metadata-editor");
+        const sections = [
+          ".inspector-preview",
+          ".inspector-name",
+          ".rating-field",
+          ".tag-field",
+          ".asset-memberships",
+          ".inspector-note",
+          ".inspector-info",
+          ".inspector-path",
+        ].map((selector) => editor.querySelector(selector));
+        return sections.every(
+          (element, index) =>
+            element &&
+            (index === 0 ||
+              sections[index - 1]?.compareDocumentPosition(element) &
+                Node.DOCUMENT_POSITION_FOLLOWING),
+        );
+      }),
+      true,
+    );
+    app.check("inspector sections follow the editing order");
     await browser.$('[aria-label="評価 4"]').click();
     // Tags go through the picker: type, Enter creates; it stays open for more.
     await browser.$('.inspector [aria-label="タグを追加"]').click();
@@ -154,5 +182,36 @@ await withApp(
     app.check(
       "restart preferences and metadata, Japanese one-character search",
     );
+
+    const path = persisted.path;
+    const original = await readFile(path);
+    await unlink(path);
+    try {
+      await ipc("rescan");
+      await restarted.waitUntil(
+        async () => (await ipc("get_asset", { id: selectedId })).missing,
+        {
+          timeout: 20000,
+          timeoutMsg: "rescan detects the removed test file",
+        },
+      );
+      await app.clearSearch();
+      await app.search("形");
+      await restarted.$(".tile").click();
+      const banner = restarted.$(".inspector-missing");
+      await banner.waitForDisplayed();
+      assert.match(await banner.getText(), /元ファイルが見つかりません/);
+      assert.ok(await banner.$("button*=リンク先を再指定").isDisplayed());
+      assert.ok(await banner.$("button*=ライブラリから外す").isDisplayed());
+      assert.equal(
+        await restarted.$(".original-actions").getProperty("open"),
+        true,
+      );
+      app.check(
+        "missing file shows the path and recovery actions above the editor",
+      );
+    } finally {
+      await writeFile(path, original);
+    }
   },
 );

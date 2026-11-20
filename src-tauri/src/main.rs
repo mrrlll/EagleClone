@@ -407,7 +407,10 @@ async fn get_asset(cat: State<'_, SharedCatalog>, id: String) -> Result<catalog:
     cat.asset(&id).await.map_err(command_error)
 }
 #[tauri::command]
-async fn asset_palette(cat: State<'_, SharedCatalog>, id: String) -> Result<Vec<String>, AppError> {
+async fn asset_palette(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<Vec<catalog::colors::PaletteColor>, AppError> {
     cat.asset_palette(&id).await.map_err(command_error)
 }
 #[tauri::command]

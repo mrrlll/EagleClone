@@ -1,11 +1,25 @@
 import { matchExcerpt } from "../assetMatches";
 import { createMetadataSaver, edits, same, type Edits } from "./metadataSave";
-import { formatDateTime, formatDuration, formatFileSize } from "../format";
-import { useEffect, useRef, useState } from "react";
+import {
+  formatDateTime,
+  formatDuration,
+  formatFileSize,
+  plainPath,
+} from "../format";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Icon } from "../Icon";
 import { TagField } from "../tags/TagPicker";
 import type { Asset } from "../generated/Asset";
+import { invoke } from "../ipc";
+import { renameAsset } from "../rename/renameStore";
+
+function dimensions(width: number, height: number) {
+  let a = width;
+  let b = height;
+  while (b) [a, b] = [b, a % b];
+  return `${width} × ${height} px ・ ${width / a}:${height / a}`;
+}
 
 /**
  * Name, note, tags and rating for one file. Changes are saved on their own
@@ -16,11 +30,21 @@ export function MetadataEditor({
   search,
   onSave,
   onPreview,
+  onOpenFolder,
+  onError,
+  warning,
+  folders,
+  palette,
 }: {
   asset: Asset;
   search: string;
   onSave: (asset: Asset) => Promise<void>;
   onPreview: () => void;
+  onOpenFolder: (path: string) => void;
+  onError: (message: string) => void;
+  warning?: ReactNode;
+  folders: ReactNode;
+  palette: ReactNode;
 }) {
   const [draft, setDraft] = useState(() => edits(asset));
   const saved = useRef(edits(asset));
@@ -57,9 +81,18 @@ export function MetadataEditor({
   }, []);
   const change = (patch: Partial<Edits>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  const extension = asset.path.split(".").at(-1)?.toUpperCase() ?? "—";
+  const filename = asset.path.split(/[\\/]/).at(-1) ?? "";
+  const extension = filename.includes(".")
+    ? filename.split(".").at(-1)!.toUpperCase()
+    : "—";
+  const displayPath = plainPath(asset.path);
+  const pathParts = displayPath.split("\\");
+  const [noteFocused, setNoteFocused] = useState(false);
+  const run = (action: Promise<unknown>) =>
+    void action.catch((error) => onError(String(error)));
   return (
     <div className="metadata-editor">
+      {warning}
       {asset.thumbnail && (
         <button
           type="button"
@@ -78,24 +111,88 @@ export function MetadataEditor({
           <img src={convertFileSrc(asset.thumbnail)} alt={draft.name} />
         </button>
       )}
-      <input
-        className="inspector-field"
-        aria-label="表示名"
-        placeholder="名前"
-        value={draft.name}
-        onChange={(e) => change({ name: e.target.value })}
-        onBlur={() => void save(draft)}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      />
-      <textarea
-        className="inspector-field"
-        aria-label="メモ"
-        placeholder="メモ…"
-        rows={2}
-        value={draft.note}
-        onChange={(e) => change({ note: e.target.value })}
-        onBlur={() => void save(draft)}
-      />
+      <label className="inspector-name">
+        <span>表示名</span>
+        <input
+          className="inspector-field"
+          aria-label="表示名"
+          placeholder="名前"
+          value={draft.name}
+          onChange={(e) => change({ name: e.target.value })}
+          onBlur={() => void save(draft)}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+      </label>
+      {draft.name !== filename && (
+        <div className="inspector-filename">
+          <span>ファイル名 {filename}</span>
+          <button
+            type="button"
+            aria-label="ファイル名を変更"
+            title="ファイル名を変更 (F2)"
+            disabled={asset.missing}
+            onClick={() => renameAsset(asset)}
+          >
+            <Icon name="edit" />
+          </button>
+        </div>
+      )}
+      <span className="rating-field" role="group" aria-label="評価">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button
+            key={n}
+            type="button"
+            aria-label={`評価 ${n}`}
+            aria-pressed={draft.rating >= n}
+            title={`${n}つ星（もう一度押すと解除）`}
+            onClick={() => change({ rating: draft.rating === n ? 0 : n })}
+          >
+            <Icon name="star" />
+          </button>
+        ))}
+      </span>
+      <section className="inspector-section">
+        <h3>タグ</h3>
+        <TagField
+          values={draft.tags ? draft.tags.split(",") : []}
+          onChange={(values) => change({ tags: values.join(",") })}
+        />
+      </section>
+      {folders}
+      <section className="inspector-section inspector-note">
+        <h3>メモ</h3>
+        <textarea
+          className="inspector-field"
+          aria-label="メモ"
+          placeholder="メモ…"
+          rows={2}
+          value={draft.note}
+          onChange={(e) => change({ note: e.target.value })}
+          onFocus={() => setNoteFocused(true)}
+          onBlur={() => {
+            setNoteFocused(false);
+            save(draft);
+          }}
+        />
+        {!noteFocused && /https?:\/\//i.test(draft.note) && (
+          <div className="inspector-note-links">
+            {Array.from(
+              new Set(draft.note.match(/https?:\/\/[^\s<>"「」]+/gi)),
+            ).map((url) => (
+              <a
+                key={url}
+                href={url}
+                onClick={(event) => {
+                  event.preventDefault();
+                  run(invoke("open_link", { url }));
+                }}
+              >
+                {url}
+              </a>
+            ))}
+          </div>
+        )}
+      </section>
       {search &&
         (
           [
@@ -116,41 +213,20 @@ export function MetadataEditor({
           );
         })}
       {saving && <p role="status">保存中…</p>}
-      <section className="inspector-section">
-        <h3>タグ</h3>
-        <TagField
-          values={draft.tags ? draft.tags.split(",") : []}
-          onChange={(values) => change({ tags: values.join(",") })}
-        />
-      </section>
+      {palette}
       <section className="inspector-section">
         <h3>インフォメーション</h3>
         <dl className="inspector-info">
-          <dt>評価</dt>
-          <dd>
-            <span className="rating-field" role="group" aria-label="評価">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  aria-label={`評価 ${n}`}
-                  aria-pressed={draft.rating >= n}
-                  title={`${n}つ星（もう一度押すと解除）`}
-                  onClick={() => change({ rating: draft.rating === n ? 0 : n })}
-                >
-                  <Icon name="star" />
-                </button>
-              ))}
-            </span>
-          </dd>
-          {asset.kind !== "font" &&
-            asset.kind !== "audio" &&
-            asset.kind !== "document" &&
-            asset.kind !== "sheet" && (
+          {extension !== "PDF" &&
+            (asset.kind === "image" || asset.kind === "video") &&
+            asset.width > 0 &&
+            asset.height > 0 && (
               <>
                 <dt>寸法</dt>
-                <dd>
-                  {asset.width} × {asset.height}
+                <dd
+                  title={`${((asset.width * asset.height) / 1_000_000).toLocaleString("ja-JP", { maximumFractionDigits: 2 })} MP`}
+                >
+                  {dimensions(asset.width, asset.height)}
                 </dd>
               </>
             )}
@@ -161,7 +237,9 @@ export function MetadataEditor({
             </>
           )}
           <dt>ファイルサイズ</dt>
-          <dd>{formatFileSize(asset.size)}</dd>
+          <dd title={`${asset.size.toLocaleString("ja-JP")} バイト`}>
+            {formatFileSize(asset.size)}
+          </dd>
           <dt>形式</dt>
           <dd>{extension}</dd>
           {asset.indexed_ms > 0 && (
@@ -171,9 +249,65 @@ export function MetadataEditor({
             </>
           )}
         </dl>
-        <p className="inspector-path" title={asset.path}>
-          {asset.path.replace(/^\\\\\?\\(UNC\\)?/, "")}
-        </p>
+        <nav
+          className="inspector-path"
+          aria-label="ファイルの場所"
+          title={displayPath}
+        >
+          {pathParts.map((part, index) => {
+            if (!part) return index < 2 ? "\\" : null;
+            if (index === pathParts.length - 1) return part;
+            let path = pathParts.slice(0, index + 1).join("\\");
+            if (asset.path.startsWith("\\\\?\\UNC\\"))
+              path = "\\\\?\\UNC\\" + path.slice(2);
+            else if (asset.path.startsWith("\\\\?\\")) path = "\\\\?\\" + path;
+            if (/^[A-Z]:$/i.test(part)) path += "\\";
+            return (
+              <span key={path}>
+                {index < 3 && displayPath.startsWith("\\\\") ? (
+                  part
+                ) : (
+                  <button type="button" onClick={() => onOpenFolder(path)}>
+                    {part}
+                  </button>
+                )}
+                {"\\"}
+              </span>
+            );
+          })}
+        </nav>
+        <div className="inspector-file-actions">
+          <button
+            type="button"
+            aria-label="エクスプローラーで表示"
+            title="エクスプローラーで表示"
+            disabled={asset.missing}
+            onClick={() =>
+              run(invoke("open_asset", { id: asset.id, reveal: true }))
+            }
+          >
+            <Icon name="folder" />
+          </button>
+          <button
+            type="button"
+            aria-label="パスをコピー"
+            title="パスをコピー"
+            onClick={() => run(navigator.clipboard.writeText(displayPath))}
+          >
+            <Icon name="copy" />
+          </button>
+          <button
+            type="button"
+            aria-label="既定のアプリで開く"
+            title="既定のアプリで開く"
+            disabled={asset.missing}
+            onClick={() =>
+              run(invoke("open_asset", { id: asset.id, reveal: false }))
+            }
+          >
+            <Icon name="eye" />
+          </button>
+        </div>
       </section>
     </div>
   );

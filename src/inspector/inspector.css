@@ -32,7 +32,8 @@
   margin-block: var(--space-3);
 }
 .inspector-palette button {
-  width: 30px;
+  min-width: 12px;
+  flex-basis: 0;
   height: 28px;
   padding: 0;
   border: 1px solid var(--border);
@@ -79,8 +80,55 @@
   font-weight: var(--weight-label);
 }
 .inspector textarea.inspector-field {
-  resize: vertical;
+  display: block;
+  resize: none;
+  field-sizing: content;
+  min-height: calc(3em + 10px);
+  max-height: calc(15em + 10px);
   line-height: 1.5;
+}
+.inspector-name > span,
+.inspector-filename {
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+}
+.inspector-name > span {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+.inspector-filename,
+.inspector-file-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.inspector-filename span,
+.inspector-note-links {
+  overflow-wrap: anywhere;
+}
+.inspector-note-links a {
+  display: block;
+}
+.inspector-missing {
+  padding: var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-m);
+}
+.inspector-missing .file-buttons {
+  margin-top: var(--space-2);
+}
+.inspector-path button {
+  color: var(--fg-secondary);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+.inspector-path button:hover {
+  text-decoration: underline;
+}
+.inspector-file-actions {
+  margin-top: var(--space-2);
 }
 .inspector .token-input {
   padding: 3px var(--space-1);

@@ -39,12 +39,63 @@ fn count_subfolders(path: &std::path::Path, directory: &std::path::Path) -> u32 
             .count() as u32
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn navigation_lists_nested_empty_folders_and_omits_catalog_data() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("登録先");
+        let child = root.join("資料");
+        let leaf = child.join("空フォルダ");
+        let data = root.join("catalog-data");
+        std::fs::create_dir_all(&leaf)?;
+        let cat = Catalog::open(&data).await?;
+        let root = cat.register_source(&root).await?.to_string_lossy().into_owned();
+        assert_eq!(
+            cat.navigation_folders().await?,
+            [
+                root,
+                child.canonicalize()?.to_string_lossy().into_owned(),
+                leaf.canonicalize()?.to_string_lossy().into_owned(),
+            ],
+        );
+        Ok(())
+    }
+}
 #[derive(Clone, Serialize, ts_rs::TS)]
 pub struct TagEntry {
     pub name: String,
     pub count: u32,
 }
 impl Catalog {
+    /// A lightweight list of registered directories, including empty ones.
+    pub async fn navigation_folders(&self) -> Result<Vec<String>> {
+        let roots = self.active_source_paths().await?;
+        let directory = self.directory.clone();
+        Ok(tokio::task::spawn_blocking(move || {
+            let mut paths = std::collections::BTreeSet::new();
+            for root in roots {
+                for entry in walkdir::WalkDir::new(root)
+                    .follow_root_links(false)
+                    .into_iter()
+                    .filter_entry(|entry| {
+                        entry.file_type().is_dir()
+                            && !crate::storage::is_recycle_path(entry.path())
+                            && plain_dir(entry.path(), &directory)
+                    })
+                    .filter_map(Result::ok)
+                {
+                    paths.insert(entry.path().to_string_lossy().into_owned());
+                }
+            }
+            paths.into_iter().collect()
+        })
+        .await?)
+    }
+
     pub async fn folders(&self, path: String) -> Result<Vec<FolderEntry>> {
         let path = PathBuf::from(path).canonicalize()?;
         let roots = self.active_source_paths().await?;

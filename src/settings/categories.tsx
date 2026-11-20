@@ -67,7 +67,10 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
   },
   {
     title: "アプリ",
-    items: [["環境設定", "Ctrl + ,"]],
+    items: [
+      ["環境設定", "Ctrl + ,"],
+      ["コマンドパレット", "Ctrl + K"],
+    ],
   },
 ];
 

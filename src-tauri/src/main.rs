@@ -696,6 +696,10 @@ async fn list_tags(
     cat.tags().await.map_err(command_error)
 }
 #[tauri::command]
+async fn navigation_folders(cat: State<'_, SharedCatalog>) -> Result<Vec<String>, AppError> {
+    cat.navigation_folders().await.map_err(command_error)
+}
+#[tauri::command]
 async fn related_tags(
     cat: State<'_, SharedCatalog>,
     tags: Vec<String>,
@@ -1447,6 +1451,7 @@ fn main() {
             assign_selection,
             leave_inbox,
             list_folders,
+            navigation_folders,
             create_subfolder,
             rename_folder,
             selection_paths,

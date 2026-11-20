@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Icon } from "./Icon";
 import { invoke } from "./ipc";
@@ -66,7 +72,9 @@ function CaptureRecord({
   );
 }
 
-export function ClipboardCapture() {
+export const clipboardCaptureLabel = "画像を貼り付け";
+
+export function ClipboardCapture({ ref }: { ref?: Ref<() => void> }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<ClipboardDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -183,19 +191,18 @@ export function ClipboardCapture() {
       setBusy(false);
     }
   }
+  function start() {
+    setOpen(true);
+    setMessage("");
+    void prepare();
+  }
+  useImperativeHandle(ref, () => start);
   return (
     <Dialog.Root open={open} onOpenChange={close}>
       <Dialog.Trigger asChild>
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setMessage("");
-            void prepare();
-          }}
-        >
+        <button type="button" role="menuitem" onClick={start}>
           <Icon name="copy" />
-          画像を貼り付け
+          {clipboardCaptureLabel}
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>

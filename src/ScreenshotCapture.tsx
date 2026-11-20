@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Icon } from "./Icon";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -22,7 +28,9 @@ function bounded(
     height: Math.max(1, Math.min(height - y, Math.round(rect.height) || 1)),
   };
 }
-export function ScreenshotCapture() {
+export const screenshotCaptureLabel = "画面を撮影";
+
+export function ScreenshotCapture({ ref }: { ref?: Ref<() => void> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<ScreenDraft | null>(null);
@@ -140,12 +148,13 @@ export function ScreenshotCapture() {
       setBusy(false);
     }
   }
+  useImperativeHandle(ref, () => () => void capture());
   return (
     <Dialog.Root open={open} onOpenChange={close}>
       <Dialog.Trigger asChild>
         <button type="button" role="menuitem" onClick={() => void capture()}>
           <Icon name="camera" />
-          画面を撮影
+          {screenshotCaptureLabel}
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>

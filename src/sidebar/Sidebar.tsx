@@ -20,7 +20,7 @@ import {
   type LibraryLocation,
   type LibraryView,
 } from "../app/useLibraryLocation";
-import { useState, type MouseEvent } from "react";
+import { useState, type MouseEvent, type Ref } from "react";
 import { fixedViews, useHiddenViews, ViewsMenu } from "./ViewsMenu";
 import "./sidebar.css";
 
@@ -81,6 +81,9 @@ export function Sidebar({
   selection,
   selectedCount,
   onShowView,
+  onOpenPalette,
+  clipboardCapture,
+  screenshotCapture,
   onTrashContextMenu,
   onOpenFolder,
   onOpenCollection,
@@ -98,6 +101,9 @@ export function Sidebar({
   selection: Selection;
   selectedCount: number;
   onShowView: (view: LibraryView) => void;
+  onOpenPalette: () => void;
+  clipboardCapture: Ref<() => void>;
+  screenshotCapture: Ref<() => void>;
   /** Right-click on the ゴミ箱 row: empty it or restore everything. */
   onTrashContextMenu: (event: React.MouseEvent) => void;
   onOpenFolder: (path: string, recursive?: boolean) => void;
@@ -132,7 +138,11 @@ export function Sidebar({
         onMouseDown={keepFocusOnList}
       >
         <div className="sidebar-topbar" data-tauri-drag-region="deep">
-          <AppMenu />
+          <AppMenu
+            onOpenPalette={onOpenPalette}
+            clipboardCapture={clipboardCapture}
+            screenshotCapture={screenshotCapture}
+          />
           <span className="toolbar-spacer" />
           <button
             aria-label="参照フォルダを追加"

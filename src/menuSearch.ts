@@ -1,7 +1,13 @@
 import type { MenuItem } from "./ContextMenu";
 
 export function normalizeMenuText(text: string) {
-  return text.normalize("NFKC").toLowerCase().trim();
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u3041-\u3096\u309d-\u309e]/g, (kana) =>
+      String.fromCharCode(kana.charCodeAt(0) + 0x60),
+    )
+    .trim();
 }
 
 export function matchesMenuText(query: string, ...labels: string[]) {

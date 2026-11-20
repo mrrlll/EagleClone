@@ -117,6 +117,7 @@ export type Commands = {
   prioritize_assets: { args: { ids: Array<string> }; result: void; error: AppError };
   purge_selection: { args: { selection: Selection }; result: number; error: AppError };
   query_assets: { args: { text: string; offset: number; source?: string | null }; result: Page; error: AppError };
+  rate_selection: { args: { selection: Selection; rating: number }; result: Array<Array<string>>; error: AppError };
   read_text_file: { args: { id: string }; result: TextFile; error: AppError };
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
   register_sources: { args: { paths: Array<string> }; result: string; error: AppError };
@@ -131,9 +132,11 @@ export type Commands = {
   resolve_document_refs: { args: { id: string; refs: Array<DocumentRef> }; result: Array<LinkedAsset | null>; error: AppError };
   resolve_link_review: { args: { expected: LinkReview; choice: LinkChoice }; result: Asset; error: AppError };
   restore_selection: { args: { selection: Selection }; result: number; error: AppError };
+  retry_asset_thumbnail: { args: { id: string }; result: string; error: AppError };
   retry_capture_record: { args: { key: string; confirmLegacy: boolean }; result: SavedCapture; error: AppError };
   retry_collector: { args: { id: string }; result: void; error: AppError };
   retry_job: { args: { id: string }; result: string; error: AppError };
+  reveal_job_failure: { args: { id: string; index: number }; result: void; error: AppError };
   run_plugin: { args: { id: string; menu?: string | null; selection?: Selection | null }; result: void; error: AppError };
   save_annotation_layer: { args: { layer: AnnotationLayer; acceptSourceChange: boolean }; result: AnnotationLayer; error: AppError };
   save_clipboard_capture: { args: { id: string; path: string }; result: SavedCapture; error: AppError };
@@ -168,6 +171,7 @@ export type Commands = {
   tag_groups: { args: Record<string, never>; result: Array<TagGroup>; error: AppError };
   trash_selection: { args: { selection: Selection }; result: Array<string>; error: AppError };
   ui_state: { args: { key: string }; result: string | null; error: AppError };
+  undo_rating: { args: { expected: number; previous: Array<Array<string>> }; result: number; error: AppError };
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };
   update_selection: { args: { selection: Selection; patch: MetadataPatch }; result: number; error: AppError };
   write_text_file: { args: { id: string; text: string; revision?: string | null }; result: string; error: AppError };

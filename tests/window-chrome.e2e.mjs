@@ -105,6 +105,41 @@ try {
     await browser.$$("[role=alert]").map((e) => e.getText()),
     [],
   );
+  await browser.setWindowSize(900, 700);
+  await browser.waitUntil(() =>
+    browser.execute(() => window.innerWidth <= 930),
+  );
+  for (const name of ["絞り込み", "表示と並べ替え", "検索欄を開く"]) {
+    const visible = await browser.execute((label) => {
+      const rect = document
+        .querySelector('[aria-label="' + label + '"]')
+        .getBoundingClientRect();
+      return rect.width > 0 && rect.right <= innerWidth;
+    }, name);
+    assert.equal(visible, true, name);
+  }
+  await browser.$('[aria-label="検索欄を開く"]').click();
+  assert.ok(
+    await browser.execute(
+      () =>
+        document
+          .querySelector('[aria-label="画像を検索"]')
+          .getBoundingClientRect().width >= 200,
+    ),
+  );
+  await browser.keys(["Control", "a", "Null", "Backspace"]);
+  await browser.$('[aria-label="画像を検索"]').addValue("zzzz-no-hit");
+  await browser.waitUntil(async () =>
+    (await browser.$(".empty").getText()).includes(
+      "「zzzz-no-hit」に一致するファイルはありません",
+    ),
+  );
+  await browser.saveScreenshot(join(run, "window-chrome-narrow.png"));
+  report.checks.push(
+    "900 px: filter, view and search controls visible, with a search-specific empty state",
+  );
+  await browser.keys(["Control", "a", "Null", "Backspace"]);
+  await browser.$('[aria-label="画像を検索"]').addValue("検索操作");
   await browser.saveScreenshot(join(run, "window-chrome.png"));
   report.checks.push(
     "native decorations disabled; three aligned 50px title regions; native maximize/restore and accessible controls; search stays interactive",

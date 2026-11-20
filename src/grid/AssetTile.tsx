@@ -1,3 +1,7 @@
+import { Icon } from "../Icon";
+import { notifyError } from "../app/useNotifications";
+import { matchingFields } from "../assetMatches";
+import type { JobInfo } from "../generated/JobInfo";
 import { formatDateTime, formatDuration, formatFileSize } from "../format";
 import { memo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -29,7 +33,10 @@ interface Props {
     modifiers?: { toggle?: boolean; range?: boolean },
   ) => void;
   onPreview: (asset: Asset) => void;
-  onThumbnailError: (id: string) => void;
+  thumbnailFailed?: boolean;
+  jobs?: JobInfo[];
+  search?: string;
+  onRetryThumbnail: (id: string) => Promise<string>;
   onContextMenu?: (
     event: React.MouseEvent,
     asset: Asset,
@@ -49,120 +56,198 @@ export const AssetTile = memo(function AssetTile({
   total,
   onSelect,
   onPreview,
-  onThumbnailError,
+  thumbnailFailed,
+  jobs,
+  search = "",
+  onRetryThumbnail,
   onContextMenu,
 }: Props) {
   recordRender("tile");
   const [hoverSession, setHoverSession] = useState<string | null>(null);
+  const [broken, setBroken] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [retryJob, setRetryJob] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const pendingRetry =
+    submitting ||
+    !!(
+      retryJob &&
+      jobs?.some(
+        (job) =>
+          job.id === retryJob &&
+          !["completed", "failed", "cancelled"].includes(job.state),
+      )
+    );
+  const thumbnail = asset.thumbnail
+    ? convertFileSrc(asset.thumbnail) + (retry ? "?retry=" + retry : "")
+    : null;
+  const failed =
+    !asset.missing &&
+    !pendingRetry &&
+    (thumbnail ? broken === thumbnail : thumbnailFailed);
+  const matches = matchingFields(asset, search);
+
+  async function retryThumbnail() {
+    if (thumbnail) {
+      setRetry((version) => version + 1);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      setRetryJob(await onRetryThumbnail(asset.id));
+    } catch (error) {
+      notifyError(String(error), "サムネイルを再試行できませんでした");
+    } finally {
+      setSubmitting(false);
+    }
+  }
   const format = asset.path
     .split(/[\\/]/)
     .at(-1)
     ?.match(/\.([^.]+)$/)?.[1]
     .toUpperCase();
   return (
-    <DraggableTile
-      asset={asset}
-      index={index}
-      disabled={disabled}
-      className={`tile ${view === "list" ? `asset-list ${index % 2 ? "list-stripe" : ""} ` : view === "masonry" ? "aspect-tile " : ""}${selected ? "selected" : ""}`}
-      role={view === "masonry" ? "option" : "gridcell"}
-      aria-selected={selected}
-      aria-colindex={view === "masonry" ? undefined : column + 1}
-      aria-posinset={view === "masonry" ? index + 1 : undefined}
-      aria-setsize={view === "masonry" ? total : undefined}
-      data-asset-id={asset.id}
-      onClick={(event) =>
-        onSelect(asset, index, {
-          toggle: event.ctrlKey || event.metaKey,
-          range: event.shiftKey,
-        })
-      }
-      onDoubleClick={() => {
-        // 環境設定 → コントロール → ダブルクリック.
-        if (useSettings.getState().saved.controls.doubleClick === "default_app")
-          void invoke("open_asset", { id: asset.id, reveal: false }).catch(() =>
-            onPreview(asset),
-          );
-        else onPreview(asset);
-      }}
-      onContextMenu={(event) => onContextMenu?.(event, asset, index)}
-    >
-      <div
-        className="picture"
-        onMouseEnter={() => {
+    <>
+      <DraggableTile
+        asset={asset}
+        index={index}
+        disabled={disabled}
+        className={`tile ${view === "list" ? `asset-list ${index % 2 ? "list-stripe" : ""} ` : view === "masonry" ? "aspect-tile " : ""}${selected ? "selected" : ""}`}
+        role={view === "masonry" ? "option" : "gridcell"}
+        aria-selected={selected}
+        aria-colindex={view === "masonry" ? undefined : column + 1}
+        aria-posinset={view === "masonry" ? index + 1 : undefined}
+        aria-setsize={view === "masonry" ? total : undefined}
+        data-asset-id={asset.id}
+        data-missing={asset.missing || undefined}
+        onClick={(event) =>
+          onSelect(asset, index, {
+            toggle: event.ctrlKey || event.metaKey,
+            range: event.shiftKey,
+          })
+        }
+        onDoubleClick={() => {
+          // 環境設定 → コントロール → ダブルクリック.
           if (
-            useSettings.getState().saved.controls.hoverAnimation &&
-            /\.(gif|png|apng)$/i.test(asset.path)
+            useSettings.getState().saved.controls.doubleClick === "default_app"
           )
-            setHoverSession(`${Date.now()}-${performance.now()}`);
+            void invoke("open_asset", { id: asset.id, reveal: false }).catch(
+              () => onPreview(asset),
+            );
+          else onPreview(asset);
         }}
-        onMouseLeave={() => setHoverSession(null)}
-        style={{
-          height:
-            view === "list"
-              ? Math.round((size * 32) / 170)
-              : (imageHeight ?? size),
-        }}
+        onContextMenu={(event) => onContextMenu?.(event, asset, index)}
       >
-        {format && !unlabelled.has(format) && (
-          <span className="format-label" aria-label={`ファイル形式 ${format}`}>
-            {format}
-          </span>
+        <div
+          className="picture"
+          onMouseEnter={() => {
+            if (
+              useSettings.getState().saved.controls.hoverAnimation &&
+              /\.(gif|png|apng)$/i.test(asset.path)
+            )
+              setHoverSession(`${Date.now()}-${performance.now()}`);
+          }}
+          onMouseLeave={() => setHoverSession(null)}
+          style={{
+            height:
+              view === "list"
+                ? Math.round((size * 32) / 170)
+                : (imageHeight ?? size),
+          }}
+        >
+          {format && !unlabelled.has(format) && (
+            <span
+              className="format-label"
+              aria-label={`ファイル形式 ${format}`}
+            >
+              {format}
+            </span>
+          )}
+          {thumbnail && !failed && !asset.missing ? (
+            <img
+              className="thumbnail-still"
+              loading="lazy"
+              draggable={false}
+              src={thumbnail}
+              alt=""
+              onError={() => setBroken(thumbnail)}
+            />
+          ) : (
+            <span
+              className="thumbnail-state"
+              data-state={
+                asset.missing ? "missing" : failed ? "failed" : "pending"
+              }
+              aria-label={
+                asset.missing
+                  ? "元ファイルが見つかりません"
+                  : failed
+                    ? "サムネイル生成に失敗"
+                    : "サムネイル生成待ち"
+              }
+            >
+              {asset.missing ? <Icon name="missing" /> : failed ? "!" : "▧"}
+            </span>
+          )}
+          {hoverSession && (
+            <HoverAnimation asset={asset} session={hoverSession} />
+          )}
+        </div>
+        <span className="asset-title">
+          {asset.kind === "video" && (
+            <small className="video-kind">
+              ▶ 動画
+              {asset.duration_ms != null
+                ? ` ${formatDuration(asset.duration_ms)}`
+                : ""}
+            </small>
+          )}
+          {matches.map((label) => (
+            <small key={label} className="annotation-match">
+              {label}で一致
+            </small>
+          ))}
+          {asset.annotation_match && (
+            <small className="annotation-match">注釈で一致</small>
+          )}
+          <span className="filename">{asset.name}</span>
+        </span>
+        <small className="asset-dimensions">
+          {asset.missing
+            ? "リンク切れ"
+            : asset.kind === "font"
+              ? "フォント"
+              : asset.kind === "document"
+                ? "ドキュメント"
+                : asset.kind === "sheet"
+                  ? "シート"
+                  : asset.kind === "audio"
+                    ? `♫ ${asset.duration_ms == null ? "音声" : `${formatDuration(asset.duration_ms)}`}`
+                    : `${asset.width} × ${asset.height}`}
+        </small>
+        {view === "list" && (
+          <>
+            <span className="list-extension">
+              {format?.toLowerCase() || "—"}
+            </span>
+            <span className="list-size">{formatFileSize(asset.size, 1)}</span>
+            <time className="list-added">
+              {asset.indexed_ms
+                ? formatDateTime(asset.indexed_ms, "compact")
+                : "—"}
+            </time>
+          </>
         )}
-        {asset.thumbnail ? (
-          <img
-            className="thumbnail-still"
-            loading="lazy"
-            draggable={false}
-            src={convertFileSrc(asset.thumbnail)}
-            alt=""
-            onError={() => onThumbnailError(asset.id)}
-          />
-        ) : (
-          <span>▧</span>
-        )}
-        {hoverSession && (
-          <HoverAnimation asset={asset} session={hoverSession} />
-        )}
-      </div>
-      <span className="asset-title">
-        {asset.kind === "video" && (
-          <small className="video-kind">
-            ▶ 動画
-            {asset.duration_ms != null
-              ? ` ${formatDuration(asset.duration_ms)}`
-              : ""}
-          </small>
-        )}
-        {asset.annotation_match && (
-          <small className="annotation-match">注釈で一致</small>
-        )}
-        <span className="filename">{asset.name}</span>
-      </span>
-      <small className="asset-dimensions">
-        {asset.missing
-          ? "リンク切れ"
-          : asset.kind === "font"
-            ? "フォント"
-            : asset.kind === "document"
-              ? "ドキュメント"
-              : asset.kind === "sheet"
-                ? "シート"
-                : asset.kind === "audio"
-                  ? `♫ ${asset.duration_ms == null ? "音声" : `${formatDuration(asset.duration_ms)}`}`
-                  : `${asset.width} × ${asset.height}`}
-      </small>
-      {view === "list" && (
-        <>
-          <span className="list-extension">{format?.toLowerCase() || "—"}</span>
-          <span className="list-size">{formatFileSize(asset.size, 1)}</span>
-          <time className="list-added">
-            {asset.indexed_ms
-              ? formatDateTime(asset.indexed_ms, "compact")
-              : "—"}
-          </time>
-        </>
+      </DraggableTile>
+      {failed && !disabled && (
+        <button
+          className="thumbnail-retry"
+          onClick={() => void retryThumbnail()}
+          title="サムネイルを再試行"
+        >
+          再試行
+        </button>
       )}
-    </DraggableTile>
+    </>
   );
 });

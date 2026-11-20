@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { Icon } from "../Icon";
 import { usePreferences } from "../store";
 import "./toolbar.css";
@@ -17,6 +18,8 @@ const sortLabels: Partial<Record<Sort, string>> = {
 };
 
 export function Toolbar({
+  jobFailureCount,
+  onOpenJobFailures,
   reader,
   onCloseReader,
   title,
@@ -28,6 +31,11 @@ export function Toolbar({
   activeFilters,
   onToggleFilterBar,
   searchText,
+  appliedSearch,
+  updating,
+  searchInput,
+  onSearchEscape,
+  onToggleInspector,
   onSearchText,
   onRegisterFiles,
   onSelectAll,
@@ -38,6 +46,8 @@ export function Toolbar({
 }: {
   /** The PDF or font shown in the centre pane, which replaces the library controls. */
   reader: Asset | null;
+  jobFailureCount: number;
+  onOpenJobFailures: () => void;
   onCloseReader: () => void;
   title: string;
   titleHint: string;
@@ -53,6 +63,11 @@ export function Toolbar({
   activeFilters: number;
   onToggleFilterBar: () => void;
   searchText: string;
+  appliedSearch: string;
+  updating: boolean;
+  searchInput: RefObject<HTMLInputElement | null>;
+  onSearchEscape: () => void;
+  onToggleInspector: () => void;
   onSearchText: (text: string) => void;
   onRegisterFiles: () => void;
   onSelectAll: () => void;
@@ -102,8 +117,17 @@ export function Toolbar({
         </button>
       </nav>
       <div className="location-title" title={titleHint}>
-        <strong>{title}</strong>
-        {total !== undefined && <small>{total.toLocaleString()}</small>}
+        <strong>
+          {title}
+          {appliedSearch && ` › 「${appliedSearch}」`}
+        </strong>
+        {total !== undefined && (
+          <small>
+            {total.toLocaleString()}
+            {appliedSearch ? " 件" : ""}
+          </small>
+        )}
+        {updating && <small role="status">読み込み中…</small>}
       </div>
       <span className="toolbar-spacer" />
       <div
@@ -231,6 +255,24 @@ export function Toolbar({
           </div>
         </details>
         {plugins}
+        {jobFailureCount > 0 && (
+          <button
+            className="header-icon job-warning"
+            aria-label="処理の失敗を表示"
+            title={"処理の失敗 " + jobFailureCount + " 件"}
+            onClick={onOpenJobFailures}
+          >
+            !
+          </button>
+        )}
+        <button
+          className="header-icon"
+          aria-label="情報パネルを切り替え"
+          title="情報パネルを切り替え"
+          onClick={onToggleInspector}
+        >
+          <Icon name="list" />
+        </button>
         <button
           aria-label="絞り込み"
           title="フィルター"
@@ -242,8 +284,25 @@ export function Toolbar({
         </button>
       </div>
       <div className="library-search" data-tauri-drag-region="false">
-        <Icon name="search" />
+        <button
+          type="button"
+          aria-label="検索欄を開く"
+          onClick={() => {
+            searchInput.current?.focus();
+            searchInput.current?.select();
+          }}
+        >
+          <Icon name="search" />
+        </button>
         <input
+          ref={searchInput}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              onSearchEscape();
+            }
+          }}
           aria-label="画像を検索"
           placeholder="検索"
           value={searchText}

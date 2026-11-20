@@ -387,6 +387,53 @@ impl Catalog {
             first_id: ids.first().cloned(),
         })
     }
+    /// Sets a rating in one transaction, returning the previous ratings grouped by value.
+    pub async fn rate_selection(&self, selection: Selection, rating: i32) -> Result<Vec<Vec<String>>> {
+        ensure!((0..=5).contains(&rating), "評価は0〜5です");
+        let _guard = self.mutation_gate.write().await;
+        let ids = self.resolve_selection(&selection).await?;
+        let mut previous = vec![Vec::new(); 6];
+        let mut tx = self.db.begin().await?;
+        for chunk in ids.chunks(500) {
+            let mut query = QueryBuilder::new("UPDATE assets SET rating=");
+            query.push_bind(rating).push(" WHERE rating<>").push_bind(rating)
+                .push(" AND id IN (");
+            binds(&mut query, chunk);
+            // UPDATE RETURNING only exposes the new values. Read the old ones in
+            // the same transaction while the catalog mutation gate is held.
+            let mut select = QueryBuilder::new("SELECT id,rating FROM assets WHERE rating<>");
+            select.push_bind(rating).push(" AND id IN (");
+            binds(&mut select, chunk);
+            for row in select.build().fetch_all(&mut *tx).await? {
+                let old: i32 = row.get("rating");
+                if let Some(group) = previous.get_mut(old as usize) {
+                    group.push(row.get::<String, _>("id"));
+                }
+            }
+            query.build().execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(previous)
+    }
+
+    pub async fn undo_rating(&self, expected: i32, previous: Vec<Vec<String>>) -> Result<u32> {
+        ensure!((0..=5).contains(&expected) && previous.len() == 6, "評価は0〜5です");
+        let _guard = self.mutation_gate.write().await;
+        let mut tx = self.db.begin().await?;
+        let mut changed = 0;
+        for (rating, ids) in previous.iter().enumerate() {
+            for chunk in ids.chunks(500) {
+                let mut query = QueryBuilder::new("UPDATE assets SET rating=");
+                query.push_bind(rating as i32).push(" WHERE rating=").push_bind(expected)
+                    .push(" AND id IN (");
+                binds(&mut query, chunk);
+                changed += query.build().execute(&mut *tx).await?.rows_affected();
+            }
+        }
+        tx.commit().await?;
+        Ok(changed as u32)
+    }
+
     pub async fn update_selection(
         &self,
         selection: Selection,

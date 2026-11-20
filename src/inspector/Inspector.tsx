@@ -41,6 +41,7 @@ function useSteadyPanels(found: PluginInfo[]) {
 
 export function Inspector({
   asset,
+  search,
   selection,
   selectedCount,
   contentKey,
@@ -53,6 +54,7 @@ export function Inspector({
 }: {
   /** The single selected file, or null for none or several. */
   asset: Asset | null;
+  search: string;
   selection: Selection;
   selectedCount: number;
   /** Changes whenever the selection changes so stale edit fields are discarded. */
@@ -91,22 +93,16 @@ export function Inspector({
           {asset ? (
             <MetadataEditor
               asset={asset}
+              search={search}
               onPreview={() => onPreview(asset)}
               onSave={async (edited) => {
-                try {
-                  await invoke("update_metadata", { ...edited });
-                  // The selection may already have moved on, so refresh by query
-                  // instead of pushing this file back as the selected one.
-                  await Promise.all(
-                    ["assets", "tags", "singleAsset"].map((key) =>
-                      qc.invalidateQueries({ queryKey: [key] }),
-                    ),
-                  );
-                  return true;
-                } catch (e) {
-                  onError(String(e));
-                  return false;
-                }
+                await invoke("update_metadata", { ...edited });
+                // The selection can change while the write is in flight.
+                void Promise.all(
+                  ["assets", "tags", "singleAsset"].map((key) =>
+                    qc.invalidateQueries({ queryKey: [key] }),
+                  ),
+                );
               }}
             />
           ) : selectedCount > 1 ? (

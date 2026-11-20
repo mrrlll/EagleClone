@@ -23,6 +23,11 @@ const kindNames = {
 };
 const terminal = (state: JobState) =>
   ["completed", "cancelled", "failed"].includes(state);
+export const jobsQuery = {
+  queryKey: ["jobs"],
+  queryFn: () => invoke("list_jobs"),
+};
+
 export function JobsPanel({
   onError,
   onDuplicates,
@@ -34,8 +39,7 @@ export function JobsPanel({
   const previous = useRef("");
   const delivered = useRef(new Set<string>());
   const query = useQuery({
-    queryKey: ["jobs"],
-    queryFn: () => invoke("list_jobs"),
+    ...jobsQuery,
     refetchInterval: 750,
   });
   const signature = JSON.stringify(
@@ -81,7 +85,7 @@ export function JobsPanel({
     }
   }
   return (
-    <details className="jobs">
+    <details className="jobs" id="background-jobs">
       <summary aria-live="polite">
         {active.length
           ? `処理中 ${active.length} 件`
@@ -100,6 +104,21 @@ export function JobsPanel({
             <progress max={Math.max(1, job.total)} value={job.done} />
             <span>
               {job.done} / {job.total}
+              {!terminal(job.state) && job.done > 0 && job.done < job.total && (
+                <>
+                  {" "}
+                  · 残り約{" "}
+                  {Math.max(
+                    1,
+                    Math.ceil(
+                      ((Date.now() - job.created_ms) * (job.total - job.done)) /
+                        job.done /
+                        1000,
+                    ),
+                  )}{" "}
+                  秒
+                </>
+              )}
             </span>
             {terminal(job.state) ? (
               <>
@@ -122,7 +141,19 @@ export function JobsPanel({
                 <summary>失敗 {job.failure_count} 件</summary>
                 {job.failures.map((f, i) => (
                   <p key={i}>
-                    {f.path}
+                    {f.path && (
+                      <button
+                        title="エクスプローラーでファイルの場所を表示"
+                        onClick={() =>
+                          void invoke("reveal_job_failure", {
+                            id: job.id,
+                            index: i,
+                          }).catch((error) => onError(String(error)))
+                        }
+                      >
+                        {f.path}
+                      </button>
+                    )}
                     <br />
                     {f.message}
                   </p>

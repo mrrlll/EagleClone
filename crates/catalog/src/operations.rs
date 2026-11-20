@@ -147,6 +147,15 @@ fn owns_destination(item: &JournalItem, target: &Path) -> bool {
                 .as_ref()
                 .is_some_and(|s| item.copied_hash.is_some() && s.identity == identity))
 }
+fn rename_reached_target(item: &JournalItem, target: &Path) -> Result<bool> {
+    if !target.try_exists()? || !owns_destination(item, target) {
+        return Ok(false);
+    }
+    // Windows resolves both spellings of a case-only rename before and after
+    // the move. Compare the directory entry's spelling, not lookup success.
+    Ok(target.canonicalize()?.file_name() == target.file_name())
+}
+
 #[cfg(windows)]
 fn delete_verified_source(
     source: &Path,
@@ -350,6 +359,22 @@ impl Catalog {
             ),
             "実行中の操作は終了後に確認してください"
         );
+        if plan.kind == "rename" && plan.state == OperationState::NeedsReview {
+            // A failed catalog update can leave the file already at its destination.
+            let payload: String = sqlx::query_scalar(
+                "SELECT payload FROM operation_items WHERE operation_id=? LIMIT 1",
+            )
+            .bind(id)
+            .fetch_one(&self.db)
+            .await?;
+            let item: JournalItem = serde_json::from_str(&payload)?;
+            if let Some(target) = item.public.target.as_ref() {
+                ensure!(
+                    !rename_reached_target(&item, Path::new(target))?,
+                    "ファイル名は変更済みです。未完了の操作から再試行してください"
+                );
+            }
+        }
         self.operation_state(id, OperationState::Cancelled).await
     }
     pub async fn plan_operation(&self, request: OperationRequest) -> Result<OperationPlan> {
@@ -635,7 +660,10 @@ impl Catalog {
                 .context("操作前の情報がありません")?;
             // An interrupted same-volume move can be identified without deleting any files.
             if let Some(target) = &target {
-                if !source.try_exists()? && target.try_exists()? && owns_destination(item, target) {
+                let moved = !source.try_exists()? && target.try_exists()? && owns_destination(item, target);
+                let case_only = kind == "rename" && source != *target
+                    && source.to_string_lossy().eq_ignore_ascii_case(&target.to_string_lossy());
+                if moved || (case_only && rename_reached_target(item, target)?) {
                     self.set_asset_path(&item.public.asset_id, target).await?;
                     item.public.state = OperationState::Completed;
                     item.public.message = None;
@@ -1019,6 +1047,42 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn rename_that_moved_on_disk_cannot_be_cancelled_and_can_resume() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("before.png");
+        image::RgbaImage::new(20, 30).save(&source)?;
+        let cat = Catalog::open(&dir.path().join("data")).await?;
+        cat.register(vec![source.to_string_lossy().into()]).await?;
+        let id = cat.query("".into(), 0, None).await?.items[0].id.clone();
+        let plan = cat.plan_operation(OperationRequest::Rename {
+            asset_id: id.clone(), filename: "after.png".into(),
+        }).await?;
+        let target = PathBuf::from(plan.items[0].target.as_ref().unwrap());
+        std::fs::rename(&source, &target)?;
+        cat.operation_state(&plan.id, OperationState::NeedsReview).await?;
+        assert!(cat.cancel_operation(&plan.id).await.is_err());
+        assert_eq!(cat.execute_operation(&plan.id).await?.state, OperationState::Completed);
+        assert_eq!(cat.asset(&id).await?.path, target.to_string_lossy());
+        Ok(())
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn case_only_rename_can_cancel_until_the_directory_entry_changes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("before.png");
+        image::RgbaImage::new(20, 30).save(&source)?;
+        let cat = Catalog::open(&dir.path().join("data")).await?;
+        cat.register(vec![source.to_string_lossy().into()]).await?;
+        let id = cat.query("".into(), 0, None).await?.items[0].id.clone();
+        let plan = cat.plan_operation(OperationRequest::Rename {
+            asset_id: id, filename: "BEFORE.png".into(),
+        }).await?;
+        cat.operation_state(&plan.id, OperationState::NeedsReview).await?;
+        cat.cancel_operation(&plan.id).await?;
+        assert_eq!(cat.operation(&plan.id).await?.state, OperationState::Cancelled);
+        Ok(())
+    }
     async fn prepared() -> Result<(
         tempfile::TempDir,
         Catalog,

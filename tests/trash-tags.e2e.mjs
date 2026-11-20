@@ -99,8 +99,7 @@ async function menuItem(label) {
   await menu.waitForDisplayed();
   for (const item of await menu.$$("button[role=menuitem]"))
     // Items without an icon start with an empty spacer span; read the label.
-    if ((await item.$("span:not(.context-icon-space)").getText()) === label)
-      return item;
+    if ((await item.$(".context-label").getText()) === label) return item;
   throw Error(`no menu item ${label}`);
 }
 async function confirm(action) {
@@ -215,10 +214,23 @@ try {
   );
   const toast = await browser.$(".toast");
   await toast.waitForDisplayed();
-  assert.match(await toast.getText(), /1 件をゴミ箱に移動しました/);
+  assert.match(await toast.getText(), /1 件をライブラリのゴミ箱に移しました/);
   await toast.$("button=元に戻す").click();
   await waitTiles(everything, "after undo");
   await browser.waitUntil(async () => (await navCount("ゴミ箱")) === "");
+
+  const rated = await tile("Poster wide.svg");
+  await rated.click();
+  const ratedId = await rated.getAttribute("data-asset-id");
+  await browser.keys("4");
+  await browser.waitUntil(
+    async () => (await ipc("get_asset", { id: ratedId })).rating === 4,
+  );
+  await browser.keys(["Control", "z", "Null"]);
+  await browser.waitUntil(
+    async () => (await ipc("get_asset", { id: ratedId })).rating === 0,
+  );
+  report.checks.push("numeric rating and Ctrl+Z restore the original metadata");
 
   // Delete again; this time restore from the trash view instead.
   await (await tile("Poster wide.svg")).click();
@@ -243,12 +255,17 @@ try {
   for (const name of ["Poster tall.svg", "Sketch tall.svg"]) {
     await browser.waitUntil(async () => (await tileNames()).includes(name));
     await (await tile(name)).click({ button: "right" });
-    await (await menuItem("ゴミ箱に移動")).click();
+    await (await menuItem("ライブラリから外す（ゴミ箱へ）")).click();
     // The list reloads after each move; wait before reaching for the next file.
     await browser.waitUntil(async () => !(await tileNames()).includes(name));
   }
   await waitTiles(
-    ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
+    [
+      "Poster square.svg",
+      "Poster wide.svg",
+      "Sketch square.svg",
+      "Sketch wide.svg",
+    ],
     "two trashed",
   );
   await (await navRow("ゴミ箱")).click();
@@ -424,16 +441,18 @@ try {
   // Double-clicking a tag opens its files.
   await (await tagRow("poster")).doubleClick();
   await waitTiles(["Poster square.svg", "Poster wide.svg"], "opened tag");
-  assert.equal(
-    await browser.$(".location-title strong").getText(),
-    "# poster",
-  );
+  assert.equal(await browser.$(".location-title strong").getText(), "# poster");
   report.checks.push("double-clicking a tag opens its files");
 
   // Recently used: opening a file in the preview puts it in 最近使用.
   await (await navRow("すべて")).click();
   await waitTiles(
-    ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
+    [
+      "Poster square.svg",
+      "Poster wide.svg",
+      "Sketch square.svg",
+      "Sketch wide.svg",
+    ],
     "back to all",
   );
   await (await tile("Sketch wide.svg")).doubleClick();
@@ -451,7 +470,12 @@ try {
       (await browser.$(".location-title strong").getText()) === "ランダム",
   );
   await waitTiles(
-    ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
+    [
+      "Poster square.svg",
+      "Poster wide.svg",
+      "Sketch square.svg",
+      "Sketch wide.svg",
+    ],
     "random view",
   );
   // The order survives leaving and coming back; only 更新 (or R) reshuffles.
@@ -464,7 +488,12 @@ try {
   const before = (await order()).join("|");
   await (await navRow("すべて")).click();
   await waitTiles(
-    ["Poster square.svg", "Poster wide.svg", "Sketch square.svg", "Sketch wide.svg"],
+    [
+      "Poster square.svg",
+      "Poster wide.svg",
+      "Sketch square.svg",
+      "Sketch wide.svg",
+    ],
     "left random",
   );
   await (await navRow("ランダム")).click();

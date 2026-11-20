@@ -14,11 +14,41 @@ export type PaletteItem = MenuItem & { detail?: string };
 
 const resultLimit = 80;
 
-export function paletteMatches(items: PaletteItem[], query: string) {
+const recentKey = "eagleclone.palette.recent";
+const itemKey = ({ id, label, detail }: PaletteItem) =>
+  JSON.stringify([id, label, detail]);
+
+function recentItems(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
+    return Array.isArray(value)
+      ? value
+          .filter((item): item is string => typeof item === "string")
+          .slice(0, 20)
+      : [];
+  } catch {
+    // The palette still works when local preferences are unavailable.
+    return [];
+  }
+}
+
+export function paletteMatches(
+  items: PaletteItem[],
+  query: string,
+  recent: string[] = [],
+) {
   const needle = normalizeMenuText(query);
+  const priority = new Map(recent.map((key, index) => [key, index]));
+  const ordered = priority.size
+    ? [...items].sort(
+        (a, b) =>
+          (priority.get(itemKey(a)) ?? Infinity) -
+          (priority.get(itemKey(b)) ?? Infinity),
+      )
+    : items;
   const exact: PaletteItem[] = [];
   const others: PaletteItem[] = [];
-  for (const item of items) {
+  for (const item of ordered) {
     if (item.disabled || !item.run) continue;
     if (needle && normalizeMenuText(item.label) === needle) exact.push(item);
     else if (
@@ -55,13 +85,28 @@ export function CommandPalette({
   const input = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const active = useRef<HTMLDivElement>(null);
-  const matches = useMemo(() => paletteMatches(items, query), [items, query]);
+  const [recent] = useState(recentItems);
+  const matches = useMemo(
+    () => paletteMatches(items, query, recent),
+    [items, query, recent],
+  );
   const index = Math.min(cursor, matches.length - 1);
   useEffect(() => {
     active.current?.scrollIntoView({ block: "nearest" });
   }, [index, matches[index]?.id]);
 
   function choose(item: PaletteItem) {
+    const key = itemKey(item);
+    try {
+      localStorage.setItem(
+        recentKey,
+        JSON.stringify(
+          [key, ...recent.filter((entry) => entry !== key)].slice(0, 20),
+        ),
+      );
+    } catch {
+      // Recent items are only a convenience.
+    }
     onClose();
     runMenuAction(item, onError);
   }

@@ -60,6 +60,7 @@ export function ContextActions({
   inTrash,
   inImports,
   onTrashAction,
+  onRate,
 }: {
   target: ContextTarget | null;
   palette: {
@@ -82,6 +83,7 @@ export function ContextActions({
   inTrash: boolean;
   /** The list is showing 「インポート」. */
   inImports: boolean;
+  onRate: (rating: number, selection: Selection) => Promise<void>;
   onTrashAction: (
     action: "trash" | "restore" | "purge",
     selection: Selection,
@@ -297,13 +299,8 @@ export function ContextActions({
             id: String(rating),
             label: rating ? "★".repeat(rating) : "評価を解除",
             icon: "star",
-            run: async () => {
-              await invoke("update_selection", {
-                selection,
-                patch: { name: null, note: null, tags: null, rating },
-              });
-              await refresh();
-            },
+            shortcut: String(rating),
+            run: () => onRate(rating, selection),
           })),
         },
       ],
@@ -392,11 +389,13 @@ export function ContextActions({
             }
           : {
               ...menuAction("trash", () => onTrashAction("trash", selection)),
+              detail: "元ファイルは元の場所に残ります",
               icon: "trash" as const,
             },
         {
           id: "trash",
-          label: "元ファイルをごみ箱へ移動…",
+          label: "元ファイルを Windows のごみ箱へ…",
+          detail: "Windows 上で元ファイルを移動します",
           icon: "trash",
           danger: true,
           run: () => operation("trash"),

@@ -1,3 +1,4 @@
+import { notifyError } from "../app/useNotifications";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
@@ -58,7 +59,9 @@ export default function DocumentReader({
   const openAssetRef = useRef(onOpenAsset);
   openAssetRef.current = onOpenAsset;
   const close = useCallback(() => {
-    void autosave.flush().finally(() => closeRef.current());
+    void autosave.flush().then((ok) => {
+      if (ok) closeRef.current();
+    });
   }, [autosave]);
 
   useEffect(() => {
@@ -69,7 +72,11 @@ export default function DocumentReader({
         if (disposed || !host.current) return;
         text.current = file.text;
         revision.current = file.revision;
-        setInfo({ encoding: file.encoding, crlf: file.crlf, readOnly: file.read_only });
+        setInfo({
+          encoding: file.encoding,
+          crlf: file.crlf,
+          readOnly: file.read_only,
+        });
         view.current?.destroy();
         view.current = new EditorView({
           parent: host.current,
@@ -89,7 +96,9 @@ export default function DocumentReader({
                   ),
                 // Save first, so coming back finds the edits on disk.
                 openAsset: (id) =>
-                  void autosave.flush().finally(() => openAssetRef.current(id)),
+                  void autosave.flush().then((ok) => {
+                    if (ok) openAssetRef.current(id);
+                  }),
                 resolve: (refs) =>
                   invoke("resolve_document_refs", { id: asset.id, refs }),
               },
@@ -141,7 +150,9 @@ export default function DocumentReader({
           if (revision.current && file.revision !== revision.current)
             setLoadKey((k) => k + 1);
         })
-        .catch(() => {});
+        .catch((e) =>
+          notifyError(String(e), "文書の変更を確認できませんでした"),
+        );
     };
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
@@ -155,7 +166,9 @@ export default function DocumentReader({
     const current = view.current;
     if (!current) return;
     try {
-      const pretty = JSON.stringify(JSON.parse(current.state.doc.toString()), null, 2) + "\n";
+      const pretty =
+        JSON.stringify(JSON.parse(current.state.doc.toString()), null, 2) +
+        "\n";
       current.dispatch({
         changes: { from: 0, to: current.state.doc.length, insert: pretty },
       });
@@ -171,7 +184,11 @@ export default function DocumentReader({
     >
       <div className="document-bar">
         <span className="document-format">
-          {format === "markdown" ? "Markdown" : format === "json" ? "JSON" : "テキスト"}
+          {format === "markdown"
+            ? "Markdown"
+            : format === "json"
+              ? "JSON"
+              : "テキスト"}
         </span>
         {info && (
           <small>
@@ -184,8 +201,8 @@ export default function DocumentReader({
         )}
         <button
           onClick={() =>
-            void invoke("open_asset", { id: asset.id, reveal: false }).catch((e) =>
-              setError(String(e instanceof Error ? e.message : e)),
+            void invoke("open_asset", { id: asset.id, reveal: false }).catch(
+              (e) => setError(String(e instanceof Error ? e.message : e)),
             )
           }
         >

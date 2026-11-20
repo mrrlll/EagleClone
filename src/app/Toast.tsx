@@ -1,38 +1,54 @@
 import { useEffect } from "react";
+import {
+  dismissToast,
+  useNotifications,
+  type ToastMessage,
+} from "./useNotifications";
 
-export interface ToastMessage {
-  /** Changes for every new message, so the timer restarts. */
-  id: number;
-  text: string;
-  /** An optional follow-up such as 「元に戻す」. */
-  action?: { label: string; run: () => void };
-}
-
-/** A short notice at the bottom of the list that clears itself. */
-export function Toast({
-  toast,
-  onDismiss,
-}: {
-  toast: ToastMessage;
-  onDismiss: () => void;
-}) {
+function Toast({ toast }: { toast: ToastMessage }) {
+  const { id, kind, action, detail } = toast;
   useEffect(() => {
-    const timer = setTimeout(onDismiss, toast.action ? 8000 : 4000);
+    if (kind === "error") return;
+    const timer = setTimeout(() => dismissToast(id), action ? 8000 : 4000);
     return () => clearTimeout(timer);
-  }, [toast.id, onDismiss, toast.action]);
+  }, [id, kind, action]);
   return (
-    <div className="toast" role="status">
+    <div
+      className="toast"
+      data-kind={kind}
+      role={kind === "error" ? "alert" : "status"}
+    >
       <span>{toast.text}</span>
-      {toast.action && (
+      {detail && (
+        <details>
+          <summary>詳しく</summary>
+          <p>{detail}</p>
+        </details>
+      )}
+      {action && (
         <button
           onClick={() => {
-            toast.action!.run();
-            onDismiss();
+            action.run();
+            dismissToast(id);
           }}
         >
-          {toast.action.label}
+          {action.label}
         </button>
       )}
+      <button aria-label="通知を閉じる" onClick={() => dismissToast(id)}>
+        ×
+      </button>
+    </div>
+  );
+}
+
+export function ToastStack() {
+  const messages = useNotifications((state) => state.messages);
+  return (
+    <div className="toast-stack">
+      {messages.map((toast) => (
+        <Toast key={toast.id} toast={toast} />
+      ))}
     </div>
   );
 }

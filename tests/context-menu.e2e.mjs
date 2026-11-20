@@ -118,7 +118,7 @@ try {
   await browser.saveScreenshot(join(run, "file-menu.png"));
   await menu().$('[aria-label="メニューの操作を検索"]').setValue("評価");
   await menu().$("button=評価").click();
-  await menu().$("button=★★★").click();
+  await menu().$("span=★★★").click();
   await browser.waitUntil(
     async () => (await ipc("get_asset", { id: assets[0].id })).rating === 3,
   );
@@ -157,11 +157,11 @@ try {
       (await ipc("get_asset", { id: assets[2].id })).name === "表示名の確認",
   );
   await tile(assets[2].id).click({ button: "right" });
-  await menu().$("button*=ごみ箱へ移動").click();
+  await menu().$("button*=元ファイルを Windows のごみ箱へ").click();
   await browser.$(".operation-dialog").waitForDisplayed();
   await browser
     .$(".operation-dialog")
-    .$("button=ごみ箱へ移動する")
+    .$("button=Windows のごみ箱へ移動する")
     .waitForEnabled();
   assert.ok((await stat(assets[2].path)).isFile());
   await browser.$(".operation-dialog .dialog-close").click();
@@ -193,7 +193,11 @@ try {
   await browser.waitUntil(async () => (await heading()).includes("(4)"));
   // The checkbox at the top right is the same setting as the menu item.
   const recursiveBox = () => browser.$(".subfolder-recursive input");
-  assert.equal(await recursiveBox().isSelected(), true, "checkbox follows the menu");
+  assert.equal(
+    await recursiveBox().isSelected(),
+    true,
+    "checkbox follows the menu",
+  );
   await browser.$(".subfolder-recursive").click();
   await browser.waitUntil(async () => !(await heading()).includes("(4)"), {
     timeoutMsg: "only direct files after unchecking",
@@ -206,9 +210,14 @@ try {
   // parent opens with its subfolders again.
   await browser.$('[aria-label="Childを開く"]').doubleClick();
   await browser.waitUntil(
-    async () => (await browser.$(".location-title strong").getText()) === "Child",
+    async () =>
+      (await browser.$(".location-title strong").getText()) === "Child",
   );
-  assert.equal(await browser.$(".subfolder-recursive").isExisting(), false, "no checkbox without subfolders");
+  assert.equal(
+    await browser.$(".subfolder-recursive").isExisting(),
+    false,
+    "no checkbox without subfolders",
+  );
   await browser
     .$('[aria-label="参照フォルダ"]')
     .$("button*=References")
@@ -228,7 +237,8 @@ try {
   await browser.waitUntil(async () => (await title()) === "Child");
   await back().click();
   await browser.waitUntil(
-    async () => (await title()) === "References" && (await heading()).includes("(4)"),
+    async () =>
+      (await title()) === "References" && (await heading()).includes("(4)"),
     { timeoutMsg: "back to References with its subfolders' files" },
   );
   if (await back().isEnabled()) {
@@ -248,14 +258,22 @@ try {
     async () =>
       browser.execute(() => {
         const images = [
-          ...document.querySelectorAll('[aria-label="Childを開く"] .folder-preview'),
+          ...document.querySelectorAll(
+            '[aria-label="Childを開く"] .folder-preview',
+          ),
         ];
-        return images.length === 1 && images[0].complete && images[0].naturalWidth > 0;
+        return (
+          images.length === 1 &&
+          images[0].complete &&
+          images[0].naturalWidth > 0
+        );
       }),
     { timeoutMsg: "Child shows the thumbnail of Nested.svg" },
   );
   assert.equal(
-    await browser.$('[aria-label="New childを開く"] .folder-preview').isExisting(),
+    await browser
+      .$('[aria-label="New childを開く"] .folder-preview')
+      .isExisting(),
     false,
   );
   // Under the name: the files it holds directly, as in Eagle.
@@ -269,10 +287,18 @@ try {
   );
   // The tree only offers a toggle where there are subfolders.
   const tree = () => browser.$('[aria-label="参照フォルダ"]');
-  assert.ok(await tree().$('[aria-label="Referencesを折りたたむ"]').isExisting());
+  assert.ok(
+    await tree().$('[aria-label="Referencesを折りたたむ"]').isExisting(),
+  );
   await tree().$("button*=Child").waitForExist();
-  assert.equal(await tree().$('[aria-label="Childを展開"]').isExisting(), false);
-  assert.equal(await tree().$('[aria-label="New childを展開"]').isExisting(), false);
+  assert.equal(
+    await tree().$('[aria-label="Childを展開"]').isExisting(),
+    false,
+  );
+  assert.equal(
+    await tree().$('[aria-label="New childを展開"]').isExisting(),
+    false,
+  );
   await browser.saveScreenshot(join(run, "subfolder-previews.png"));
   report.checks.push(
     "subfolder cards show thumbnails from inside; tree has no toggle on folders without subfolders",
@@ -302,7 +328,13 @@ try {
           { type: "pointerMove", origin: await tile(id), x: 0, y: 0 },
           { type: "pointerDown", button: 0 },
           { type: "pause", duration: 150 },
-          { type: "pointerMove", origin: "pointer", x: 12, y: 0, duration: 150 },
+          {
+            type: "pointerMove",
+            origin: "pointer",
+            x: 12,
+            y: 0,
+            duration: 150,
+          },
           ...end,
           { type: "pause", duration: 400 },
           { type: "pointerUp", button: 0 },
@@ -323,7 +355,9 @@ try {
       ),
     { timeoutMsg: "drag inside the window adds to the folder" },
   );
-  const sizeBefore = (await ipc("collection_counts")).find((c) => c.id === board.id).count;
+  const sizeBefore = (await ipc("collection_counts")).find(
+    (c) => c.id === board.id,
+  ).count;
   await dragTile(assets[3].id, [
     { type: "pointerMove", origin: boardRow, x: 0, y: 0, duration: 300 },
     { type: "pointerMove", origin: "viewport", x: 0, y: 300, duration: 300 },
@@ -331,13 +365,18 @@ try {
   // In test mode the app writes the paths it would drag instead of starting
   // an OS drag (which would drop wherever the real cursor is).
   const dragLog = join(run, "library", "file-drags.log");
-  await browser.waitUntil(async () => (await readFile(dragLog, "utf8").catch(() => "")).length > 0, {
-    timeoutMsg: "edge of the window starts an OS drag",
-  });
+  await browser.waitUntil(
+    async () => (await readFile(dragLog, "utf8").catch(() => "")).length > 0,
+    {
+      timeoutMsg: "edge of the window starts an OS drag",
+    },
+  );
   const drags = (await readFile(dragLog, "utf8")).trim().split("\n");
   assert.equal(drags.length, 1, "one OS drag");
   // The dragged file, as Explorer expects it (no \\?\ prefix).
-  assert.deepEqual(drags[0].split("\t"), [assets[3].path.replace(/^\\\\\?\\/, "")]);
+  assert.deepEqual(drags[0].split("\t"), [
+    assets[3].path.replace(/^\\\\\?\\/, ""),
+  ]);
   assert.equal(
     (await ipc("collection_counts")).find((c) => c.id === board.id).count,
     sizeBefore,
@@ -373,7 +412,10 @@ try {
   assert.equal((await ipc("search_assets", { request: {} })).total, 0);
   await browser.waitUntil(
     async () =>
-      !(await browser.$('[aria-label="参照フォルダ"]').$("button*=References").isExisting()),
+      !(await browser
+        .$('[aria-label="参照フォルダ"]')
+        .$("button*=References")
+        .isExisting()),
     { timeoutMsg: "source gone from the sidebar" },
   );
   report.checks.push(

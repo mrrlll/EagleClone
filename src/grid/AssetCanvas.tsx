@@ -36,6 +36,7 @@ interface Props {
     imageHeight?: number,
   ) => ReactNode;
   empty: ReactNode;
+  updating?: boolean;
   sort?: import("../generated/Sort").Sort;
   descending?: boolean;
   onSort?: (sort: import("../generated/Sort").Sort) => void;
@@ -60,6 +61,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       onError,
       renderItem,
       empty,
+      updating,
       sort,
       descending,
       onSort,
@@ -219,6 +221,8 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
         className={`canvas${masonry ? " masonry" : ""}${view === "list" ? " list-canvas" : ""}`}
         role={masonry ? "listbox" : "grid"}
         aria-label="画像一覧"
+        aria-busy={updating}
+        data-updating={updating || undefined}
         aria-multiselectable="true"
         tabIndex={0}
         onKeyDown={onKeyDown}
@@ -231,19 +235,37 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
         }
       >
         {view === "list" && (
-          <div className="asset-list-header">
+          <div className="asset-list-header" role="row">
             <span />
-            <button onClick={() => onSort?.("name")}>
-              名前 {sort === "name" ? (descending ? "↓" : "↑") : ""}
-            </button>
-            <button onClick={() => onSort?.("width")}>解像度</button>
-            <span>拡張子</span>
-            <button onClick={() => onSort?.("size")}>
-              ファイルサイズ {sort === "size" ? (descending ? "↓" : "↑") : ""}
-            </button>
-            <button onClick={() => onSort?.("added")}>
-              追加日 {sort === "added" ? (descending ? "↓" : "↑") : ""}
-            </button>
+            {(
+              [
+                ["name", "名前"],
+                ["width", "解像度"],
+                [null, "拡張子"],
+                ["size", "ファイルサイズ"],
+                ["added", "追加日"],
+              ] as const
+            ).map(([key, label]) => (
+              <span
+                role="columnheader"
+                key={label}
+                aria-sort={
+                  key && sort === key
+                    ? descending
+                      ? "descending"
+                      : "ascending"
+                    : undefined
+                }
+              >
+                {key ? (
+                  <button onClick={() => onSort?.(key)}>
+                    {label} {sort === key ? (descending ? "↓" : "↑") : ""}
+                  </button>
+                ) : (
+                  label
+                )}
+              </span>
+            ))}
           </div>
         )}
         {items.length === 0 ? (

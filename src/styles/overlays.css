@@ -380,12 +380,18 @@
 }
 
 /* Self-clearing notice with an optional action. */
-.toast {
+.toast-stack {
   position: fixed;
+  bottom: 24px;
   left: 50%;
-  bottom: var(--space-5);
-  z-index: 70;
   transform: translateX(-50%);
+  z-index: 120;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: min(560px, 85vw);
+}
+.toast {
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -412,4 +418,14 @@
 }
 .toast button:hover:not(:disabled) {
   background: var(--bg-control);
+}
+
+.toast[data-kind="error"] { border-color: var(--danger); }
+.toast details { overflow-wrap: anywhere; }
+.toast details p { max-height: 140px; overflow: auto; }
+
+.context-detail {
+  display: block;
+  color: var(--fg-muted);
+  margin-top: 2px;
 }

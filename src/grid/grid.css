@@ -167,7 +167,7 @@
   font-size: var(--text-m);
   font-weight: var(--weight-label);
 }
-.asset-list-header > button {
+.asset-list-header > span > button {
   padding: 0;
   background: transparent;
   border: 0;
@@ -175,11 +175,12 @@
   font: inherit;
   text-align: right;
 }
-.asset-list-header > button:hover:not(:disabled) {
+.asset-list-header > span > button:hover:not(:disabled) {
   background: transparent;
   color: var(--fg);
 }
-.asset-list-header > button:nth-child(2) {
+.asset-list-header > span:nth-child(2),
+.asset-list-header > span:nth-child(2) > button {
   text-align: left;
 }
 .asset-list-header > span {
@@ -237,4 +238,32 @@
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.canvas[data-updating] .tile {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.tile[data-missing] .picture {
+  opacity: 0.55;
+}
+.thumbnail-state[data-state="failed"] {
+  color: var(--danger);
+}
+.thumbnail-retry {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  z-index: 1;
+  font-size: var(--text-s);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thumbnail-state[data-state="pending"] {
+    animation: thumbnail-pending 2s ease-in-out infinite alternate;
+  }
+}
+@keyframes thumbnail-pending {
+  to {
+    opacity: 0.4;
+  }
 }

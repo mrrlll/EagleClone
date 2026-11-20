@@ -12,7 +12,7 @@ import { renameAsset } from "./rename/renameStore";
 const names: Record<string, string> = {
   rename: "実ファイル名の変更",
   move: "元ファイルの移動",
-  trash: "ごみ箱へ移動",
+  trash: "Windows のごみ箱へ移動",
   relink: "リンク先の再指定",
 };
 const states: Record<OperationState, string> = {
@@ -20,7 +20,7 @@ const states: Record<OperationState, string> = {
   executing: "実行中",
   prepared: "コピー検証済み",
   moved: "移動済み",
-  trashed: "ごみ箱へ移動済み",
+  trashed: "Windows のごみ箱へ移動済み",
   completed: "完了",
   needs_review: "確認が必要",
   cancelled: "中止",
@@ -210,7 +210,7 @@ export function FileOperations({
           disabled={!count || busy}
           onClick={() => prepare({ kind: "trash_selection", selection })}
         >
-          ごみ箱へ…
+          Windows のごみ箱へ…
         </button>
         {asset?.missing && <button onClick={relink}>リンク先を再指定…</button>}
       </div>
@@ -264,7 +264,7 @@ export function FileOperations({
               {rename
                 ? "表示名と実ファイル名は別々に管理されます。"
                 : plan?.kind === "trash"
-                  ? "原本をごみ箱へ移動します。タグやメモは保持します。"
+                  ? "元ファイルを Windows のごみ箱に移します。タグやメモは保持します。"
                   : plan?.kind === "relink"
                     ? "選択した画像を元の項目へ結び直します。原本は移動しません。"
                     : "元ファイルの場所が変わります。内容を確認してから実行してください。"}
@@ -331,7 +331,7 @@ export function FileOperations({
                         {busy
                           ? "処理中…"
                           : plan.kind === "trash"
-                            ? "ごみ箱へ移動する"
+                            ? "Windows のごみ箱へ移動する"
                             : "確認して実行する"}
                       </button>
                     )}

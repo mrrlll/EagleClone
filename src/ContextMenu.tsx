@@ -7,6 +7,7 @@ export type MenuItem = {
   label: string;
   icon?: React.ComponentProps<typeof Icon>["name"];
   shortcut?: string;
+  detail?: string;
   disabled?: boolean;
   danger?: boolean;
   items?: MenuItem[];
@@ -174,7 +175,12 @@ export function ContextMenu({
                     ) : (
                       <span className="context-icon-space" />
                     )}
-                    <span>{item.label}</span>
+                    <span>
+                      <span className="context-label">{item.label}</span>
+                      {item.detail && (
+                        <small className="context-detail">{item.detail}</small>
+                      )}
+                    </span>
                     {item.shortcut && <small>{item.shortcut}</small>}
                     {item.items && <Icon name="chevron" />}
                   </button>

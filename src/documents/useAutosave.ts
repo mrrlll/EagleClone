@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NativeError } from "../ipc";
+import { notifyError } from "../app/useNotifications";
 
 export type SaveState = "saved" | "dirty" | "saving" | "conflict" | "error";
 
@@ -21,44 +22,58 @@ export function useAutosave(
   const dirty = useRef(false);
   const blocked = useRef(false);
   const timer = useRef<number | undefined>(undefined);
-  const running = useRef<Promise<void> | null>(null);
-
-  const run = useCallback(async (force = false): Promise<void> => {
-    window.clearTimeout(timer.current);
-    if (running.current) {
-      await running.current;
-      if (!dirty.current && !force) return;
-    }
-    if ((!dirty.current && !force) || (blocked.current && !force)) return;
-    dirty.current = false;
-    setState("saving");
-    const task = saveRef
-      .current(force)
-      .then(() => {
-        blocked.current = false;
-        setError("");
-        setState(dirty.current ? "dirty" : "saved");
-      })
-      .catch((e) => {
-        dirty.current = true;
-        if (e instanceof NativeError && e.code === "conflict") {
-          blocked.current = true;
-          setState("conflict");
-        } else {
-          setState("error");
-          setError(String(e instanceof Error ? e.message : e));
-        }
-      })
-      .finally(() => {
-        running.current = null;
-      });
-    running.current = task;
-    await task;
-    // Changes typed while saving get their own save.
-    if (dirty.current && !blocked.current) {
-      timer.current = window.setTimeout(() => void run(), delay);
-    }
-  }, [delay]);
+  const running = useRef<Promise<boolean> | null>(null);
+  const mounted = useRef(true);
+  const run = useCallback(
+    async (force = false, closing = false): Promise<boolean> => {
+      window.clearTimeout(timer.current);
+      // Each waiter must recheck the slot. A preceding waiter may have taken it.
+      while (running.current) {
+        if (!(await running.current) && !force) return false;
+      }
+      if (blocked.current && !force) return false;
+      if (!dirty.current && !force) return true;
+      dirty.current = false;
+      if (mounted.current) setState("saving");
+      const task = Promise.resolve()
+        .then(() => saveRef.current(force))
+        .then(
+          () => {
+            blocked.current = false;
+            if (mounted.current) {
+              setError("");
+              setState(dirty.current ? "dirty" : "saved");
+            }
+            return true;
+          },
+          (e) => {
+            dirty.current = true;
+            const conflict = e instanceof NativeError && e.code === "conflict";
+            blocked.current = conflict;
+            const detail = e instanceof Error ? e.message : String(e);
+            if (mounted.current) {
+              setError(detail);
+              setState(conflict ? "conflict" : "error");
+            }
+            if (!conflict || !mounted.current)
+              notifyError(detail, "文書を保存できませんでした");
+            return false;
+          },
+        )
+        .finally(() => {
+          running.current = null;
+        });
+      running.current = task;
+      const ok = await task;
+      if (ok && dirty.current && !blocked.current) {
+        if (closing || !mounted.current) return run(false, true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void run(), delay);
+      }
+      return ok;
+    },
+    [delay],
+  );
 
   const changed = useCallback(() => {
     dirty.current = true;
@@ -69,7 +84,7 @@ export function useAutosave(
   }, [delay, run]);
 
   /** Saves pending changes now (closing the document, switching files). */
-  const flush = useCallback(() => run(), [run]);
+  const flush = useCallback(() => run(false, true), [run]);
   /** Writes over the file on disk after a conflict. */
   const overwrite = useCallback(() => run(true), [run]);
   /** Forgets pending changes (the document was reloaded from disk). */
@@ -81,14 +96,23 @@ export function useAutosave(
     setState("saved");
   }, []);
 
-  useEffect(
-    () => () => {
-      // Leaving the document: write what is pending.
-      if (dirty.current && !blocked.current) void saveRef.current(false).catch(() => {});
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       window.clearTimeout(timer.current);
-    },
-    [],
-  );
+      if (dirty.current && blocked.current) {
+        notifyError(
+          "編集内容とディスク上の変更が競合しています",
+          "文書を保存できませんでした",
+        );
+      } else if (dirty.current || running.current) {
+        void flushRef.current();
+      }
+    };
+  }, []);
   return { state, error, changed, flush, overwrite, reset };
 }
 

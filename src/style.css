@@ -562,10 +562,10 @@ textarea:focus {
   display: grid;
   grid-template-columns:
     min(var(--sidebar-width, 220px), calc((100vw - 312px) * 0.42))
-    0px minmax(300px, 1fr) 0px min(
+    0px minmax(300px, 1fr) 0px var(--inspector-column, min(
       var(--inspector-width, 290px),
       calc((100vw - 312px) * 0.58)
-    );
+    ));
 }
 
 h1 {
@@ -740,4 +740,19 @@ button:focus-visible {
   overflow: hidden;
   flex: 1;
   text-align: right;
+}
+
+.app[data-inspector="closed"] {
+  --inspector-column: 140px;
+}
+.app[data-inspector="closed"] .inspector > :not(.inspector-heading) {
+  display: none;
+}
+@media (max-width: 1060px) {
+  .app[data-inspector="auto"] {
+    --inspector-column: 140px;
+  }
+  .app[data-inspector="auto"] .inspector > :not(.inspector-heading) {
+    display: none;
+  }
 }

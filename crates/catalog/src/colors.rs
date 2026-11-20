@@ -169,8 +169,8 @@ mod tests {
             assert_eq!(cat.matching_ids(&filter).await?, ["image"]);
         }
         let thumbnail = dir.path().join("palette.png");
-        image::RgbImage::from_fn(8, 1, |x, _| {
-            image::Rgb(if x < 6 { [240, 16, 80] } else { [16, 48, 208] })
+        image::RgbImage::from_fn(64, 64, |x, _| {
+            image::Rgb(if x < 48 { [240, 16, 80] } else { [16, 48, 208] })
         })
         .save(&thumbnail)?;
         sqlx::query("UPDATE assets SET thumbnail=? WHERE id='image'")

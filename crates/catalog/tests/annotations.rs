@@ -79,17 +79,30 @@ async fn annotation_search_indexes_legacy_layers_and_tracks_latest_save() -> Res
         assert!(page.items[0].annotation_match);
         assert_eq!(cat.matching_ids(&filter).await?, [id.clone()]);
     }
-    assert!(!cat.query("元画像".into(), 0, None).await?.items[0].annotation_match);
+    // The application combines the text with the active view and filters.
+    let search = |value: &str| {
+        cat.search(SearchRequest {
+            filter: Filter::All {
+                rules: vec![Filter::Text {
+                    value: value.into(),
+                }],
+            },
+            ..Default::default()
+        })
+    };
+    assert!(!search("元画像").await?.items[0].annotation_match);
     let mut edited = saved.clone();
     if let AnnotationGeometry::Label { text, .. } = &mut edited.shapes[0].geometry {
         *text = "書き直した色".into();
     }
     let edited = cat.save_annotation_layer(edited, false).await?;
-    assert_eq!(cat.query("色を修正".into(), 0, None).await?.total, 0);
-    assert_eq!(cat.query("書き直し".into(), 0, None).await?.total, 1);
+    assert_eq!(search("色を修正").await?.total, 0);
+    let page = search("書き直し").await?;
+    assert_eq!(page.total, 1);
+    assert!(page.items[0].annotation_match);
     cat.delete_annotation_layer(&id, &edited.id, edited.revision)
         .await?;
-    assert_eq!(cat.query("書き直し".into(), 0, None).await?.total, 0);
+    assert_eq!(search("書き直し").await?.total, 0);
     Ok(())
 }
 

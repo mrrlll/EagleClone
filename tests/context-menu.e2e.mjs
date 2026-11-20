@@ -118,7 +118,7 @@ try {
   await browser.saveScreenshot(join(run, "file-menu.png"));
   await menu().$('[aria-label="メニューの操作を検索"]').setValue("評価");
   await menu().$("button=評価").click();
-  await menu().$("button=★★★").click();
+  await menu().$("span=★★★").click();
   await browser.waitUntil(
     async () => (await ipc("get_asset", { id: assets[0].id })).rating === 3,
   );

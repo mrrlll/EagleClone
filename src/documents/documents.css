@@ -292,3 +292,41 @@
   background: rgba(255, 255, 255, 0.05);
   font-weight: 700;
 }
+
+.document-history {
+  position: relative;
+}
+.document-history-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: min(340px, 78vw);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-popover);
+}
+.document-history-panel ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-2);
+  max-height: 260px;
+  overflow: auto;
+}
+.document-history-panel li button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  text-align: left;
+}
+.document-history-panel button[aria-pressed="true"] {
+  background: var(--bg-control);
+  outline: 1px solid var(--accent-hover);
+}
+.document-history-panel small {
+  color: var(--fg-muted);
+}

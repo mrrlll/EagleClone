@@ -1,24 +1,11 @@
 import { matchExcerpt } from "../assetMatches";
-import { notifyError, notifySuccess } from "../app/useNotifications";
+import { createMetadataSaver, edits, same, type Edits } from "./metadataSave";
 import { formatDateTime, formatDuration, formatFileSize } from "../format";
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Icon } from "../Icon";
 import { TagField } from "../tags/TagPicker";
 import type { Asset } from "../generated/Asset";
-
-type Edits = Pick<Asset, "name" | "tags" | "note" | "rating">;
-const edits = ({ name, tags, note, rating }: Asset): Edits => ({
-  name,
-  tags,
-  note,
-  rating,
-});
-const same = (a: Edits, b: Edits) =>
-  a.name === b.name &&
-  a.tags === b.tags &&
-  a.note === b.note &&
-  a.rating === b.rating;
 
 /**
  * Name, note, tags and rating for one file. Changes are saved on their own
@@ -40,7 +27,6 @@ export function MetadataEditor({
   const latest = useRef({ asset, draft, onSave });
   latest.current = { asset, draft, onSave };
   const [saving, setSaving] = useState(false);
-  const queue = useRef(Promise.resolve());
   const mounted = useRef(true);
   // Adopt changes made elsewhere (bulk edit, drag onto a tag) unless the user is mid-edit.
   useEffect(() => {
@@ -48,22 +34,14 @@ export function MetadataEditor({
     setDraft((current) => (same(current, saved.current) ? incoming : current));
     saved.current = incoming;
   }, [asset]);
+  const [saveMetadata] = useState(() =>
+    createMetadataSaver(saved, (saving) => {
+      if (mounted.current) setSaving(saving);
+    }),
+  );
   function save(next: Edits) {
     const current = latest.current;
-    if (!next.name.trim()) return;
-    queue.current = queue.current.then(async () => {
-      if (same(next, saved.current)) return;
-      if (mounted.current) setSaving(true);
-      try {
-        await current.onSave({ ...current.asset, ...next });
-        saved.current = next;
-        notifySuccess("保存しました");
-      } catch (error) {
-        notifyError(String(error), "ファイル情報を保存できませんでした");
-      } finally {
-        if (mounted.current) setSaving(false);
-      }
-    });
+    void saveMetadata(current.asset, next, current.onSave);
   }
   useEffect(() => {
     const timer = setTimeout(() => save(draft), 600);

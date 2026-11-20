@@ -7,7 +7,7 @@
 use crate::{
     documents,
     error::{AppError, ErrorCode},
-    Catalog,
+    text_backups, Catalog,
 };
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -15,6 +15,8 @@ use std::{
     io::{Read, Seek, Write},
     path::Path,
 };
+
+pub use text_backups::DocumentBackup;
 
 const MAX_TEXT: u64 = 20 * 1024 * 1024;
 
@@ -87,6 +89,38 @@ impl Catalog {
         let bytes = documents::encode(&text, decoded.layout)?;
         self.write_original(id, &path, bytes, base.as_deref()).await
     }
+    pub async fn document_backups(&self, id: &str) -> Result<Vec<DocumentBackup>> {
+        let _guard = text_backups::GATE.lock().await;
+        let folder = self.directory.join("backups").join("documents");
+        let id = id.to_owned();
+        tokio::task::spawn_blocking(move || text_backups::list(&folder, &id)).await?
+    }
+
+    pub async fn restore_document_backup(
+        &self,
+        id: &str,
+        version: &str,
+        base: &str,
+    ) -> Result<String> {
+        let path = {
+            let _guard = self.mutation_gate.read().await;
+            self.validated_source(id).await?
+        };
+        ensure!(
+            documents::is_text(&path) || is_svg(&path),
+            "テキストファイルではありません"
+        );
+        let bytes = {
+            let _guard = text_backups::GATE.lock().await;
+            let folder = self.directory.join("backups").join("documents");
+            let id = id.to_owned();
+            let version = version.to_owned();
+            tokio::task::spawn_blocking(move || text_backups::read(&folder, &id, &version))
+                .await??
+        };
+        self.write_original(id, &path, bytes, Some(base)).await
+    }
+
     pub(crate) async fn write_original(
         &self,
         id: &str,
@@ -99,12 +133,9 @@ impl Catalog {
         // seen as a change by the next save.
         let revision = {
             let _guard = self.mutation_gate.read().await;
+            let _backup_guard = text_backups::GATE.lock().await;
             let backups = self.directory.join("backups").join("documents");
-            tokio::fs::create_dir_all(&backups).await?;
-            let backup = backups.join(format!(
-                "{id}-{}",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            ));
+            let id = id.to_owned();
             let target = path.to_path_buf();
             let expected = base.map(str::to_string);
             tokio::task::spawn_blocking(move || -> Result<String> {
@@ -126,7 +157,10 @@ impl Catalog {
                 // Keep the previous content until the new one is on disk.
                 let mut previous = vec![];
                 file.read_to_end(&mut previous)?;
-                std::fs::write(&backup, &previous)?;
+                if bytes == previous {
+                    return Ok(documents::revision(&metadata));
+                }
+                text_backups::publish(&backups, &id, &previous)?;
                 let written = (|| -> std::io::Result<()> {
                     file.rewind()?;
                     file.set_len(0)?;

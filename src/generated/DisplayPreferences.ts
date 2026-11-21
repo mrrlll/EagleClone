@@ -2,4 +2,4 @@
 import type { Sort } from "./Sort";
 import type { ViewMode } from "./ViewMode";
 
-export type DisplayPreferences = { view: ViewMode, size: number, leftWidth: number, rightWidth: number, sort: Sort, descending: boolean, };
+export type DisplayPreferences = { view: ViewMode, size: number, leftWidth: number, rightWidth: number, explorerShare: number, sort: Sort, descending: boolean, };

@@ -7,7 +7,6 @@ import {
 } from "../rename/renameStore";
 import { useSettings } from "../settings/settingsStore";
 import { useSelectionStore } from "../store";
-import { readerKind } from "./readers";
 import type { Asset } from "../generated/Asset";
 import type { SearchRequest } from "../generated/SearchRequest";
 import type { Selection } from "../generated/Selection";
@@ -15,10 +14,12 @@ import type { InspectorField } from "../inspector/sectionOrder";
 
 export function useLibraryKeyboard({
   go,
-  previewOpen,
+  readerOpen,
+  splitView,
   viewerOpen,
   selected,
-  setPreviewOpen,
+  showPreview,
+  closeReader,
   dragActive,
   openPalette,
   focusSearch,
@@ -43,10 +44,12 @@ export function useLibraryKeyboard({
   setSelected,
 }: {
   go: (delta: number) => void;
-  previewOpen: boolean;
+  readerOpen: boolean;
+  splitView: boolean;
   viewerOpen: boolean;
   selected: Asset | null;
-  setPreviewOpen: (open: boolean) => void;
+  showPreview: (asset: Asset) => void;
+  closeReader: () => void;
   dragActive: RefObject<boolean>;
   openPalette: () => void;
   focusSearch: () => void;
@@ -75,10 +78,16 @@ export function useLibraryKeyboard({
   // own page history.
   const historyGo = useRef(go);
   historyGo.current = go;
-  const historyBlocked = previewOpen && (!!readerKind(selected) || viewerOpen);
+  const closeViewer = useEffectEvent(closeReader);
+  function explorerHasFocus(target: EventTarget | null) {
+    return (
+      splitView && target instanceof Element && !!target.closest(".folder-view")
+    );
+  }
   useEffect(() => {
-    const blocked = () =>
-      historyBlocked || !!document.querySelector('[role="dialog"]');
+    const blocked = (target: EventTarget | null) =>
+      (readerOpen && !explorerHasFocus(target)) ||
+      !!document.querySelector('[role="dialog"]');
     function keys(e: KeyboardEvent) {
       if (
         !e.altKey ||
@@ -92,7 +101,7 @@ export function useLibraryKeyboard({
       const element = e.target as HTMLElement;
       if (
         e.isComposing ||
-        blocked() ||
+        blocked(element) ||
         element.closest("input,textarea,select,[contenteditable=true]")
       )
         return;
@@ -101,7 +110,7 @@ export function useLibraryKeyboard({
     function buttons(e: MouseEvent) {
       if (e.button !== 3 && e.button !== 4) return;
       e.preventDefault();
-      if (e.type === "mouseup" && !blocked())
+      if (e.type === "mouseup" && !blocked(document.activeElement))
         historyGo.current(e.button === 3 ? -1 : 1);
     }
     window.addEventListener("keydown", keys);
@@ -112,7 +121,7 @@ export function useLibraryKeyboard({
       window.removeEventListener("mousedown", buttons);
       window.removeEventListener("mouseup", buttons);
     };
-  }, [historyBlocked]);
+  }, [readerOpen, splitView]);
   // A plugin's viewer closes with Escape like the app's own readers (while
   // the main window has the keys; inside the viewer they are the plugin's).
 
@@ -124,20 +133,26 @@ export function useLibraryKeyboard({
         !e.defaultPrevented &&
         !document.querySelector('[role="dialog"]')
       )
-        setPreviewOpen(false);
+        closeViewer();
     }
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [viewerOpen]);
   const keyboard = useEffectEvent((e: KeyboardEvent) => {
+    const explorerFocused = explorerHasFocus(e.target);
     if (
-      (previewOpen && (readerKind(selected) || viewerOpen)) ||
+      (readerOpen && !explorerFocused) ||
       e.isComposing ||
       dragActive.current ||
       e.defaultPrevented ||
       document.querySelector('[role="dialog"]')
     )
       return;
+    if (readerOpen && explorerFocused && e.key === "Escape") {
+      e.preventDefault();
+      closeReader();
+      return;
+    }
     if (matchesShortcut("palette", e)) {
       e.preventDefault();
       openPalette();
@@ -238,13 +253,13 @@ export function useLibraryKeyboard({
       if (!selectedAt(hovered.asset.id, hovered.index))
         selectAsset(hovered.asset, hovered.index);
       else setSelected(hovered.asset);
-      setPreviewOpen(true);
+      showPreview(hovered.asset);
     } else if (
       selected &&
       (matchesShortcut("preview", e) || matchesShortcut("open", e))
     ) {
       e.preventDefault();
-      setPreviewOpen(true);
+      showPreview(selected);
     }
   });
   useEffect(() => {

@@ -105,7 +105,13 @@ export function SettingsDialog({
               </Dialog.Close>
             </header>
             <div className="settings-body">
-              {current.render({ draft, edit, onError })}
+              {current.render({
+                draft,
+                edit,
+                editLayout: (patch) =>
+                  setDraft((value) => ({ ...value, ...patch })),
+                onError,
+              })}
             </div>
             <footer>
               {error && (

@@ -1,0 +1,82 @@
+.app > main[data-explorer-position] {
+  display: grid;
+  grid-template:
+    "toolbar toolbar toolbar" auto
+    "explorer divider reader" minmax(0, 1fr)
+    "audio audio audio" auto
+    / minmax(0, var(--explorer-fr)) 7px minmax(0, var(--reader-fr));
+}
+
+.app > main[data-explorer-position="right"] {
+  grid-template:
+    "toolbar toolbar toolbar" auto
+    "reader divider explorer" minmax(0, 1fr)
+    "audio audio audio" auto
+    / minmax(0, var(--reader-fr)) 7px minmax(0, var(--explorer-fr));
+}
+
+.app > main[data-explorer-position="top"] {
+  grid-template:
+    "toolbar" auto
+    "explorer" minmax(0, var(--explorer-fr))
+    "divider" 7px
+    "reader" minmax(0, var(--reader-fr))
+    "audio" auto
+    / minmax(0, 1fr);
+}
+
+.app > main[data-explorer-position="bottom"] {
+  grid-template:
+    "toolbar" auto
+    "reader" minmax(0, var(--reader-fr))
+    "divider" 7px
+    "explorer" minmax(0, var(--explorer-fr))
+    "audio" auto
+    / minmax(0, 1fr);
+}
+
+[data-explorer-position] > .library-header {
+  grid-area: toolbar;
+}
+
+[data-explorer-position] > .folder-view {
+  grid-area: explorer;
+  overflow: hidden;
+}
+
+[data-explorer-position]
+  > :is(
+    .pdf-reader,
+    .font-reader,
+    .document-reader,
+    .sheet-view,
+    .plugin-viewer,
+    .inline-pdf-loading
+  ) {
+  grid-area: reader;
+  min-width: 0;
+  min-height: 0;
+}
+
+[data-explorer-position] > .audio-player {
+  grid-area: audio;
+}
+
+[data-explorer-position] .pdf-outline {
+  flex-basis: min(230px, 42%);
+}
+
+[data-explorer-position] > .explorer-resizer {
+  grid-area: divider;
+  margin: 0;
+}
+
+.explorer-resizer[aria-orientation="horizontal"] {
+  width: auto;
+  height: 7px;
+  cursor: row-resize;
+}
+
+.explorer-resizer[aria-orientation="horizontal"]::after {
+  inset: 3px 0;
+}

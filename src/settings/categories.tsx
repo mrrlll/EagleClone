@@ -19,6 +19,9 @@ export type Edit = <S extends Section, K extends keyof AppSettings[S]>(
 type Context = {
   draft: AppSettings;
   edit: Edit;
+  editLayout: (
+    patch: Partial<Pick<AppSettings, "paneLayout" | "explorerPosition">>,
+  ) => void;
   onError: (message: string) => void;
 };
 
@@ -47,13 +50,15 @@ export const categories: Category[] = [
     keywords: [
       "外観",
       "ズームレベル",
+      "ペインの表示",
+      "一覧の位置",
       "サイドバーで数を表示",
       "起動",
       "ログイン時に自動的に起動する",
       "ウインドウ",
       "タスクトレイ",
     ],
-    render: ({ draft, edit }) => (
+    render: ({ draft, edit, editLayout }) => (
       <>
         <Group title="外観">
           <Select
@@ -69,6 +74,26 @@ export const categories: Category[] = [
             label="サイドバーで数を表示"
             checked={draft.general.showCounts}
             onChange={(v) => edit("general", "showCounts", v)}
+          />
+          <Select
+            label="ペインの表示"
+            value={draft.paneLayout}
+            options={[
+              { value: "three", label: "3ペイン" },
+              { value: "four", label: "4ペイン" },
+            ]}
+            onChange={(paneLayout) => editLayout({ paneLayout })}
+          />
+          <Select
+            label="一覧の位置（4ペイン）"
+            value={draft.explorerPosition}
+            options={[
+              { value: "left", label: "ビューアーの左" },
+              { value: "right", label: "ビューアーの右" },
+              { value: "top", label: "ビューアーの上" },
+              { value: "bottom", label: "ビューアーの下" },
+            ]}
+            onChange={(explorerPosition) => editLayout({ explorerPosition })}
           />
         </Group>
         <Group title="起動とウインドウ">

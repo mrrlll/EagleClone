@@ -18,15 +18,21 @@ pub struct DisplayPreferences {
     pub size: f64,
     pub left_width: f64,
     pub right_width: f64,
+    #[serde(default = "default_explorer_share")]
+    pub explorer_share: f64,
     pub sort: Sort,
     pub descending: bool,
+}
+fn default_explorer_share() -> f64 {
+    40.0
 }
 impl DisplayPreferences {
     fn validate(&self) -> Result<()> {
         ensure!(
             (100.0..=280.0).contains(&self.size)
                 && (160.0..=400.0).contains(&self.left_width)
-                && (220.0..=450.0).contains(&self.right_width),
+                && (220.0..=450.0).contains(&self.right_width)
+                && (20.0..=80.0).contains(&self.explorer_share),
             crate::error::AppError::new(
                 crate::error::ErrorCode::InvalidInput,
                 "表示設定の値が範囲外です"
@@ -68,6 +74,8 @@ impl Catalog {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
+    pub pane_layout: PaneLayout,
+    pub explorer_position: ExplorerPosition,
     pub general: GeneralSettings,
     pub sidebar: SidebarSettings,
     pub controls: ControlSettings,
@@ -75,6 +83,26 @@ pub struct AppSettings {
     pub capture: CaptureSettings,
     pub notifications: NotificationSettings,
     pub inspector: InspectorSettings,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PaneLayout {
+    Four,
+    #[default]
+    #[serde(other)]
+    Three,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ExplorerPosition {
+    Right,
+    Top,
+    Bottom,
+    #[default]
+    #[serde(other)]
+    Left,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -313,6 +341,8 @@ mod tests {
         settings.general.zoom = 999;
         settings.general.close_to_tray = false;
         settings.controls.space = SpaceAction::Scroll;
+        settings.pane_layout = PaneLayout::Four;
+        settings.explorer_position = ExplorerPosition::Bottom;
         settings.inspector.order = vec!["note".into(), "plugin:svg".into(), "note".into()];
         settings.inspector.hidden = vec!["palette".into()];
         let saved = cat.save_settings(settings).await?;
@@ -333,6 +363,8 @@ mod tests {
         assert_eq!(read.general.zoom, 80);
         assert!(read.general.show_counts);
         assert_eq!(read.controls.space, SpaceAction::Preview);
+        assert_eq!(read.pane_layout, PaneLayout::Three);
+        assert_eq!(read.explorer_position, ExplorerPosition::Left);
         reopened.save_ui_state("settings", "not json").await?;
         assert_eq!(reopened.settings().await?, AppSettings::default());
         Ok(())
@@ -347,20 +379,25 @@ mod tests {
             size: 210.0,
             left_width: 250.5,
             right_width: 330.25,
+            explorer_share: 58.0,
             sort: Sort::Name,
             descending: true,
         };
         cat.save_display_preferences(preferences.clone()).await?;
         let mut invalid = preferences.clone();
-        invalid.size = 0.0;
+        invalid.explorer_share = 81.0;
         assert!(cat.save_display_preferences(invalid).await.is_err());
         cat.db.close().await;
         let reopened = Catalog::open(temp.path()).await?;
         let restored = reopened.display_preferences().await?.unwrap();
         assert_eq!(
             serde_json::to_value(restored)?,
-            serde_json::to_value(preferences)?
+            serde_json::to_value(&preferences)?
         );
+        let mut old = serde_json::to_value(&preferences)?;
+        old.as_object_mut().unwrap().remove("explorerShare");
+        let migrated = serde_json::from_value::<DisplayPreferences>(old)?;
+        assert_eq!(migrated.explorer_share, default_explorer_share());
         reopened.clear_display_preferences().await?;
         assert!(reopened.display_preferences().await?.is_none());
         Ok(())

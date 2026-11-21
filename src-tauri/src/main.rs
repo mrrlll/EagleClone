@@ -351,8 +351,10 @@ async fn save_settings(
 /// The settings that the Rust side carries out.
 fn apply_settings(app: &tauri::AppHandle, settings: &catalog::preferences::AppSettings) {
     tray::set_close_to_tray(settings.general.close_to_tray);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_zoom(f64::from(settings.general.zoom) / 100.0);
+    for (label, window) in app.webview_windows() {
+        if label == "main" || label.starts_with("viewer-") {
+            let _ = window.set_zoom(f64::from(settings.general.zoom) / 100.0);
+        }
     }
 }
 #[tauri::command]
@@ -405,6 +407,55 @@ async fn resolve_link_review(
 #[tauri::command]
 async fn get_asset(cat: State<'_, SharedCatalog>, id: String) -> Result<catalog::Asset, AppError> {
     cat.asset(&id).await.map_err(command_error)
+}
+#[tauri::command]
+async fn open_viewer_window(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    opening: State<'_, tokio::sync::Mutex<()>>,
+    asset_id: String,
+) -> Result<(), AppError> {
+    // On Windows a webview must be built from an async command. Serialize
+    // requests so repeated opens cannot race to create the same label.
+    let _guard = opening.lock().await;
+    let asset = cat.asset(&asset_id).await.map_err(command_error)?;
+    if asset.missing
+        || !(matches!(
+            asset.kind,
+            catalog::MediaKind::Font | catalog::MediaKind::Document | catalog::MediaKind::Sheet
+        ) || asset.path.to_ascii_lowercase().ends_with(".pdf"))
+    {
+        return Err(command_error(anyhow::anyhow!("このファイルは別ウィンドウで開けません。")));
+    }
+    let safe_id = asset_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>();
+    let label = format!("viewer-{safe_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        window.show().map_err(command_error)?;
+        window.unminimize().map_err(command_error)?;
+        return window.set_focus().map_err(command_error);
+    }
+    let query = tauri::Url::parse_with_params("http://localhost/", [("viewer", &asset_id)])
+        .map_err(command_error)?;
+    let page = format!("index.html?{}", query.query().unwrap_or_default());
+    let mut builder = tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
+        .title(&asset.name)
+        .inner_size(960.0, 800.0)
+        .decorations(false)
+        .shadow(true)
+        .theme(Some(tauri::Theme::Dark))
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    let runtime = app.state::<plugin_runtime::SharedRuntime>();
+    if let Some(dir) = runtime.webview_data.lock().unwrap().clone() {
+        builder = builder.data_directory(dir);
+    }
+    let window = builder.build().map_err(command_error)?;
+    if let Ok(settings) = cat.settings().await {
+        let _ = window.set_zoom(f64::from(settings.general.zoom) / 100.0);
+    }
+    Ok(())
 }
 #[tauri::command]
 async fn asset_palette(
@@ -1126,6 +1177,7 @@ async fn source_removal(
 }
 #[tauri::command]
 async fn remove_source(
+    app: tauri::AppHandle,
     cat: State<'_, SharedCatalog>,
     jobs: State<'_, Arc<JobManager>>,
     path: String,
@@ -1146,7 +1198,10 @@ async fn remove_source(
             "フォルダの読み込み中は参照元を外せません。完了してからもう一度お試しください",
         ));
     }
-    cat.remove_source(&path).await.map_err(command_error)
+    let removed = cat.remove_source(&path).await.map_err(command_error)?;
+    use tauri::Emitter;
+    let _ = app.emit("assets-changed", serde_json::json!({ "ids": [], "refresh": true }));
+    Ok(removed)
 }
 #[tauri::command]
 fn rescan(jobs: State<'_, Arc<JobManager>>) -> Result<String, AppError> {
@@ -1448,6 +1503,7 @@ fn main() {
             app.manage(cat);
             app.manage(jobs);
             app.manage(watcher);
+            app.manage(tokio::sync::Mutex::new(()));
             #[cfg(any(debug_assertions, feature = "test-support"))]
             if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
                 for window in app.config().app.windows.clone() {
@@ -1531,6 +1587,7 @@ fn main() {
             recent_duplicates,
             duplicate_page,
             get_asset,
+            open_viewer_window,
             asset_palette,
             plan_operation,
             execute_operation,

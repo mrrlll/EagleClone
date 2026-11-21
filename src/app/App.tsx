@@ -75,6 +75,7 @@ import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
 import { readerKind } from "./readers";
+import type { ReaderHandle } from "../viewer/ReaderHandle";
 import {
   pluginExtensions,
   pluginViewer,
@@ -254,6 +255,8 @@ export function App() {
   }
   const [selected, setSelected] = useState<Asset | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const readerHandle = useRef<ReaderHandle>(null);
+  const openingViewer = useRef(false);
   const [annotationTarget, setAnnotationTarget] =
     useState<AnnotationTarget | null>(null);
   const annotationJump =
@@ -270,6 +273,20 @@ export function App() {
     previewOpen && !annotationJump ? pluginViewer(plugins, selected) : null;
   const inlinePreview =
     previewOpen && (readerKind(selected) || viewer) ? selected : null;
+  async function popoutReader(asset: Asset) {
+    if (openingViewer.current) return;
+    openingViewer.current = true;
+    const handle = readerHandle.current;
+    try {
+      if (handle && !(await handle.flush())) return;
+      await invoke("open_viewer_window", { assetId: asset.id });
+      if (readerHandle.current === handle) setPreviewOpen(false);
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      openingViewer.current = false;
+    }
+  }
   /**
    * `recursive` given (checkbox, context menu) changes the folder's saved
    * setting; otherwise the folder opens the way it was last shown.
@@ -1074,6 +1091,11 @@ export function App() {
             }}
             reader={inlinePreview}
             onCloseReader={() => setPreviewOpen(false)}
+            onPopoutReader={
+              inlinePreview && !viewer
+                ? () => void popoutReader(inlinePreview)
+                : undefined
+            }
             title={locationTitle(library.location)}
             titleHint={collection?.name ?? source ?? tag ?? "すべて"}
             total={assets.data && !tagManager ? total : undefined}
@@ -1308,6 +1330,7 @@ export function App() {
                 />
               ) : inlinePreview.kind === "document" ? (
                 <DocumentReader
+                  ref={readerHandle}
                   key={inlinePreview.id}
                   asset={inlinePreview}
                   onClose={() => setPreviewOpen(false)}
@@ -1319,12 +1342,14 @@ export function App() {
                 />
               ) : inlinePreview.kind === "sheet" ? (
                 <SheetView
+                  ref={readerHandle}
                   key={inlinePreview.id}
                   asset={inlinePreview}
                   onClose={() => setPreviewOpen(false)}
                 />
               ) : (
                 <PdfReader
+                  ref={readerHandle}
                   key={inlinePreview.id}
                   asset={inlinePreview}
                   onClose={() => setPreviewOpen(false)}

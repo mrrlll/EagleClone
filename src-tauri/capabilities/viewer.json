@@ -1,0 +1,5 @@
+{
+  "identifier": "viewer",
+  "windows": ["viewer-*"],
+  "permissions": ["core:window:allow-destroy", "core:window:allow-set-title"]
+}

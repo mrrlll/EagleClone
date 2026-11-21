@@ -1,6 +1,13 @@
 import { DocumentHistory } from "./DocumentHistory";
 import { notifyError, notifySuccess } from "../app/useNotifications";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import type { ReaderHandle } from "../viewer/ReaderHandle";
 import { EditorView } from "@codemirror/view";
 import { Compartment, EditorState } from "@codemirror/state";
 import { invoke } from "../ipc";
@@ -25,11 +32,13 @@ export default function DocumentReader({
   asset,
   onClose,
   onOpenAsset,
+  ref,
 }: {
   asset: Asset;
   onClose: () => void;
   /** A linked library file (Ctrl+click on a link or a [[note]]). */
   onOpenAsset: (id: string) => void;
+  ref?: React.Ref<ReaderHandle>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -57,6 +66,7 @@ export default function DocumentReader({
     [asset.id],
   );
   const autosave = useAutosave(save);
+  useImperativeHandle(ref, () => ({ flush: autosave.flush }), [autosave.flush]);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const openAssetRef = useRef(onOpenAsset);

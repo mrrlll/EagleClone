@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "windows": ["main"],
+  "windows": ["main", "viewer-*"],
   "permissions": [
     "core:default",
     "dialog:allow-open",

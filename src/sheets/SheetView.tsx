@@ -1,12 +1,14 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { invoke } from "../ipc";
+import type { ReaderHandle } from "../viewer/ReaderHandle";
 import type { Asset } from "../generated/Asset";
 import type { SheetBook } from "../generated/SheetBook";
 import type { SheetCell } from "../generated/SheetCell";
@@ -44,9 +46,11 @@ type Undo = { sheet: number; edits: { row: number; column: number; input: string
 export default function SheetView({
   asset,
   onClose,
+  ref,
 }: {
   asset: Asset;
   onClose: () => void;
+  ref?: React.Ref<ReaderHandle>;
 }) {
   const [book, setBook] = useState<SheetBook | null>(null);
   const [sheets, setSheets] = useState<SheetInfo[]>([]);
@@ -79,6 +83,7 @@ export default function SheetView({
     [session],
   );
   const autosave = useAutosave(save);
+  useImperativeHandle(ref, () => ({ flush: autosave.flush }), [autosave.flush]);
 
   // Open the workbook; close the session when leaving.
   useEffect(() => {

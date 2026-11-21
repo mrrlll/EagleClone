@@ -22,6 +22,7 @@ export function Toolbar({
   onOpenJobFailures,
   reader,
   onCloseReader,
+  onPopoutReader,
   title,
   titleHint,
   total,
@@ -51,6 +52,7 @@ export function Toolbar({
   jobFailureCount: number;
   onOpenJobFailures: () => void;
   onCloseReader: () => void;
+  onPopoutReader?: () => void;
   title: string;
   titleHint: string;
   total: number | undefined;
@@ -97,6 +99,16 @@ export function Toolbar({
         </button>
         <div className="pdf-location-title">{reader.name}</div>
         <span className="toolbar-spacer" />
+        {onPopoutReader && (
+          <button
+            className="header-icon"
+            aria-label="別ウインドウで開く"
+            title="別ウインドウで開く"
+            onClick={onPopoutReader}
+          >
+            <Icon name="popout" />
+          </button>
+        )}
         <small>Escで一覧に戻る</small>
         {windowControls}
       </header>

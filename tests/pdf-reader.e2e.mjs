@@ -3,7 +3,7 @@
 // navigation, and Esc, the sidebar or the back button return to the list.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { studies, twoPagePdf, withApp } from "./support/app.mjs";
+import { outlinedPdf, studies, withApp } from "./support/app.mjs";
 
 await withApp(
   "pdf-reader",
@@ -12,13 +12,13 @@ await withApp(
     build: (folder) =>
       new Map([
         ...studies(folder, 4),
-        [join(folder, "二ページ.pdf"), twoPagePdf()],
+        [join(folder, "三ページ.pdf"), outlinedPdf(true)],
       ]),
   },
   async (app) => {
     const { browser, run } = app;
     await app.waitTiles(4);
-    await app.search("二ページ");
+    await app.search("三ページ");
     await browser.waitUntil(
       async () => (await browser.$$(".tile")).length === 1,
     );
@@ -27,7 +27,7 @@ await withApp(
     await browser.waitUntil(async () => {
       const info = await browser.$(".inspector-format-details").getText();
       return (
-        /ページ数\s+2\b/.test(info) &&
+        /ページ数\s+3\b/.test(info) &&
         /1ページ目\s+[\d.]+ × [\d.]+ mm/.test(info)
       );
     });
@@ -87,7 +87,7 @@ await withApp(
       return selection.toString();
     });
     assert.ok(selectedText.includes("Second"));
-    assert.equal((await browser.$$(".pdfViewer .page")).length, 2);
+    assert.equal((await browser.$$(".pdfViewer .page")).length, 3);
     await browser.$('[aria-label="PDF内を検索"]').setValue("Second");
     await browser.waitUntil(
       async () => (await browser.$$(".pdf-reader .highlight")).length > 0,
@@ -118,6 +118,15 @@ await withApp(
       edges.mainLeft >= edges.sidebarRight - 1,
       "centre pane overlaps the sidebar: " + JSON.stringify(edges),
     );
+    const page = () => browser.$('[aria-label="PDFのページ番号"]');
+    const scale = () => browser.$('[aria-label="PDFの倍率"]');
+    await scale().selectByAttribute("value", "1.5");
+    const thirdPage = async () => (await page().getValue()) === "3";
+    await page().click();
+    await browser.keys(["Control", "a"]);
+    await browser.keys("3");
+    await browser.keys("Enter");
+    await browser.waitUntil(thirdPage);
     await browser.keys("Escape");
     await browser.$(".pdf-reader").waitForExist({ reverse: true });
     assert.deepEqual(
@@ -127,6 +136,9 @@ await withApp(
     );
     await browser.$(".tile").doubleClick();
     await browser.$(".pdf-reader").waitForDisplayed();
+    await browser.waitUntil(thirdPage);
+    assert.equal(await scale().getValue(), "1.5");
+    app.check("Reopening the PDF restores its third page and zoom");
     await browser.$(".sidebar-views .nav-row").click();
     await browser.$(".pdf-reader").waitForExist({ reverse: true });
     await browser.$(".tile").doubleClick();

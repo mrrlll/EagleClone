@@ -7,15 +7,19 @@ import "./styles/tokens.css";
 import "./styles/overlays.css";
 import { App } from "./app/App";
 import { initializePreferences } from "./store";
+import { loadSettings } from "./settings/settingsStore";
+import { ViewerWindow } from "./viewer/ViewerWindow";
 
 const client = new QueryClient();
 
 async function start() {
-  await initializePreferences();
+  const viewer = new URLSearchParams(location.search).get("viewer");
+  if (viewer) loadSettings();
+  else await initializePreferences();
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <QueryClientProvider client={client}>
-        <App />
+        {viewer ? <ViewerWindow assetId={viewer} /> : <App />}
       </QueryClientProvider>
     </React.StrictMode>,
   );

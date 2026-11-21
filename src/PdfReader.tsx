@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
@@ -7,6 +13,8 @@ import { installPdfViewerStyles } from "./pdfViewerStyles";
 import "./pdf-reader.css";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
 import type { Asset } from "./generated/Asset";
+import type { ReaderHandle } from "./viewer/ReaderHandle";
+import { readPdfPosition, savePdfPosition } from "./viewer/pdfPosition";
 import type {
   PDFViewer,
   PDFLinkService,
@@ -18,9 +26,11 @@ installPdfViewerStyles();
 export default function PdfReader({
   asset,
   onClose,
+  ref,
 }: {
   asset: Asset;
   onClose: () => void;
+  ref?: Ref<ReaderHandle>;
 }) {
   const root = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -44,7 +54,19 @@ export default function PdfReader({
     bus: EventBus;
   } | null>(null);
   const passwordCallback = useRef<((value: string) => void) | null>(null);
+  const flush = useRef<() => void>(() => {});
+  useImperativeHandle(
+    ref,
+    () => ({
+      flush: () => {
+        flush.current();
+        return true;
+      },
+    }),
+    [],
+  );
   const [page, setPage] = useState(1),
+    [scale, setScale] = useState("page-width"),
     [count, setCount] = useState(0),
     [query, setQuery] = useState(""),
     [matches, setMatches] = useState(""),
@@ -58,6 +80,13 @@ export default function PdfReader({
     let disposed = false;
     const controller = new AbortController();
     let destroy: () => void = () => {};
+    let positionTimer: ReturnType<typeof setTimeout> | undefined;
+    let savePending = () => {};
+    flush.current = () => savePending();
+    const flushOnHide = () => {
+      if (document.hidden) savePending();
+    };
+    document.addEventListener("visibilitychange", flushOnHide);
     async function load() {
       const pdfjs = await import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -79,14 +108,41 @@ export default function PdfReader({
       });
       links.setViewer(viewer);
       engine.current = { viewer, links, bus };
+      let initialized = false;
+      savePending = () => {
+        if (positionTimer === undefined) return;
+        clearTimeout(positionTimer);
+        positionTimer = undefined;
+        savePdfPosition(asset.id, {
+          page: viewer.currentPageNumber,
+          scale: viewer.currentScaleValue ?? "page-width",
+        });
+      };
+      const scheduleSave = () => {
+        if (!initialized || disposed) return;
+        clearTimeout(positionTimer);
+        positionTimer = setTimeout(savePending, 200);
+      };
       bus.on("pagesinit", () => {
         if (!disposed) {
-          viewer.currentScaleValue = "page-width";
+          const stored = readPdfPosition(asset.id);
+          viewer.currentPageNumber = Math.min(
+            stored?.page ?? 1,
+            viewer.pagesCount,
+          );
+          viewer.currentScaleValue = stored?.scale ?? "page-width";
+          initialized = true;
+          scheduleSave();
           setReady(true);
         }
       });
       bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
         if (!disposed) setPage(pageNumber);
+        scheduleSave();
+      });
+      bus.on("scalechanging", () => {
+        if (!disposed) setScale(viewer.currentScaleValue ?? "page-width");
+        scheduleSave();
       });
       bus.on(
         "updatefindmatchescount",
@@ -194,7 +250,9 @@ export default function PdfReader({
       if (!disposed) setError(String(e));
     });
     return () => {
+      savePending();
       disposed = true;
+      document.removeEventListener("visibilitychange", flushOnHide);
       controller.abort();
       destroy();
       engine.current = null;
@@ -294,7 +352,8 @@ export default function PdfReader({
         </button>
         <select
           aria-label="PDFの倍率"
-          defaultValue="page-width"
+          value={scale}
+          disabled={!ready}
           onChange={(e) => {
             if (engine.current)
               engine.current.viewer.currentScaleValue = e.target.value;
@@ -307,6 +366,13 @@ export default function PdfReader({
               {n * 100}%
             </option>
           ))}
+          {!["page-width", "page-fit", "0.5", "1", "1.5", "2"].includes(
+            scale,
+          ) && (
+            <option value={scale}>
+              {Math.round((engine.current?.viewer.currentScale ?? 1) * 100)}%
+            </option>
+          )}
         </select>
         <input
           aria-label="PDF内を検索"

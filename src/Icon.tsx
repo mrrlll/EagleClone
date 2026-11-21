@@ -4,6 +4,7 @@ const paths = {
   minimize: "M4 9h10",
   maximize: "M4 4h10v10H4z",
   restore: "M6 3h9v9 M3 6h9v9H3z",
+  popout: "M9 3h6v6 M15 3l-7 7 M7 4H3v11h11v-4",
   close: "m4 4 10 10 M14 4 4 14",
   music: "M7 3v10a2.5 2 0 1 1-2-2V5l9-2v9a2.5 2 0 1 1-2-2V1z",
   play: "m6 3 9 6-9 6z",

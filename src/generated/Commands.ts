@@ -110,6 +110,7 @@ export type Commands = {
   open_folder: { args: { path: string }; result: void; error: AppError };
   open_link: { args: { url: string }; result: void; error: AppError };
   open_plugin_devtools: { args: { id: string }; result: void; error: AppError };
+  open_viewer_window: { args: { assetId: string }; result: void; error: AppError };
   pending_capture_records: { args: Record<string, never>; result: Array<PendingCapture>; error: AppError };
   pending_operations: { args: Record<string, never>; result: Array<OperationPlan>; error: AppError };
   plan_operation: { args: { request: OperationRequest }; result: OperationPlan; error: AppError };

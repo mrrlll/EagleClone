@@ -36,11 +36,18 @@ export function studies(folder, count = 24) {
 
 /** A two-page PDF with a nested outline: "Chapter one" › "Second section". */
 export function twoPagePdf() {
+  return outlinedPdf();
+}
+
+/** The same outline and an optional third page for page restoration checks. */
+export function outlinedPdf(withThirdPage = false) {
   const stream = (text) =>
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    withThirdPage
+      ? "<< /Type /Pages /Kids [3 0 R 4 0 R 11 0 R] /Count 3 >>"
+      : "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
     stream(
@@ -54,6 +61,11 @@ export function twoPagePdf() {
     "<< /Title (Chapter one) /Parent 8 0 R /Dest [3 0 R /Fit] /First 10 0 R /Last 10 0 R /Count 1 >>",
     "<< /Title (Second section) /Parent 9 0 R /Dest [4 0 R /Fit] >>",
   ];
+  if (withThirdPage)
+    objects.push(
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 700] /Resources << /Font << /F1 7 0 R >> >> /Contents 12 0 R >>",
+      stream("BT /F1 12 Tf 0 0 0 rg 15 650 Td (Third page) Tj ET"),
+    );
   let text = "%PDF-1.4\n";
   const offsets = [];
   objects.forEach((object, i) => {

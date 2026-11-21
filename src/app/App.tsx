@@ -9,12 +9,7 @@ import {
   useMemo,
   useCallback,
 } from "react";
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -25,8 +20,6 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/react";
 import { invoke } from "../ipc";
-import { AssetCanvas, type AssetCanvasHandle } from "../grid/AssetCanvas";
-import { AssetTile } from "../grid/AssetTile";
 import {
   ContextActions,
   type BulkEditRequest,
@@ -35,9 +28,7 @@ import {
   type FolderControls,
 } from "../ContextActions";
 import { AudioPlayer } from "../AudioPlayer";
-import { DuplicateResults } from "../DuplicateResults";
-import { Subfolders } from "../Subfolders";
-import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
+import { useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
 import { matchesShortcut, menuAction } from "../actions";
 import { WindowControls } from "../WindowControls";
@@ -50,19 +41,11 @@ import { pluginCenterAction, settingsAction } from "../sidebar/AppMenu";
 import { sidebarRows } from "../sidebar/rows";
 import { clipboardCaptureLabel } from "../ClipboardCapture";
 import { screenshotCaptureLabel } from "../ScreenshotCapture";
-import { newRow, rowProblem, toFilter, type Row } from "../smart/rules";
+import { newRow } from "../smart/rules";
 import { Preview } from "../Preview";
-import {
-  useSelectionStore,
-  usePreferences,
-  usePreferenceStatus,
-} from "../store";
-import { isSelected } from "../selectionState";
-import { LinkReviews } from "../LinkReviews";
+import { usePreferences, usePreferenceStatus } from "../store";
 import { ColumnResizer } from "../ColumnResizer";
 import { organizerSensors, type DropTarget } from "../Dragging";
-import { parentTarget } from "../parentLocation";
-import { resolveSourceSelection, type SourceAnchor } from "../sourceSelection";
 import { recordRender } from "../measurement";
 import { Sidebar } from "../sidebar/Sidebar";
 import { ReaderPaneHeader, Toolbar } from "../toolbar/Toolbar";
@@ -70,7 +53,6 @@ import { Inspector } from "../inspector/Inspector";
 import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 import { notify, notifyError as setError } from "./useNotifications";
-import { emptyLibraryTitle } from "./LibraryEmpty";
 import { ToastStack } from "./Toast";
 import { ContextMenu } from "../ContextMenu";
 import { TagManager } from "../tags/TagManager";
@@ -90,16 +72,13 @@ import { PluginToolbar } from "../plugins/PluginPanel";
 import { PluginFrame } from "../plugins/PluginFrame";
 import { usePluginBridge } from "./usePluginBridge";
 import { useDismissMenus } from "./useDismissMenus";
-import {
-  locationTitle,
-  useLibraryLocation,
-  viewFilters,
-} from "./useLibraryLocation";
+import { locationTitle } from "./useLibraryLocation";
+import { ExplorerPane } from "../explorer/ExplorerPane";
+import { useExplorerStore } from "../explorer/explorerStore";
+import { useExplorerPane } from "../explorer/useExplorerPane";
 import type { Asset } from "../generated/Asset";
-import type { Filter } from "../generated/Filter";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
-import type { SearchRequest } from "../generated/SearchRequest";
 import { RenameHost } from "../rename/RenameHost";
 import "./paneLayout.css";
 import {
@@ -107,7 +86,6 @@ import {
   movedPath,
   renameAsset,
   renameFolder,
-  useFolderPick,
 } from "../rename/renameStore";
 
 type DragManager = { actions: { stop(args?: { canceled?: boolean }): void } };
@@ -125,7 +103,6 @@ const selectJobDisplay = (
     failures,
     failure_count,
   }));
-const emptyIds: Selection = { kind: "ids", ids: [] };
 
 export function App() {
   useDismissMenus();
@@ -171,8 +148,6 @@ export function App() {
     };
   }, [qc]);
   const smartFolder = useSmartFolderDialog();
-  const [text, setText] = useState("");
-  const [search, setSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const [inspectorOpen, setInspectorOpen] = useState<boolean | null>(null);
   const [inspectorFocus, setInspectorFocus] = useState<{
@@ -196,8 +171,6 @@ export function App() {
     searchInput.current?.focus();
     searchInput.current?.select();
   };
-  const focusList = () =>
-    document.querySelector<HTMLElement>(".canvas")?.focus();
   const [context, setContext] = useState<ContextTarget | null>(null);
   const [contextFileAction, setContextFileAction] = useState<FileAction | null>(
     null,
@@ -208,55 +181,62 @@ export function App() {
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const clipboardCapture = useRef<(() => void) | null>(null);
   const screenshotCapture = useRef<(() => void) | null>(null);
-  const sourceAnchor = useRef<SourceAnchor | null>(null);
-  // Filter-bar conditions. Incomplete ones (still being edited) do not filter.
-  const [filterBarOpen, setFilterBarOpen] = useState(false);
-  const [filterRows, setFilterRows] = useState<Row[]>([]);
-  const activeFilterRows = useMemo(
-    () => filterRows.filter((row) => !rowProblem(row)),
-    [filterRows],
-  );
-  const advanced = useMemo(
-    () => toFilter({ type: "group", match: "all", items: activeFilterRows }),
-    [activeFilterRows],
-  );
-  const preferences = usePreferences();
-  const { size } = preferences;
-  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 2 ** 31));
+  const globalPreferences = usePreferences();
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
-  const setSize = (size: number) => preferences.set({ size });
-  const selectionState = useSelectionStore();
   const [duplicates, setDuplicates] = useState<string | null>(null);
-  // A changed location or query restarts the list from its first page by key.
-  const resetPage = useCallback(() => {}, []);
-  const library = useLibraryLocation(resetPage);
+  const dragActive = useRef(false);
+  const activePane = useExplorerStore(
+    (state) =>
+      state.panes.find((pane) => pane.id === state.activePaneId) ??
+      state.panes[0],
+  );
+  const explorer = useExplorerPane(activePane, dragActive);
+  const {
+    library,
+    goUp,
+    inTrash,
+    tagManager,
+    text,
+    search,
+    setText,
+    setSearch,
+    activeFilterRows,
+    advanced,
+    filterRows,
+    setFilterRows,
+    filterBarOpen,
+    setFilterBarOpen,
+    scope,
+    request,
+    preferences,
+    random,
+    imports,
+    reshuffle,
+    sources,
+    assets,
+    items,
+    total,
+    loadMore,
+    selected,
+    setSelected,
+    selectedIndex,
+    selectionState,
+    selectionStore,
+    selection,
+    hasSelection,
+    pendingSelection,
+    selectedAt,
+    selectAsset,
+    pointerAims,
+    hoveredTile,
+    useFolderPick,
+  } = explorer;
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
-  // Three views decide their own order: shuffled, most recently opened first,
-  // or newest arrival in 「インポート」 first.
-  const random = libraryView === "random";
-  const recent = libraryView === "recent";
-  const imports = libraryView === "imports";
-  const sort = random
-    ? "random"
-    : recent
-      ? "used"
-      : imports
-        ? "imported"
-        : preferences.sort;
-  const descending = random
-    ? false
-    : recent || imports
-      ? true
-      : preferences.descending;
-  const inTrash = libraryView === "trash";
-  const tagManager = libraryView === "tags";
-  const reshuffle = () => setSeed(Math.floor(Math.random() * 2 ** 31));
   function showView(view: typeof libraryView) {
     closePreviewForNavigation();
     library.showView(view);
   }
-  const [selected, setSelected] = useState<Asset | null>(null);
   // Moving selection within the explorer leaves the open reader in place.
   const [preview, setPreview] = useState<Asset | null>(null);
   const [overlay, setOverlay] = useState<Asset | null>(null);
@@ -296,7 +276,12 @@ export function App() {
     closeOverlay();
     if (!splitView) closePreview();
   }
+  const focusList = () => explorer.focusList();
   const resetPreviewForScope = useEffectEvent(closePreviewForNavigation);
+  useEffect(() => {
+    setContext(null);
+    resetPreviewForScope();
+  }, [scope]);
   async function togglePaneLayout() {
     const { saved, save } = useSettings.getState();
     setSavingPaneLayout(true);
@@ -353,22 +338,10 @@ export function App() {
         ? () => void popoutReader(inlinePreview)
         : undefined,
   };
-  /**
-   * `recursive` given (checkbox, context menu) changes the folder's saved
-   * setting; otherwise the folder opens the way it was last shown.
-   */
   function openFolder(path: string, recursive?: boolean) {
     closePreviewForNavigation();
-    if (recursive !== undefined)
-      useFolderSubfolders.getState().set(path, recursive);
-    library.openFolder(path, recursive ?? showsSubfolders(path));
+    explorer.openFolder(path, recursive);
   }
-  const [gridTarget, setGridTarget] = useState<{
-    index: number;
-    toggle: boolean;
-    range: boolean;
-    focusOnly: boolean;
-  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dropMessage, setDropMessage] = useState("");
   const [trashMenu, setTrashMenu] = useState<{ x: number; y: number } | null>(
@@ -400,7 +373,6 @@ export function App() {
     return () => clearTimeout(timer);
   }, [dropMessage]);
   const [dropPlan, setDropPlan] = useState<OperationPlan | null>(null);
-  const dragActive = useRef(false);
   const dragSelection = useRef<Selection | null>(null);
   // Leaving the window during a tile drag hands the files to the OS, so they
   // can be dropped into Explorer or another app.
@@ -413,41 +385,6 @@ export function App() {
     });
     return () => void ended.then((stop) => stop());
   }, []);
-  const canvas = useRef<AssetCanvasHandle>(null);
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(text), 180);
-    return () => clearTimeout(t);
-  }, [text]);
-  const filter: Filter = {
-    kind: "all",
-    rules: [
-      { kind: "text", value: search },
-      advanced,
-      ...(viewFilters[libraryView] ? [viewFilters[libraryView]] : []),
-      ...(tag ? [{ kind: "tag", value: tag } as Filter] : []),
-      ...(source
-        ? [
-            {
-              kind: includeSubfolders ? "source" : "directory",
-              path: source,
-            } as Filter,
-          ]
-        : []),
-      ...(collection
-        ? [
-            collection.filter ??
-              ({ kind: "collection", id: collection.id } as Filter),
-          ]
-        : []),
-    ],
-  };
-  const scope = JSON.stringify({ filter, sort, descending, seed });
-  const request: SearchRequest = { filter, sort, descending, offset: 0, seed };
-  const selection =
-    selectionState.scope === scope ? selectionState.selection : emptyIds;
-  const pendingSelection =
-    selectionState.scope === scope && selectionState.pending;
-  const hasSelection = selection.kind === "query" || selection.ids.length > 0;
   const summary = useQuery({
     queryKey: ["selectionSummary", selection],
     queryFn: () => invoke("selection_summary", { selection }),
@@ -463,6 +400,7 @@ export function App() {
     selection,
     pendingSelection,
     library,
+    selectionStore,
     notify,
     previewAsset,
     setError,
@@ -496,65 +434,6 @@ export function App() {
     setInspectorOpen(true);
     setInspectorFocus({ field, contentKey: inspectorContentKey });
   };
-  const selectedSet = useMemo(
-    () => (selection.kind === "ids" ? new Set(selection.ids) : null),
-    [selection],
-  );
-  const selectedAt = (id: string, index: number) =>
-    selectedSet ? selectedSet.has(id) : isSelected(selection, id, index);
-  useEffect(() => {
-    setContext(null);
-    useSelectionStore.getState().setScope(scope);
-    setSelected(null);
-    resetPreviewForScope();
-  }, [scope]);
-  // Whether the mouse, rather than the keyboard, points at a tile now.
-  const pointerAims = useRef(true);
-  useEffect(() => {
-    const moved = () => {
-      pointerAims.current = true;
-    };
-    window.addEventListener("pointermove", moved, { passive: true });
-    // Start with the keyboard on the file list once it has appeared.
-    let tries = 0;
-    const timer = setInterval(() => {
-      const list = document.querySelector<HTMLElement>(".canvas");
-      if (list && document.activeElement === document.body)
-        list.focus({ preventScroll: true });
-      if (list || ++tries > 50) clearInterval(timer);
-    }, 100);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("pointermove", moved);
-    };
-  }, []);
-  /** The tile under the mouse, if any. */
-  function hoveredTile() {
-    const element = [
-      ...document.querySelectorAll<HTMLElement>(".tile:hover"),
-    ].at(-1);
-    const id = element?.dataset.assetId;
-    const index = id ? items.findIndex((item) => item.id === id) : -1;
-    return index < 0 ? null : { asset: items[index], index };
-  }
-  function selectAsset(
-    a: Asset,
-    index: number,
-    modifiers: { toggle?: boolean; range?: boolean } = {},
-  ) {
-    setSelected(a);
-    if (modifiers.range)
-      void useSelectionStore
-        .getState()
-        .range(scope, request, a.id, index, !!modifiers.toggle, (args) =>
-          invoke("freeze_range", args),
-        )
-        .catch((e) => setError(String(e)));
-    else
-      useSelectionStore
-        .getState()
-        .select(scope, request, a.id, index, !!modifiers.toggle, false);
-  }
   function menuPoint(event: React.MouseEvent) {
     event.preventDefault();
     event.stopPropagation();
@@ -635,107 +514,6 @@ export function App() {
     void qc.invalidateQueries({ queryKey: ["jobs"] });
     return jobId;
   };
-  // The list grows as the user scrolls; each page is the next 256 matches.
-  const assets = useInfiniteQuery({
-    queryKey: ["assets", filter, sort, descending, seed],
-    queryFn: ({ pageParam }) =>
-      invoke("search_assets", {
-        request: { filter, offset: pageParam.offset, sort, descending, seed },
-        knownTotal: pageParam.total,
-      }),
-    initialPageParam: { offset: 0, total: null } as {
-      offset: number;
-      total: number | null;
-    },
-    placeholderData: keepPreviousData,
-    getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce(
-        (count, page) => count + page.items.length,
-        0,
-      );
-      const total = pages[0].total;
-      return last.items.length && loaded < total
-        ? { offset: loaded, total }
-        : undefined;
-    },
-  });
-  const sources = useQuery({
-    queryKey: ["sources"],
-    queryFn: () => invoke("sources"),
-  });
-  const collections = useQuery({
-    queryKey: ["collections"],
-    queryFn: () => invoke("collections"),
-  });
-  const up = parentTarget(
-    library.location,
-    sources.data ?? [],
-    collections.data ?? [],
-  );
-  const goUp = up
-    ? () => {
-        if (up.kind === "collection") {
-          closePreviewForNavigation();
-          library.openCollection(up.collection);
-        } else {
-          // The folder just left is picked in the parent's subfolder list.
-          pickAfterUp.current = up.child;
-          openFolder(up.path);
-        }
-      }
-    : undefined;
-  const pickAfterUp = useRef<string | null>(null);
-  useEffect(() => {
-    const child = pickAfterUp.current;
-    pickAfterUp.current = null;
-    if (child && source) useFolderPick.setState({ path: child });
-  }, [source]);
-  // The app reopens where it was last time. Once, at start: a folder that is
-  // gone falls back to its registered root (or home), a deleted collection
-  // to home, and a renamed one is refreshed.
-  const restoreChecked = useRef(false);
-  useEffect(() => {
-    if (
-      restoreChecked.current ||
-      library.restored === undefined ||
-      !sources.data ||
-      !collections.data
-    )
-      return;
-    restoreChecked.current = true;
-    if (!library.restored) return;
-    const place = library.location;
-    if (place.collection) {
-      const fresh = collections.data.find((c) => c.id === place.collection?.id);
-      if (!fresh) library.goHome();
-      else if (JSON.stringify(fresh) !== JSON.stringify(place.collection))
-        library.replace({ ...place, collection: fresh });
-      return;
-    }
-    if (!place.source) return;
-    const path = place.source;
-    const root = sources.data.find(
-      (s) =>
-        path === s.path || path.startsWith(s.path.replace(/[\\/]$/, "") + "\\"),
-    );
-    if (!root) {
-      library.goHome();
-      return;
-    }
-    if (root.path === path) return;
-    invoke("list_folders", { path }).catch(() =>
-      library.openFolder(root.path, showsSubfolders(root.path)),
-    );
-  }, [library.restored, sources.data, collections.data]);
-  useEffect(() => {
-    const next = resolveSourceSelection(
-      source,
-      sourceAnchor.current,
-      sources.data ?? [],
-    );
-    sourceAnchor.current = next.anchor;
-    if (next.path !== source) library.replaceSource(next.path);
-  }, [source, sources.data]);
   async function register(paths: string[]) {
     setBusy(true);
     try {
@@ -766,20 +544,6 @@ export function App() {
       cleanup?.();
     };
   }, []);
-  const items = useMemo(
-    () => assets.data?.pages.flatMap((page) => page.items) ?? [],
-    [assets.data],
-  );
-  const total = assets.data?.pages[0]?.total ?? 0;
-  const loadMore = useCallback(() => {
-    if (assets.hasNextPage && !assets.isFetching) void assets.fetchNextPage();
-  }, [assets.hasNextPage, assets.isFetching, assets.fetchNextPage]);
-  useEffect(() => {
-    if (!selected) return;
-    const fresh = items.find((a) => a.id === selected.id);
-    if (fresh && JSON.stringify(fresh) !== JSON.stringify(selected))
-      setSelected(fresh);
-  }, [items, selected]);
   useEffect(() => {
     function refresh(current: Asset | null) {
       if (!current) return current;
@@ -808,86 +572,10 @@ export function App() {
   const audioIndex = playingAudio
     ? audioQueue.current.findIndex((item) => item.id === playingAudio.asset.id)
     : -1;
-  const selectedIndex = items.findIndex((a) => a.id === selected?.id);
   const previewIndex =
     activePreview?.id === selected?.id
       ? selectedIndex
       : items.findIndex((a) => a.id === activePreview?.id);
-  function focusGrid(
-    index: number,
-    modifiers: { toggle: boolean; range: boolean; focusOnly: boolean },
-  ) {
-    if (index < 0 || index >= total) return;
-    const asset = items[index];
-    if (!asset) {
-      // Beyond what has been loaded: keep loading until the target arrives.
-      setGridTarget({ index, ...modifiers });
-      loadMore();
-      return;
-    }
-    if (modifiers.focusOnly) setSelected(asset);
-    else selectAsset(asset, index, modifiers);
-    canvas.current?.focusItem(index, asset.id);
-  }
-  useEffect(() => {
-    if (!gridTarget) return;
-    if (assets.isError || gridTarget.index >= total) {
-      setGridTarget(null);
-    } else if (items[gridTarget.index]) {
-      focusGrid(gridTarget.index, gridTarget);
-      setGridTarget(null);
-    } else loadMore();
-  }, [gridTarget, items, total, assets.isError, assets.isFetching]);
-  function gridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (dragActive.current) return;
-    if (e.nativeEvent.isComposing) return;
-    const toggle = e.ctrlKey || e.metaKey;
-    if (matchesShortcut("selectAll", e)) {
-      e.preventDefault();
-      e.stopPropagation();
-      useSelectionStore.getState().all(scope, request);
-      return;
-    }
-    if (e.key === "Escape") {
-      useSelectionStore.getState().clear();
-      return;
-    }
-    if (toggle && !e.shiftKey && e.code === "Space" && selected) {
-      e.preventDefault();
-      e.stopPropagation();
-      selectAsset(selected, selectedIndex, { toggle: true });
-      return;
-    }
-    // Alt+←→ go back and forward (handled for the whole window).
-    if (e.altKey) return;
-    const steps: Record<string, number> = {
-      ArrowLeft: -1,
-      ArrowRight: 1,
-    };
-    let target: number;
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const delta = e.key === "ArrowUp" ? -1 : 1;
-      target =
-        selectedIndex < 0
-          ? 0
-          : (canvas.current?.verticalNeighbor(selectedIndex, delta) ??
-            selectedIndex + delta);
-    } else if (e.key in steps)
-      target = selectedIndex < 0 ? 0 : selectedIndex + steps[e.key];
-    else if (e.key === "Home") target = 0;
-    else if (e.key === "End") target = toggle ? total - 1 : items.length - 1;
-    else return;
-    e.preventDefault();
-    e.stopPropagation();
-    // Moving by keyboard: Space should open what the keys reached, not the
-    // tile the resting mouse happens to be over.
-    pointerAims.current = false;
-    focusGrid(target, {
-      toggle,
-      range: e.shiftKey,
-      focusOnly: toggle && !e.shiftKey,
-    });
-  }
   function nextPreviewIndex(from: number, direction: number) {
     let index = from + direction;
     // Inline media navigation leaves audio to the player.
@@ -946,7 +634,7 @@ export function App() {
   const trashAction = useTrashActions({
     qc,
     clearSelection: () => {
-      useSelectionStore.getState().clear();
+      selectionStore.getState().clear();
       setSelected(null);
     },
     notify,
@@ -1000,8 +688,10 @@ export function App() {
     focusSearch,
     undo: () => undoLibrary(),
     rate,
-    scope,
-    request,
+    onSelectAll: () => selectionStore.getState().all(scope, request),
+    getPickedFolder: () => useFolderPick.getState().path,
+    paneElement: explorer.root,
+    canvasElement: () => explorer.canvas.current?.element() ?? null,
     random,
     reshuffle,
     selectedCount,
@@ -1016,10 +706,6 @@ export function App() {
     selectAsset,
     setSelected,
   });
-  // Picking a file drops the picked subfolder card, as in Explorer.
-  useEffect(() => {
-    if (selected) useFolderPick.setState({ path: null });
-  }, [selected]);
   /** Every file in the trash, for 「すべての項目を復元」. */
   const wholeTrash: Selection = {
     kind: "query",
@@ -1178,8 +864,8 @@ export function App() {
         data-inspector-drawer={compactInspector || undefined}
         style={
           {
-            "--sidebar-width": `${preferences.leftWidth}px`,
-            "--inspector-width": `${preferences.rightWidth}px`,
+            "--sidebar-width": `${globalPreferences.leftWidth}px`,
+            "--inspector-width": `${globalPreferences.rightWidth}px`,
           } as React.CSSProperties
         }
       >
@@ -1211,6 +897,7 @@ export function App() {
           }
           onDuplicates={setDuplicates}
           onInteract={closePreviewForNavigation}
+          onFocusList={() => explorer.focusList({ preventScroll: true })}
           onError={setError}
         />
         <ColumnResizer side="left" />
@@ -1219,8 +906,8 @@ export function App() {
           style={
             splitView
               ? ({
-                  "--explorer-fr": `${preferences.explorerShare}fr`,
-                  "--reader-fr": `${100 - preferences.explorerShare}fr`,
+                  "--explorer-fr": `${globalPreferences.explorerShare}fr`,
+                  "--reader-fr": `${100 - globalPreferences.explorerShare}fr`,
                 } as React.CSSProperties)
               : undefined
           }
@@ -1245,11 +932,12 @@ export function App() {
             titleHint={collection?.name ?? source ?? tag ?? "すべて"}
             total={assets.data && !tagManager ? total : undefined}
             history={library.history}
+            preferences={preferences}
             onGoUp={goUp}
             busy={busy}
             filterBarOpen={filterBarOpen}
             activeFilters={activeFilterRows.length}
-            onToggleFilterBar={() => setFilterBarOpen((open) => !open)}
+            onToggleFilterBar={() => setFilterBarOpen(!filterBarOpen)}
             searchText={text}
             appliedSearch={search}
             updating={
@@ -1270,7 +958,7 @@ export function App() {
             }
             onSearchText={setText}
             onRegisterFiles={() => void choose(false)}
-            onSelectAll={() => useSelectionStore.getState().all(scope, request)}
+            onSelectAll={() => selectionStore.getState().all(scope, request)}
             onFindDuplicates={() =>
               void whileBusy(() => invoke("find_duplicates"))
             }
@@ -1294,166 +982,35 @@ export function App() {
               onError={setError}
             />
           )}
-          <div
-            className="folder-view"
+          <ExplorerPane
+            paneId={explorer.id}
+            pane={explorer}
             hidden={(!!inlinePreview && !splitView) || tagManager}
-          >
-            {(busy || dropMessage) && (
-              <div className="toolbar-notice" role="status">
-                {busy ? "ファイルを登録しています…" : dropMessage}
-              </div>
-            )}
-            {duplicates && (
-              <DuplicateResults
-                key={duplicates}
-                jobId={duplicates}
-                onClose={() => setDuplicates(null)}
-                onInspect={async (id) => {
-                  const asset = await invoke("get_asset", { id });
-                  selectAsset(
-                    asset,
-                    Math.max(
-                      0,
-                      items.findIndex((item) => item.id === id),
-                    ),
-                  );
-                  showPreview(asset);
-                  setDuplicates(null);
-                }}
-              />
-            )}
-            {(assets.error || sources.error) && (
-              <div role="alert" className="error">
-                {String(assets.error || sources.error)}
-              </div>
-            )}
-            <LinkReviews
-              onResolved={(asset) => {
-                useSelectionStore.getState().clear();
-                setSelected(asset);
-              }}
-            />
-            {source && (
-              <Subfolders
-                path={source}
-                recursive={includeSubfolders}
-                onRecursiveChange={(next) => openFolder(source, next)}
-                onOpen={(path) => openFolder(path)}
-                onPick={() => {
-                  useSelectionStore.getState().clear();
-                  setSelected(null);
-                }}
-                onContextMenu={folderContext}
-              />
-            )}
-            {source && (
-              <div className="folder-content-heading">
-                内容 <small>({total})</small>
-              </div>
-            )}
-            <AssetCanvas
-              sort={sort}
-              descending={descending}
-              onSort={(next) => {
-                preferences.set({
-                  sort: next,
-                  descending: sort === next ? !descending : false,
-                });
-              }}
-              ref={canvas}
-              items={items}
-              resetKey={scope}
-              onEndReached={loadMore}
-              canLoadMore={
-                !!assets.hasNextPage &&
-                !assets.isFetching &&
-                !assets.isPlaceholderData
-              }
-              view={preferences.view}
-              size={size}
-              onSizeChange={setSize}
-              onKeyDown={gridKeyDown}
-              onError={setError}
-              updating={assets.isPlaceholderData}
-              empty={
-                assets.isPending ||
-                sources.isPending ||
-                assets.isPlaceholderData ? (
-                  <div className="empty" role="status">
-                    読み込み中…
-                  </div>
-                ) : assets.isError || sources.isError ? null : (
-                  <div className="empty">
-                    <h2>
-                      {emptyLibraryTitle(
-                        library.location,
-                        search,
-                        activeFilterRows.length > 0,
-                        !!sources.data?.length,
-                      )}
-                    </h2>
-                    {search && (
-                      <button
-                        onClick={() => {
-                          setText("");
-                          setSearch("");
-                        }}
-                      >
-                        検索をクリア
-                      </button>
-                    )}
-                    {activeFilterRows.length > 0 && (
-                      <button onClick={() => setFilterRows([])}>
-                        フィルターを外す
-                      </button>
-                    )}
-                    {collection?.filter && (
-                      <button onClick={() => smartFolder.open({ collection })}>
-                        条件を編集
-                      </button>
-                    )}
-                    {tag && (
-                      <button onClick={() => library.showView("tags")}>
-                        タグを管理
-                      </button>
-                    )}
-                    {!search &&
-                      !activeFilterRows.length &&
-                      !sources.data?.length &&
-                      !source &&
-                      !collection &&
-                      !tag &&
-                      libraryView === "all" && (
-                        <button onClick={() => void choose(true)}>
-                          フォルダを選ぶ
-                        </button>
-                      )}
-                  </div>
-                )
-              }
-              renderItem={(a, index, column, imageHeight) => (
-                <AssetTile
-                  key={a.id}
-                  asset={a}
-                  index={index}
-                  column={column}
-                  selected={selectedAt(a.id, index)}
-                  disabled={pendingSelection || assets.isPlaceholderData}
-                  view={preferences.view}
-                  size={size}
-                  imageHeight={imageHeight}
-                  total={total || items.length}
-                  onSelect={selectAsset}
-                  onPreview={previewAsset}
-                  search={search}
-                  thumbnailFailed={thumbnailFailures.has(a.path.toLowerCase())}
-                  jobs={jobData}
-                  onRetryThumbnail={retryThumbnail}
-                  onContextMenu={fileContext}
-                />
-              )}
-            />
-          </div>
+            busy={busy}
+            duplicates={duplicates}
+            dropMessage={dropMessage}
+            onCloseDuplicates={() => setDuplicates(null)}
+            onInspectDuplicate={async (id) => {
+              const asset = await invoke("get_asset", { id });
+              selectAsset(
+                asset,
+                Math.max(
+                  0,
+                  items.findIndex((item) => item.id === id),
+                ),
+              );
+              showPreview(asset);
+              setDuplicates(null);
+            }}
+            onChooseFolder={() => void choose(true)}
+            onOpenFolder={openFolder}
+            onFolderContext={folderContext}
+            onFileContext={fileContext}
+            onPreview={previewAsset}
+            jobs={jobData}
+            thumbnailFailures={thumbnailFailures}
+            onRetryThumbnail={retryThumbnail}
+          />
           {splitView && (
             <ColumnResizer side="explorer" position={explorerPosition} />
           )}
@@ -1577,8 +1134,8 @@ export function App() {
         <Inspector
           search={search}
           onSearchColor={(hex) => {
-            setFilterRows((rows) => [
-              ...rows.filter((row) => row.field !== "color"),
+            setFilterRows([
+              ...filterRows.filter((row) => row.field !== "color"),
               { ...newRow("color"), text: hex },
             ]);
             setFilterBarOpen(true);
@@ -1601,7 +1158,7 @@ export function App() {
           onRate={rate}
           onSelectIds={(ids) => {
             if (
-              useSelectionStore
+              selectionStore
                 .getState()
                 .narrow(scope, selectionState.sequence, ids)
             )
@@ -1811,7 +1368,7 @@ export function App() {
                     action: "ゴミ箱を空にする",
                     run: async () => {
                       const changed = await invoke("empty_trash");
-                      useSelectionStore.getState().clear();
+                      selectionStore.getState().clear();
                       await qc.invalidateQueries();
                       notify(
                         changed
@@ -1834,7 +1391,7 @@ export function App() {
                 run: () =>
                   void invoke("restore_selection", { selection: wholeTrash })
                     .then(async (changed) => {
-                      useSelectionStore.getState().clear();
+                      selectionStore.getState().clear();
                       await qc.invalidateQueries();
                       notify(
                         changed

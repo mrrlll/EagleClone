@@ -1,4 +1,4 @@
-import { create } from "zustand";
+import { create, type StateCreator } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { invoke } from "./ipc";
 import type { SearchRequest } from "./generated/SearchRequest";
@@ -42,7 +42,7 @@ type SelectionStore = SelectionState & {
   narrow: (scope: string, sequence: number, ids: string[]) => boolean;
   clear: () => void;
 };
-export const useSelectionStore = create<SelectionStore>((set, get) => ({
+const selectionStore: StateCreator<SelectionStore> = (set, get) => ({
   ...emptySelection(),
   scope: "",
   anchorId: null,
@@ -148,7 +148,8 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
       sequence: get().sequence + 1,
       stable: { kind: "ids", ids: [] },
     }),
-}));
+});
+export const createSelectionStore = () => create(selectionStore);
 type Preferences = DisplayPreferences & {
   set: (patch: Partial<Omit<Preferences, "set">>) => void;
 };
@@ -251,4 +252,7 @@ export async function initializePreferences() {
       JSON.stringify({ state: usePreferences.getState(), version: 1 }),
     );
   }
+  return (
+    migrateLegacy && localStorage.getItem("eagleclone.preferences") !== null
+  );
 }

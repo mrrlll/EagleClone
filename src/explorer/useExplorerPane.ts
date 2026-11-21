@@ -1,0 +1,455 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
+import { isUnder } from "../rename/renameStore";
+import { invoke } from "../ipc";
+import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
+import { parentTarget } from "../parentLocation";
+import { resolveSourceSelection, type SourceAnchor } from "../sourceSelection";
+import { matchesShortcut } from "../actions";
+import { isSelected } from "../selectionState";
+import { rowProblem, toFilter } from "../smart/rules";
+import { useLibraryLocation, viewFilters } from "../app/useLibraryLocation";
+import { notifyError as setError } from "../app/useNotifications";
+import {
+  newSeed,
+  setExplorerDisplay,
+  useExplorerStore,
+  type ExplorerPaneState,
+} from "./explorerStore";
+import type { AssetCanvasHandle } from "../grid/AssetCanvas";
+import type { Asset } from "../generated/Asset";
+import type { Filter } from "../generated/Filter";
+import type { SearchRequest } from "../generated/SearchRequest";
+import type { Selection } from "../generated/Selection";
+
+const emptyIds: Selection = { kind: "ids", ids: [] };
+
+/** Query, navigation and keyboard state for one explorer. */
+export function useExplorerPane(
+  pane: ExplorerPaneState,
+  dragActive: React.RefObject<boolean>,
+) {
+  const {
+    id,
+    location,
+    restored,
+    display,
+    text,
+    filterRows,
+    filterBarOpen,
+    seed,
+  } = pane;
+  const update = (patch: Partial<ExplorerPaneState>) =>
+    useExplorerStore.getState().updatePane(id, patch);
+  const setText = (text: string) => update({ text });
+  const setFilterRows = (filterRows: ExplorerPaneState["filterRows"]) =>
+    update({ filterRows });
+  const setFilterBarOpen = (filterBarOpen: boolean) =>
+    update({ filterBarOpen });
+  const [search, setSearch] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const sourceAnchor = useRef<SourceAnchor | null>(null);
+  const useSelectionStore = pane.selection;
+  const useFolderPick = pane.folderPick;
+  const selectionStore = useSelectionStore;
+  const selectionState = useSelectionStore();
+  const [selected, setSelected] = useState<Asset | null>(null);
+  const library = useLibraryLocation(location, pane.history, (change) => {
+    const current = useExplorerStore
+      .getState()
+      .panes.find((entry) => entry.id === id);
+    if (current) update({ location: change(current.location) });
+  });
+  const setDisplay = (patch: Partial<ExplorerPaneState["display"]>) =>
+    setExplorerDisplay(id, patch);
+  const preferences = { ...display, set: setDisplay };
+  const focusList = (options?: FocusOptions) =>
+    canvas.current?.element()?.focus(options);
+  /**
+   * `recursive` given (checkbox, context menu) changes the folder's saved
+   * setting; otherwise the folder opens the way it was last shown.
+   */
+  function openFolder(path: string, recursive?: boolean) {
+    if (recursive !== undefined)
+      useFolderSubfolders.getState().set(path, recursive);
+    library.openFolder(path, recursive ?? showsSubfolders(path));
+  }
+  const activeFilterRows = useMemo(
+    () => filterRows.filter((row) => !rowProblem(row)),
+    [filterRows],
+  );
+  const advanced = useMemo(
+    () => toFilter({ type: "group", match: "all", items: activeFilterRows }),
+    [activeFilterRows],
+  );
+  const { source, includeSubfolders, collection, tag, libraryView } =
+    library.location;
+  // Three views decide their own order: shuffled, most recently opened first,
+  // or newest arrival in 「インポート」 first.
+  const random = libraryView === "random";
+  const recent = libraryView === "recent";
+  const imports = libraryView === "imports";
+  const sort = random
+    ? "random"
+    : recent
+      ? "used"
+      : imports
+        ? "imported"
+        : preferences.sort;
+  const descending = random
+    ? false
+    : recent || imports
+      ? true
+      : preferences.descending;
+  const inTrash = libraryView === "trash";
+  const tagManager = libraryView === "tags";
+  const reshuffle = () => update({ seed: newSeed() });
+  const [gridTarget, setGridTarget] = useState<{
+    index: number;
+    toggle: boolean;
+    range: boolean;
+    focusOnly: boolean;
+  } | null>(null);
+  const canvas = useRef<AssetCanvasHandle>(null);
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(text), 180);
+    return () => clearTimeout(t);
+  }, [text]);
+  const filter: Filter = {
+    kind: "all",
+    rules: [
+      { kind: "text", value: search },
+      advanced,
+      ...(viewFilters[libraryView] ? [viewFilters[libraryView]] : []),
+      ...(tag ? [{ kind: "tag", value: tag } as Filter] : []),
+      ...(source
+        ? [
+            {
+              kind: includeSubfolders ? "source" : "directory",
+              path: source,
+            } as Filter,
+          ]
+        : []),
+      ...(collection
+        ? [
+            collection.filter ??
+              ({ kind: "collection", id: collection.id } as Filter),
+          ]
+        : []),
+    ],
+  };
+  const scope = JSON.stringify({ filter, sort, descending, seed });
+  const request: SearchRequest = { filter, sort, descending, offset: 0, seed };
+  const selection =
+    selectionState.scope === scope ? selectionState.selection : emptyIds;
+  const pendingSelection =
+    selectionState.scope === scope && selectionState.pending;
+  const hasSelection = selection.kind === "query" || selection.ids.length > 0;
+  const selectedSet = useMemo(
+    () => (selection.kind === "ids" ? new Set(selection.ids) : null),
+    [selection],
+  );
+  const selectedAt = (id: string, index: number) =>
+    selectedSet ? selectedSet.has(id) : isSelected(selection, id, index);
+  useEffect(() => {
+    useSelectionStore.getState().setScope(scope);
+    setSelected(null);
+  }, [scope]);
+  // Whether the mouse, rather than the keyboard, points at a tile now.
+  const pointerAims = useRef(true);
+  useEffect(() => {
+    const moved = () => {
+      pointerAims.current = true;
+    };
+    window.addEventListener("pointermove", moved, { passive: true });
+    // Start with the keyboard on the file list once it has appeared.
+    let tries = 0;
+    const timer = setInterval(() => {
+      const list = canvas.current?.element();
+      if (list && document.activeElement === document.body)
+        list.focus({ preventScroll: true });
+      if (list || ++tries > 50) clearInterval(timer);
+    }, 100);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pointermove", moved);
+    };
+  }, []);
+  /** The tile under the mouse, if any. */
+  function hoveredTile() {
+    const element = canvas.current
+      ?.element()
+      ?.querySelector<HTMLElement>(".tile:hover");
+    const id = element?.dataset.assetId;
+    const index = id ? items.findIndex((item) => item.id === id) : -1;
+    return index < 0 ? null : { asset: items[index], index };
+  }
+  function selectAsset(
+    a: Asset,
+    index: number,
+    modifiers: { toggle?: boolean; range?: boolean } = {},
+  ) {
+    setSelected(a);
+    if (modifiers.range)
+      void useSelectionStore
+        .getState()
+        .range(scope, request, a.id, index, !!modifiers.toggle, (args) =>
+          invoke("freeze_range", args),
+        )
+        .catch((e) => setError(String(e)));
+    else
+      useSelectionStore
+        .getState()
+        .select(scope, request, a.id, index, !!modifiers.toggle, false);
+  }
+  // The list grows as the user scrolls; each page is the next 256 matches.
+  const assets = useInfiniteQuery({
+    queryKey: ["assets", filter, sort, descending, seed],
+    queryFn: ({ pageParam }) =>
+      invoke("search_assets", {
+        request: { filter, offset: pageParam.offset, sort, descending, seed },
+        knownTotal: pageParam.total,
+      }),
+    initialPageParam: { offset: 0, total: null } as {
+      offset: number;
+      total: number | null;
+    },
+    placeholderData: keepPreviousData,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce(
+        (count, page) => count + page.items.length,
+        0,
+      );
+      const total = pages[0].total;
+      return last.items.length && loaded < total
+        ? { offset: loaded, total }
+        : undefined;
+    },
+  });
+  const sources = useQuery({
+    queryKey: ["sources"],
+    queryFn: () => invoke("sources"),
+  });
+  const collections = useQuery({
+    queryKey: ["collections"],
+    queryFn: () => invoke("collections"),
+  });
+  const up = parentTarget(
+    library.location,
+    sources.data ?? [],
+    collections.data ?? [],
+  );
+  const goUp = up
+    ? () => {
+        if (up.kind === "collection") {
+          library.openCollection(up.collection);
+        } else {
+          // The folder just left is picked in the parent's subfolder list.
+          pickAfterUp.current = up.child;
+          openFolder(up.path);
+        }
+      }
+    : undefined;
+  const pickAfterUp = useRef<string | null>(null);
+  useEffect(() => {
+    const child = pickAfterUp.current;
+    pickAfterUp.current = null;
+    if (child && source) useFolderPick.setState({ path: child });
+  }, [source]);
+  // The app reopens where it was last time. Once, at start: a folder that is
+  // gone falls back to its registered root (or home), a deleted collection
+  // to home, and a renamed one is refreshed.
+  const restoreChecked = useRef(false);
+  useEffect(() => {
+    if (
+      restoreChecked.current ||
+      !restored ||
+      !sources.data ||
+      !collections.data
+    )
+      return;
+    restoreChecked.current = true;
+    const place = restored;
+    if (place !== library.location) return;
+    if (place.collection) {
+      const fresh = collections.data.find((c) => c.id === place.collection?.id);
+      if (!fresh) library.goHome();
+      else if (JSON.stringify(fresh) !== JSON.stringify(place.collection))
+        library.replace({ ...place, collection: fresh });
+      return;
+    }
+    if (!place.source) return;
+    const path = place.source;
+    const root = sources.data.find((s) => isUnder(path, s.path));
+    if (!root) {
+      library.goHome();
+      return;
+    }
+    if (root.path === path) return;
+    invoke("list_folders", { path }).catch(() => {
+      const current = useExplorerStore
+        .getState()
+        .panes.find((entry) => entry.id === id);
+      if (current?.location === place)
+        library.openFolder(root.path, showsSubfolders(root.path));
+    });
+  }, [restored, library.location, sources.data, collections.data]);
+  useEffect(() => {
+    const next = resolveSourceSelection(
+      source,
+      sourceAnchor.current,
+      sources.data ?? [],
+    );
+    sourceAnchor.current = next.anchor;
+    if (next.path !== source) library.replaceSource(next.path);
+  }, [source, sources.data]);
+  const items = useMemo(
+    () => assets.data?.pages.flatMap((page) => page.items) ?? [],
+    [assets.data],
+  );
+  const total = assets.data?.pages[0]?.total ?? 0;
+  const loadMore = useCallback(() => {
+    if (assets.hasNextPage && !assets.isFetching) void assets.fetchNextPage();
+  }, [assets.hasNextPage, assets.isFetching, assets.fetchNextPage]);
+  useEffect(() => {
+    if (!selected) return;
+    const fresh = items.find((a) => a.id === selected.id);
+    if (fresh && JSON.stringify(fresh) !== JSON.stringify(selected))
+      setSelected(fresh);
+  }, [items, selected]);
+  const selectedIndex = items.findIndex((a) => a.id === selected?.id);
+  function focusGrid(
+    index: number,
+    modifiers: { toggle: boolean; range: boolean; focusOnly: boolean },
+  ) {
+    if (index < 0 || index >= total) return;
+    const asset = items[index];
+    if (!asset) {
+      // Beyond what has been loaded: keep loading until the target arrives.
+      setGridTarget({ index, ...modifiers });
+      loadMore();
+      return;
+    }
+    if (modifiers.focusOnly) setSelected(asset);
+    else selectAsset(asset, index, modifiers);
+    canvas.current?.focusItem(index, asset.id);
+  }
+  useEffect(() => {
+    if (!gridTarget) return;
+    if (assets.isError || gridTarget.index >= total) {
+      setGridTarget(null);
+    } else if (items[gridTarget.index]) {
+      focusGrid(gridTarget.index, gridTarget);
+      setGridTarget(null);
+    } else loadMore();
+  }, [gridTarget, items, total, assets.isError, assets.isFetching]);
+  function gridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (dragActive.current) return;
+    if (e.nativeEvent.isComposing) return;
+    const toggle = e.ctrlKey || e.metaKey;
+    if (matchesShortcut("selectAll", e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      useSelectionStore.getState().all(scope, request);
+      return;
+    }
+    if (e.key === "Escape") {
+      useSelectionStore.getState().clear();
+      return;
+    }
+    if (toggle && !e.shiftKey && e.code === "Space" && selected) {
+      e.preventDefault();
+      e.stopPropagation();
+      selectAsset(selected, selectedIndex, { toggle: true });
+      return;
+    }
+    // Alt+←→ go back and forward (handled for the whole window).
+    if (e.altKey) return;
+    const steps: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+    };
+    let target: number;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const delta = e.key === "ArrowUp" ? -1 : 1;
+      target =
+        selectedIndex < 0
+          ? 0
+          : (canvas.current?.verticalNeighbor(selectedIndex, delta) ??
+            selectedIndex + delta);
+    } else if (e.key in steps)
+      target = selectedIndex < 0 ? 0 : selectedIndex + steps[e.key];
+    else if (e.key === "Home") target = 0;
+    else if (e.key === "End") target = toggle ? total - 1 : items.length - 1;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    // Moving by keyboard: Space should open what the keys reached, not the
+    // tile the resting mouse happens to be over.
+    pointerAims.current = false;
+    focusGrid(target, {
+      toggle,
+      range: e.shiftKey,
+      focusOnly: toggle && !e.shiftKey,
+    });
+  }
+  // Picking a file drops the picked subfolder card, as in Explorer.
+  useEffect(() => {
+    if (selected) useFolderPick.setState({ path: null });
+  }, [selected]);
+
+  return {
+    id,
+    root,
+    canvas,
+    focusList,
+    library,
+    openFolder,
+    goUp,
+    inTrash,
+    tagManager,
+    text,
+    search,
+    setText,
+    setSearch,
+    activeFilterRows,
+    advanced,
+    filterRows,
+    setFilterRows,
+    filterBarOpen,
+    setFilterBarOpen,
+    scope,
+    request,
+    preferences,
+    random,
+    imports,
+    sort,
+    descending,
+    reshuffle,
+    sources,
+    assets,
+    items,
+    total,
+    loadMore,
+    selected,
+    setSelected,
+    selectedIndex,
+    selectionState,
+    selectionStore,
+    selection,
+    hasSelection,
+    pendingSelection,
+    selectedAt,
+    selectAsset,
+    gridKeyDown,
+    pointerAims,
+    hoveredTile,
+    useFolderPick,
+  };
+}
+
+export type ExplorerPaneModel = ReturnType<typeof useExplorerPane>;

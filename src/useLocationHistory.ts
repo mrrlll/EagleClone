@@ -1,16 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { create } from "zustand";
+
+export function createLocationHistory<T>(location: T, key: string) {
+  return create<{ entries: { key: string; location: T }[]; index: number }>(
+    () => ({ entries: [{ key, location }], index: 0 }),
+  );
+}
+
 /** Location navigation is separate from image selection and pagination. */
 export function useLocationHistory<T>(
+  useHistory: ReturnType<typeof createLocationHistory<T>>,
   location: T,
   key: string,
   visit: (location: T) => void,
 ) {
-  const [history, setHistory] = useState(() => ({
-    entries: [{ key, location }],
-    index: 0,
-  }));
+  const history = useHistory();
   useEffect(() => {
-    setHistory((previous) => {
+    useHistory.setState((previous) => {
       const current = previous.entries[previous.index];
       // The same place shown another way (e.g. with its subfolders' files)
       // is not a new step: the entry just keeps how it looks now.
@@ -28,14 +34,14 @@ export function useLocationHistory<T>(
         index: Math.min(previous.index + 1, 99),
       };
     });
-  }, [key, location]);
+  }, [useHistory, key, location]);
   return {
     canBack: history.index > 0,
     canForward: history.index < history.entries.length - 1,
     go(delta: number) {
       const index = history.index + delta;
       if (index < 0 || index >= history.entries.length) return;
-      setHistory({ ...history, index });
+      useHistory.setState({ index });
       visit(history.entries[index].location);
     },
   };

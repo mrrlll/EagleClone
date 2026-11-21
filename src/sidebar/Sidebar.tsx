@@ -29,7 +29,7 @@ import "./sidebar.css";
  * and the arrow keys go on working there. Fields (search, rename) and the
  * window's drag region still take the mouse as usual.
  */
-function keepFocusOnList(e: MouseEvent) {
+function keepFocusOnList(e: MouseEvent, focusList: () => void) {
   const target = e.target as Element;
   if (
     e.button !== 0 ||
@@ -41,11 +41,7 @@ function keepFocusOnList(e: MouseEvent) {
   e.preventDefault();
   (document.activeElement as HTMLElement | null)?.blur?.();
   // The list may only appear once the click has left a reader.
-  requestAnimationFrame(() =>
-    document
-      .querySelector<HTMLElement>(".canvas")
-      ?.focus({ preventScroll: true }),
-  );
+  requestAnimationFrame(focusList);
 }
 
 /** Library-wide counts for the fixed rows. Keyed under "assets" so edits refresh them. */
@@ -93,6 +89,7 @@ export function Sidebar({
   onCollectionContext,
   onDuplicates,
   onInteract,
+  onFocusList,
   onError,
 }: {
   location: LibraryLocation;
@@ -122,6 +119,7 @@ export function Sidebar({
   onDuplicates: (jobId: string) => void;
   /** Any sidebar click leaves an inline reader (PDF, font) and returns to the list. */
   onInteract: () => void;
+  onFocusList: () => void;
   onError: (message: string) => void;
 }) {
   const counts = useViewCounts();
@@ -135,7 +133,7 @@ export function Sidebar({
       <aside
         className="sidebar"
         onClickCapture={onInteract}
-        onMouseDown={keepFocusOnList}
+        onMouseDown={(event) => keepFocusOnList(event, onFocusList)}
       >
         <div className="sidebar-topbar" data-tauri-drag-region="deep">
           <AppMenu

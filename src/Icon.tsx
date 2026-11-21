@@ -24,6 +24,7 @@ const paths = {
   search: "M11.5 11.5 16 16 M13 7.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0",
   plus: "M9 3v12 M3 9h12",
   back: "m11 3-6 6 6 6",
+  up: "m3 11 6-6 6 6",
   filter: "M2 3h14l-5.5 6v5l-3 2V9z",
   chevron: "m6 3 6 6-6 6",
   grid: "M2 2h6v6H2z M11 2h6v6h-6z M2 11h6v6H2z M11 11h6v6h-6z",

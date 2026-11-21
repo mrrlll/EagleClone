@@ -14,6 +14,7 @@ import type { InspectorField } from "../inspector/sectionOrder";
 
 export function useLibraryKeyboard({
   go,
+  goUp,
   readerOpen,
   splitView,
   viewerOpen,
@@ -44,6 +45,8 @@ export function useLibraryKeyboard({
   setSelected,
 }: {
   go: (delta: number) => void;
+  /** Alt+↑: the parent folder; undefined where there is none. */
+  goUp: (() => void) | undefined;
   readerOpen: boolean;
   splitView: boolean;
   viewerOpen: boolean;
@@ -78,6 +81,8 @@ export function useLibraryKeyboard({
   // own page history.
   const historyGo = useRef(go);
   historyGo.current = go;
+  const upRef = useRef(goUp);
+  upRef.current = goUp;
   const closeViewer = useEffectEvent(closeReader);
   function explorerHasFocus(target: EventTarget | null) {
     return (
@@ -98,7 +103,9 @@ export function useLibraryKeyboard({
         e.ctrlKey ||
         e.metaKey ||
         e.shiftKey ||
-        (!matchesShortcut("back", e) && !matchesShortcut("forward", e))
+        (!matchesShortcut("back", e) &&
+          !matchesShortcut("forward", e) &&
+          !matchesShortcut("up", e))
       )
         return;
       e.preventDefault();
@@ -109,7 +116,8 @@ export function useLibraryKeyboard({
         element.closest("input,textarea,select,[contenteditable=true]")
       )
         return;
-      historyGo.current(e.key === "ArrowLeft" ? -1 : 1);
+      if (e.key === "ArrowUp") upRef.current?.();
+      else historyGo.current(e.key === "ArrowLeft" ? -1 : 1);
     }
     function buttons(e: MouseEvent) {
       if (e.button !== 3 && e.button !== 4) return;

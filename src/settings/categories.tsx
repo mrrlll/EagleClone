@@ -241,9 +241,22 @@ export const categories: Category[] = [
       "ビデオ",
       "自動再生",
       "ループ",
+      "画像・動画の表示先",
+      "ビューアーに表示",
     ],
     render: ({ draft, edit }) => (
       <>
+        <Group title="画像・動画の表示先">
+          <Choice
+            label="表示先"
+            value={draft.preview.mediaDisplay}
+            options={[
+              { value: "overlay", label: "プレビュー表示" },
+              { value: "viewer", label: "ビューアーに表示" },
+            ]}
+            onChange={(v) => edit("preview", "mediaDisplay", v)}
+          />
+        </Group>
         <Group title="画像">
           <Choice
             label="拡大中の画像"

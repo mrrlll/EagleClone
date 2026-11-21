@@ -199,6 +199,15 @@ pub enum Smoothing {
     Smooth,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaDisplay {
+    Viewer,
+    #[default]
+    #[serde(other)]
+    Overlay,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PreviewSettings {
@@ -209,6 +218,7 @@ pub struct PreviewSettings {
     pub video_autoplay: bool,
     /// Videos of 30 seconds or less repeat.
     pub loop_short_videos: bool,
+    pub media_display: MediaDisplay,
 }
 impl Default for PreviewSettings {
     fn default() -> Self {
@@ -217,6 +227,7 @@ impl Default for PreviewSettings {
             transparency_grid: true,
             video_autoplay: false,
             loop_short_videos: false,
+            media_display: MediaDisplay::Overlay,
         }
     }
 }
@@ -343,6 +354,7 @@ mod tests {
         settings.controls.space = SpaceAction::Scroll;
         settings.pane_layout = PaneLayout::Four;
         settings.explorer_position = ExplorerPosition::Bottom;
+        settings.preview.media_display = MediaDisplay::Viewer;
         settings.inspector.order = vec!["note".into(), "plugin:svg".into(), "note".into()];
         settings.inspector.hidden = vec!["palette".into()];
         let saved = cat.save_settings(settings).await?;
@@ -365,6 +377,7 @@ mod tests {
         assert_eq!(read.controls.space, SpaceAction::Preview);
         assert_eq!(read.pane_layout, PaneLayout::Three);
         assert_eq!(read.explorer_position, ExplorerPosition::Left);
+        assert_eq!(read.preview.media_display, MediaDisplay::Overlay);
         reopened.save_ui_state("settings", "not json").await?;
         assert_eq!(reopened.settings().await?, AppSettings::default());
         Ok(())

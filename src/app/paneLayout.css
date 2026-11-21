@@ -65,6 +65,34 @@
   --toolbar-height: 36px;
 }
 
+.inline-media {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.inline-media .image-toolbar {
+  gap: 6px;
+  padding: 6px 10px;
+}
+
+.inline-media .image-stage {
+  position: relative;
+  min-height: 0;
+}
+
+.image-viewer .image-popup-stage {
+  position: relative;
+  inset: auto;
+  cursor: grab;
+}
+
+.image-viewer .image-popup-stage:active {
+  cursor: grabbing;
+}
+
 [data-explorer-position] > .audio-player {
   grid-area: audio;
 }

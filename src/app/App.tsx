@@ -75,7 +75,7 @@ import { ContextMenu } from "../ContextMenu";
 import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
-import { readerKind } from "./readers";
+import { isVisualMedia, readerKind } from "./readers";
 import type { ReaderHandle } from "../viewer/ReaderHandle";
 import {
   pluginExtensions,
@@ -258,15 +258,25 @@ export function App() {
   const [selected, setSelected] = useState<Asset | null>(null);
   // Moving selection within the explorer leaves the open reader in place.
   const [preview, setPreview] = useState<Asset | null>(null);
-  const closePreview = useCallback(() => setPreview(null), []);
+  const [overlay, setOverlay] = useState<Asset | null>(null);
+  const [previewEdge, setPreviewEdge] = useState<number | null>(null);
+  const closePreview = useCallback(() => {
+    setPreviewEdge(null);
+    setPreview(null);
+  }, []);
+  const closeOverlay = useCallback(() => {
+    setPreviewEdge(null);
+    setOverlay(null);
+  }, []);
   const readerHandle = useRef<ReaderHandle>(null);
   const openingViewer = useRef(false);
   const [savingPaneLayout, setSavingPaneLayout] = useState(false);
   const { paneLayout, explorerPosition } = useSettings((state) => state.saved);
   const [annotationTarget, setAnnotationTarget] =
     useState<AnnotationTarget | null>(null);
+  const activePreview = overlay ?? preview;
   const annotationJump =
-    preview?.id === annotationTarget?.assetId ? annotationTarget : null;
+    activePreview?.id === annotationTarget?.assetId ? annotationTarget : null;
   const [playingAudio, setPlayingAudio] = useState<{
     asset: Asset;
     serial: number;
@@ -276,10 +286,13 @@ export function App() {
   const plugins = useEnabledPlugins();
   // A format added by a plugin may come with its own viewer page.
   const viewer =
-    preview && !annotationJump ? pluginViewer(plugins, preview) : null;
-  const inlinePreview = readerKind(preview) || viewer ? preview : null;
+    preview && annotationTarget?.assetId !== preview.id
+      ? pluginViewer(plugins, preview)
+      : null;
+  const inlinePreview = preview;
   const splitView = !!inlinePreview && paneLayout === "four";
   function closePreviewForNavigation() {
+    closeOverlay();
     if (!splitView) closePreview();
   }
   const resetPreviewForScope = useEffectEvent(closePreviewForNavigation);
@@ -335,7 +348,7 @@ export function App() {
     onTogglePaneLayout: () => void togglePaneLayout(),
     savingPaneLayout,
     onPopoutReader:
-      inlinePreview && !viewer
+      inlinePreview && !viewer && readerKind(inlinePreview)
         ? () => void popoutReader(inlinePreview)
         : undefined,
   };
@@ -349,8 +362,6 @@ export function App() {
       useFolderSubfolders.getState().set(path, recursive);
     library.openFolder(path, recursive ?? showsSubfolders(path));
   }
-  /** Index the preview is waiting for while the next page loads. */
-  const [previewEdge, setPreviewEdge] = useState<number | null>(null);
   const [gridTarget, setGridTarget] = useState<{
     index: number;
     toggle: boolean;
@@ -368,9 +379,7 @@ export function App() {
     setPaletteOpen(true);
   }, []);
   // Opening a file in the preview or a reader counts as using it (最近使用).
-  useEffect(() => {
-    if (!preview) return;
-    const { id } = preview;
+  function markOpened({ id }: Asset) {
     void invoke("mark_used", { id })
       .then(() => invoke("get_asset", { id }))
       .then(({ used_ms }) => {
@@ -382,7 +391,7 @@ export function App() {
         );
       })
       .catch(() => {});
-  }, [preview?.id]);
+  }
   // Status messages ("3 件をゴミ箱に移動しました") clear themselves.
   useEffect(() => {
     if (!dropMessage) return;
@@ -582,9 +591,27 @@ export function App() {
     setSelected(asset);
     showPreview(asset);
   }
-  function showPreview(asset: Asset) {
-    setAnnotationTarget(null);
-    setPreview(asset);
+  function showPreview(asset: Asset, annotation?: AnnotationTarget) {
+    setPreviewEdge(null);
+    markOpened(asset);
+    if (asset.kind === "audio") {
+      closeOverlay();
+      const queue = items.filter((item) => item.kind === "audio");
+      audioQueue.current = queue.some((item) => item.id === asset.id)
+        ? queue
+        : [asset];
+      setPlayingAudio({ asset, serial: ++audioSerial.current });
+      return;
+    }
+    setAnnotationTarget(annotation ?? null);
+    if (
+      readerKind(asset) ||
+      (!annotation && pluginViewer(plugins, asset)) ||
+      useSettings.getState().saved.preview.mediaDisplay === "viewer"
+    ) {
+      setOverlay(null);
+      setPreview(asset);
+    } else setOverlay(asset);
   }
   const jobData = useQuery({
     ...jobsQuery,
@@ -730,20 +757,16 @@ export function App() {
       setSelected(fresh);
   }, [items, selected]);
   useEffect(() => {
-    if (!preview) return;
-    const fresh = items.find((a) => a.id === preview.id);
-    if (fresh && JSON.stringify(fresh) !== JSON.stringify(preview))
-      setPreview((current) => (current === preview ? fresh : current));
-  }, [items, preview]);
-  useEffect(() => {
-    if (preview?.kind === "audio") {
-      audioQueue.current = items.filter((item) => item.kind === "audio");
-      if (!audioQueue.current.some((item) => item.id === preview.id))
-        audioQueue.current = [preview];
-      setPlayingAudio({ asset: preview, serial: ++audioSerial.current });
-      setPreview(null);
+    function refresh(current: Asset | null) {
+      if (!current) return current;
+      const fresh = items.find((asset) => asset.id === current.id);
+      return fresh && JSON.stringify(fresh) !== JSON.stringify(current)
+        ? fresh
+        : current;
     }
-  }, [preview]);
+    setPreview(refresh);
+    setOverlay(refresh);
+  }, [items]);
   useEffect(() => {
     if (!playingAudio) return;
     const fresh = items.find((item) => item.id === playingAudio.asset.id);
@@ -763,9 +786,9 @@ export function App() {
     : -1;
   const selectedIndex = items.findIndex((a) => a.id === selected?.id);
   const previewIndex =
-    preview?.id === selected?.id
+    activePreview?.id === selected?.id
       ? selectedIndex
-      : items.findIndex((a) => a.id === preview?.id);
+      : items.findIndex((a) => a.id === activePreview?.id);
   function focusGrid(
     index: number,
     modifiers: { toggle: boolean; range: boolean; focusOnly: boolean },
@@ -841,8 +864,14 @@ export function App() {
       focusOnly: toggle && !e.shiftKey,
     });
   }
+  function nextPreviewIndex(from: number, direction: number) {
+    let index = from + direction;
+    // Inline media navigation leaves audio to the player.
+    while (!overlay && items[index]?.kind === "audio") index += direction;
+    return index;
+  }
   function navigatePreview(delta: number) {
-    const next = previewIndex + delta;
+    const next = nextPreviewIndex(previewIndex, delta);
     if (next >= 0 && next < items.length) {
       if (selectedCount <= 1) selectAsset(items[next], next);
       else setSelected(items[next]);
@@ -857,16 +886,21 @@ export function App() {
     if (previewEdge === null) return;
     if (assets.isError) {
       setPreviewEdge(null);
-      setPreview(null);
+      if (overlay) closeOverlay();
       return;
     }
-    const asset = items[previewEdge];
+    const index = nextPreviewIndex(previewEdge - 1, 1);
+    const asset = items[index];
     if (asset) {
-      if (selectedCount <= 1) selectAsset(asset, previewEdge);
+      if (selectedCount <= 1) selectAsset(asset, index);
       else setSelected(asset);
       showPreview(asset);
       setPreviewEdge(null);
     } else if (!assets.hasNextPage && !assets.isFetching) setPreviewEdge(null);
+    else if (index > previewEdge) {
+      setPreviewEdge(index);
+      loadMore();
+    }
   }, [
     previewEdge,
     items,
@@ -874,6 +908,17 @@ export function App() {
     assets.hasNextPage,
     assets.isFetching,
   ]);
+  const mediaNavigation = {
+    onNavigate: navigatePreview,
+    canPrevious:
+      previewEdge === null &&
+      previewIndex > 0 &&
+      nextPreviewIndex(previewIndex, -1) >= 0,
+    canNext:
+      previewEdge === null &&
+      previewIndex >= 0 &&
+      nextPreviewIndex(previewIndex, 1) < total,
+  };
   const trashAction = useTrashActions({
     qc,
     clearSelection: () => {
@@ -921,7 +966,7 @@ export function App() {
     go: library.history.go,
     readerOpen: !!inlinePreview,
     splitView,
-    viewerOpen: !!viewer,
+    viewerOpen: !!viewer && !overlay,
     selected,
     showPreview,
     closeReader,
@@ -1435,14 +1480,14 @@ export function App() {
                   <FontReader
                     key={inlinePreview.id}
                     asset={inlinePreview}
-                    onClose={splitView ? undefined : closePreview}
+                    onClose={splitView || overlay ? undefined : closePreview}
                   />
                 ) : inlinePreview.kind === "document" ? (
                   <DocumentReader
                     ref={readerHandle}
                     key={inlinePreview.id}
                     asset={inlinePreview}
-                    onClose={splitView ? undefined : closePreview}
+                    onClose={splitView || overlay ? undefined : closePreview}
                     onOpenAsset={(id) =>
                       void invoke("get_asset", { id })
                         .then(previewAsset)
@@ -1456,12 +1501,23 @@ export function App() {
                     asset={inlinePreview}
                     onClose={closePreview}
                   />
+                ) : isVisualMedia(inlinePreview) ? (
+                  <Preview
+                    key={inlinePreview.id}
+                    asset={inlinePreview}
+                    inline
+                    onClose={closeReader}
+                    annotationTarget={
+                      !overlay ? (annotationJump ?? undefined) : undefined
+                    }
+                    {...mediaNavigation}
+                  />
                 ) : (
                   <PdfReader
                     ref={readerHandle}
                     key={inlinePreview.id}
                     asset={inlinePreview}
-                    onClose={splitView ? undefined : closePreview}
+                    onClose={splitView || overlay ? undefined : closePreview}
                   />
                 )}
               </Suspense>
@@ -1484,22 +1540,14 @@ export function App() {
         {inspectorVisible && !compactInspector && (
           <ColumnResizer side="right" />
         )}
-        <Preview
-          asset={preview}
-          annotationTarget={annotationJump ?? undefined}
-          open={!!preview && !inlinePreview}
-          onClose={() => {
-            setPreview(null);
-            setAnnotationTarget(null);
-          }}
-          onNavigate={navigatePreview}
-          canPrevious={previewEdge === null && previewIndex > 0}
-          canNext={
-            previewEdge === null &&
-            previewIndex >= 0 &&
-            previewIndex < total - 1
-          }
-        />
+        {overlay && (
+          <Preview
+            asset={overlay}
+            annotationTarget={annotationJump ?? undefined}
+            onClose={closeOverlay}
+            {...mediaNavigation}
+          />
+        )}
         <Inspector
           search={search}
           onSearchColor={(hex) => {
@@ -1517,8 +1565,8 @@ export function App() {
           onFocusList={focusList}
           inlineWindowControls={inlineWindowControls}
           onOpenAnnotation={(asset, target) => {
-            previewAsset(asset);
-            setAnnotationTarget(target);
+            setSelected(asset);
+            showPreview(asset, target);
           }}
           onSearchText={setText}
           dropPlan={dropPlan}
@@ -1707,6 +1755,7 @@ export function App() {
         onAssetRenamed={(asset) => {
           if (selected?.id === asset.id) setSelected(asset);
           if (preview?.id === asset.id) setPreview(asset);
+          if (overlay?.id === asset.id) setOverlay(asset);
         }}
         onFolderRenamed={(from, to) => {
           // The folder being shown (or one inside it) follows the new name.

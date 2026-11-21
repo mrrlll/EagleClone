@@ -25,6 +25,7 @@ export const defaultSettings: AppSettings = {
     transparencyGrid: true,
     videoAutoplay: false,
     loopShortVideos: false,
+    mediaDisplay: "overlay",
   },
   capture: { autoTag: false },
   notifications: { collector: true },

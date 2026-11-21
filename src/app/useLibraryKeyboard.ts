@@ -11,6 +11,7 @@ import { readerKind } from "./readers";
 import type { Asset } from "../generated/Asset";
 import type { SearchRequest } from "../generated/SearchRequest";
 import type { Selection } from "../generated/Selection";
+import type { InspectorField } from "../inspector/sectionOrder";
 
 export function useLibraryKeyboard({
   go,
@@ -21,6 +22,8 @@ export function useLibraryKeyboard({
   dragActive,
   openPalette,
   focusSearch,
+  toggleInspector,
+  focusInspector,
   undo,
   rate,
   scope,
@@ -47,6 +50,8 @@ export function useLibraryKeyboard({
   dragActive: RefObject<boolean>;
   openPalette: () => void;
   focusSearch: () => void;
+  toggleInspector: () => void;
+  focusInspector: (field: InspectorField) => void;
   undo: () => void;
   rate: (rating: number) => void;
   scope: string;
@@ -138,6 +143,11 @@ export function useLibraryKeyboard({
       openPalette();
       return;
     }
+    if (matchesShortcut("inspector", e)) {
+      e.preventDefault();
+      toggleInspector();
+      return;
+    }
     const element = e.target as HTMLElement;
     const editing = element.closest(
       "input,textarea,select,[contenteditable=true]",
@@ -148,6 +158,22 @@ export function useLibraryKeyboard({
       return;
     }
     if (editing) return;
+    if (selectedCount > 0 && element.closest(".canvas")) {
+      const field = matchesShortcut("inspectorTags", e)
+        ? "tags"
+        : selectedCount !== 1
+          ? null
+          : matchesShortcut("inspectorNote", e)
+            ? "note"
+            : matchesShortcut("inspectorName", e)
+              ? "name"
+              : null;
+      if (field) {
+        e.preventDefault();
+        focusInspector(field);
+        return;
+      }
+    }
     if (matchesShortcut("selectAll", e)) {
       e.preventDefault();
       useSelectionStore.getState().all(scope, request);

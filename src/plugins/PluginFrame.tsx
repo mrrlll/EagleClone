@@ -27,6 +27,7 @@ export function PluginFrame({
   title,
   className,
   style,
+  onPanelHeight,
 }: {
   plugin: PluginInfo;
   entry: string;
@@ -34,6 +35,7 @@ export function PluginFrame({
   title: string;
   className?: string;
   style?: React.CSSProperties;
+  onPanelHeight?: (height: number) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const id = plugin.manifest.id;
@@ -50,6 +52,16 @@ export function PluginFrame({
           { eagleclone: "result", id: data.id, ...message },
           "*",
         );
+      if (data.call === "ui.setPanelHeight") {
+        const px = data.args?.px;
+        if (!onPanelHeight || typeof px !== "number" || !Number.isFinite(px)) {
+          reply({ error: "パネルの高さには有限の数値を指定してください" });
+          return;
+        }
+        onPanelHeight(Math.max(60, Math.min(800, Math.round(px))));
+        reply({ value: null });
+        return;
+      }
       selectionReady()
         .then(() =>
           invoke("plugin_call", {
@@ -89,7 +101,7 @@ export function PluginFrame({
       window.removeEventListener(LOCATION_SENT, locationChanged);
       void reloaded.then((stop) => stop());
     };
-  }, [id]);
+  }, [id, onPanelHeight]);
   const search = query ? `?${new URLSearchParams(query)}` : "";
   return (
     <iframe

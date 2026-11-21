@@ -5,7 +5,7 @@
 // originals are checked unchanged as usual.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
@@ -47,7 +47,7 @@ await withApp(
       ]),
   },
   async (app) => {
-    const { browser, ipc, run, originals, data } = app;
+    const { browser, ipc, run, originals } = app;
     await app.waitTiles(3);
     const all = async () => (await ipc("search_assets", { request: {} })).items;
     const logo = (await all()).find((a) => a.name === "logo.svg");
@@ -114,10 +114,22 @@ await withApp(
       await browser.waitUntil(async () =>
         (await browser.$("#status").getText()).includes("コピー"),
       );
+      assert.equal(
+        await browser.executeAsync((done) => {
+          window.eagleclone.ui.setPanelHeight(260).then(
+            () => done("applied"),
+            (error) => done(String(error)),
+          );
+        }),
+        "applied",
+      );
     } finally {
       await browser.switchFrame(null);
     }
     assert.equal(clipboard(), "#e5484d");
+    await browser.waitUntil(
+      async () => (await panel().getSize()).height === 260,
+    );
     await browser.saveScreenshot(join(run, "svg-inspector.png"));
     app.check(
       "inspector panel: size, viewBox and the colours used; a colour is copied with a click",
@@ -307,9 +319,7 @@ await withApp(
     ])
       assert.ok(tidied.includes(kept), `${kept} kept`);
     assert.ok(
-      readdirSync(join(data, "backups", "documents")).some((f) =>
-        f.endsWith("logo.svg"),
-      ),
+      (await ipc("list_document_backups", { id: logo.id })).length > 0,
       "a backup copy is kept",
     );
     const after = await ipc("get_asset", { id: logo.id });

@@ -17,9 +17,54 @@ import type { PluginInfo } from "../generated/PluginInfo";
 import { inspectorPlugins, useEnabledPlugins } from "../plugins/plugins";
 import { PluginFrame } from "../plugins/PluginFrame";
 import { PluginIcon } from "../plugins/PluginIcon";
+import { useSettings } from "../settings/settingsStore";
+import { InspectorSection, InspectorSectionContext } from "./InspectorSection";
+import { InspectorLayoutDialog } from "./InspectorLayoutDialog";
+import { sections, visibleOrder, type InspectorField } from "./sectionOrder";
+import { Icon } from "../Icon";
 import "../plugins/plugins.css";
 import "./inspector.css";
 import "../smart/smart-folder.css";
+
+const expandedKey = "inspector_expanded";
+function readExpanded(raw: string | null): Record<string, boolean> {
+  try {
+    const value = JSON.parse(raw ?? "{}");
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function PluginInspector({ plugin }: { plugin: PluginInfo }) {
+  const [height, setHeight] = useState<number | null>(null);
+  const inspector = plugin.manifest.inspector!;
+  return (
+    <InspectorSection
+      id={"plugin:" + plugin.manifest.id}
+      className="plugin-inspector-panel"
+      title={
+        <>
+          <PluginIcon plugin={plugin} size={16} />
+          {plugin.manifest.name}
+        </>
+      }
+    >
+      <PluginFrame
+        plugin={plugin}
+        entry={inspector.entry}
+        title={plugin.manifest.name}
+        className="plugin-frame"
+        style={{ height: height ?? inspector.height }}
+        onPanelHeight={setHeight}
+      />
+    </InspectorSection>
+  );
+}
 
 function paletteFormats(hex: string) {
   const [r, g, b] = [1, 3, 5].map((start) =>
@@ -88,6 +133,9 @@ export function Inspector({
   onRate,
   onSelectIds,
   onBulkEdit,
+  focusRequest,
+  onFocusList,
+  inlineWindowControls,
   onSearchColor,
   onError,
 }: {
@@ -109,13 +157,44 @@ export function Inspector({
   onRate: (rating: number, selection: Selection) => Promise<void>;
   onSelectIds: (ids: string[]) => void;
   onBulkEdit: () => void;
+  focusRequest: { field: InspectorField; contentKey: string } | null;
+  onFocusList: () => void;
+  inlineWindowControls: boolean;
   onSearchColor: (hex: string) => void;
   onError: (message: string) => void;
 }) {
   // Panels of plugins for this kind of file (or for several files).
+  const plugins = useEnabledPlugins();
   const panels = useSteadyPanels(
-    inspectorPlugins(useEnabledPlugins(), asset, selectedCount),
+    inspectorPlugins(plugins, asset, selectedCount),
   );
+  const layout = useSettings((state) => state.saved.inspector);
+  const entries = visibleOrder(
+    [
+      ...sections,
+      ...plugins
+        .filter((plugin) => plugin.manifest.inspector)
+        .map(
+          (plugin) =>
+            ["plugin:" + plugin.manifest.id, plugin.manifest.name] as const,
+        ),
+    ],
+    layout.order,
+  );
+  const order = entries.map(([id]) => id);
+  const savedExpanded = useQuery({
+    queryKey: ["inspectorExpanded"],
+    queryFn: () => invoke("ui_state", { key: expandedKey }).then(readExpanded),
+  });
+  const [expandedOverrides, setExpandedOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const saveExpanded = useRef(Promise.resolve());
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const [reveal, setReveal] = useState<{
+    field: InspectorField;
+    contentKey: string;
+  } | null>(null);
   const qc = useQueryClient();
   const [colorMenu, setColorMenu] = useState<{
     hex: string;
@@ -134,153 +213,220 @@ export function Inspector({
   useLayoutEffect(() => {
     if (content.current) content.current.scrollTop = 0;
   }, [contentKey]);
+  useLayoutEffect(() => {
+    if (focusRequest?.contentKey === contentKey) setReveal(focusRequest);
+  }, [focusRequest, contentKey]);
+  useLayoutEffect(() => {
+    if (!reveal || reveal.contentKey !== contentKey) return;
+    const selectors = {
+      tags: ".tag-add",
+      note: 'textarea[aria-label="メモ"]',
+      name: 'input[aria-label="表示名"]',
+    };
+    const field = content.current?.querySelector<HTMLInputElement>(
+      selectors[reveal.field],
+    );
+    field?.focus();
+    if (reveal.field === "tags") field?.click();
+    if (reveal.field === "name") field?.select();
+  }, [reveal, contentKey]);
   return (
-    <aside className="inspector">
+    <aside
+      className="inspector"
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          !(event.target instanceof HTMLElement) ||
+          !event.currentTarget.contains(event.target)
+        )
+          return;
+        event.preventDefault();
+        setReveal(null);
+        onFocusList();
+      }}
+    >
       <div className="inspector-heading" data-tauri-drag-region="deep">
-        <WindowControls onError={onError} />
+        <button
+          type="button"
+          className="inspector-layout-button"
+          aria-label="表示する項目"
+          title="表示する項目"
+          onClick={() => setLayoutOpen(true)}
+        >
+          <Icon name="more" />
+        </button>
+        {!inlineWindowControls && <WindowControls onError={onError} />}
       </div>
-      <div className="inspector-content" ref={content}>
-        <Fragment key={contentKey}>
-          {asset ? (
-            <MetadataEditor
-              asset={asset}
-              search={search}
-              onPreview={() => onPreview(asset)}
-              onOpenFolder={onOpenFolder}
-              onError={onError}
-              warning={
-                asset.missing && (
-                  <section
-                    className="inspector-missing"
-                    aria-label="リンク切れ"
-                  >
-                    <strong>元ファイルが見つかりません</strong>
-                    <div className="inspector-path">
-                      最後の場所 {plainPath(asset.path)}
-                    </div>
-                    <div className="file-buttons">
-                      <button type="button" onClick={() => onRelink(asset)}>
-                        リンク先を再指定…
-                      </button>
-                      {onRemoveMissing && (
-                        <button
-                          type="button"
-                          onClick={() => onRemoveMissing(asset)}
-                        >
-                          ライブラリから外す…
-                        </button>
-                      )}
-                    </div>
-                  </section>
-                )
-              }
-              folders={
-                <AssetCollections
-                  assetId={asset.id}
-                  onSelect={onOpenCollection}
-                />
-              }
-              palette={
-                !!palette.data?.length && (
-                  <div
-                    className="inspector-palette"
-                    role="group"
-                    aria-label="代表色"
-                  >
-                    {palette.data.map(({ hex, weight }) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        style={{ background: hex, flexGrow: weight ?? 1 }}
-                        aria-label={hex + " に近い色を検索"}
-                        title={
-                          hex +
-                          (weight != null
-                            ? " (" + (weight * 100).toFixed(1) + "%)"
-                            : "") +
-                          "　クリックで検索・右クリックでコピー"
-                        }
-                        onClick={() => onSearchColor(hex)}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          setColorMenu({
-                            hex,
-                            x: event.clientX,
-                            y: event.clientY,
-                            assetId: asset.id,
-                          });
-                        }}
-                      />
-                    ))}
-                    {colorMenu?.assetId === asset.id && (
-                      <ContextMenu
-                        x={colorMenu.x}
-                        y={colorMenu.y}
-                        title={colorMenu.hex}
-                        groups={[
-                          Object.entries(paletteFormats(colorMenu.hex)).map(
-                            ([format, value]) => ({
-                              id: format,
-                              label: format + " をコピー",
-                              detail: value,
-                              run: () => navigator.clipboard.writeText(value),
-                            }),
-                          ),
-                        ]}
-                        onClose={() => setColorMenu(null)}
-                        onError={onError}
-                      />
-                    )}
-                  </div>
-                )
-              }
-              onSave={async (edited) => {
-                await invoke("update_metadata", { ...edited });
-                // The selection can change while the write is in flight.
-                void Promise.all(
-                  ["assets", "tags", "singleAsset"].map((key) =>
-                    qc.invalidateQueries({ queryKey: [key] }),
-                  ),
+      {layoutOpen && (
+        <InspectorLayoutDialog
+          entries={entries}
+          hidden={layout.hidden}
+          onClose={() => setLayoutOpen(false)}
+          onSave={async (inspector) => {
+            const settings = useSettings.getState();
+            await settings.save({ ...settings.saved, inspector });
+          }}
+        />
+      )}
+      <InspectorSectionContext.Provider
+        value={{
+          order,
+          hidden: layout.hidden,
+          expanded: { ...savedExpanded.data, ...expandedOverrides },
+          reveal: reveal?.contentKey === contentKey ? reveal.field : null,
+          onToggle: (id, open, solo) => {
+            setReveal(null);
+            const changes = solo
+              ? Object.fromEntries(order.map((key) => [key, key === id]))
+              : { [id]: open };
+            setExpandedOverrides((previous) => ({ ...previous, ...changes }));
+            saveExpanded.current = saveExpanded.current
+              .then(async () => {
+                const stored = readExpanded(
+                  await invoke("ui_state", { key: expandedKey }),
                 );
-              }}
-            />
-          ) : selectedCount > 1 ? (
-            <MultiInspector
-              selection={selection}
-              count={selectedCount}
-              onRate={onRate}
-              onSelectIds={onSelectIds}
-              onBulkEdit={onBulkEdit}
-            />
-          ) : (
-            <div className="hint">
-              画像を選択すると
-              <br />
-              情報を確認・編集できます
-            </div>
-          )}
-          <CollectorSources assetId={asset?.id ?? null} onError={onError} />
-        </Fragment>
-        {panels.map((plugin) => (
-          <details
-            key={plugin.manifest.id}
-            className="plugin-inspector-panel"
-            open
-          >
-            <summary>
-              <PluginIcon plugin={plugin} size={16} />
-              {plugin.manifest.name}
-            </summary>
-            <PluginFrame
-              plugin={plugin}
-              entry={plugin.manifest.inspector!.entry}
-              title={plugin.manifest.name}
-              className="plugin-frame"
-              style={{ height: plugin.manifest.inspector!.height }}
-            />
-          </details>
-        ))}
-      </div>
+                await invoke("save_ui_state", {
+                  key: expandedKey,
+                  value: JSON.stringify({ ...stored, ...changes }),
+                });
+              })
+              .catch((error) => onError(String(error)));
+          },
+        }}
+      >
+        <div className="inspector-content" ref={content}>
+          <Fragment key={contentKey}>
+            {asset ? (
+              <MetadataEditor
+                asset={asset}
+                search={search}
+                onPreview={() => onPreview(asset)}
+                onOpenFolder={onOpenFolder}
+                onError={onError}
+                warning={
+                  asset.missing && (
+                    <section
+                      className="inspector-missing"
+                      aria-label="リンク切れ"
+                    >
+                      <strong>元ファイルが見つかりません</strong>
+                      <div className="inspector-path">
+                        最後の場所 {plainPath(asset.path)}
+                      </div>
+                      <div className="file-buttons">
+                        <button type="button" onClick={() => onRelink(asset)}>
+                          リンク先を再指定…
+                        </button>
+                        {onRemoveMissing && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveMissing(asset)}
+                          >
+                            ライブラリから外す…
+                          </button>
+                        )}
+                      </div>
+                    </section>
+                  )
+                }
+                folders={
+                  <InspectorSection id="folders" title="所属フォルダ">
+                    <AssetCollections
+                      assetId={asset.id}
+                      onSelect={onOpenCollection}
+                    />
+                  </InspectorSection>
+                }
+                palette={
+                  !!palette.data?.length && (
+                    <InspectorSection id="palette" title="代表色">
+                      <div
+                        className="inspector-palette"
+                        role="group"
+                        aria-label="代表色"
+                      >
+                        {palette.data.map(({ hex, weight }) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            style={{ background: hex, flexGrow: weight ?? 1 }}
+                            aria-label={hex + " に近い色を検索"}
+                            title={
+                              hex +
+                              (weight != null
+                                ? " (" + (weight * 100).toFixed(1) + "%)"
+                                : "") +
+                              "　クリックで検索・右クリックでコピー"
+                            }
+                            onClick={() => onSearchColor(hex)}
+                            onContextMenu={(event) => {
+                              event.preventDefault();
+                              setColorMenu({
+                                hex,
+                                x: event.clientX,
+                                y: event.clientY,
+                                assetId: asset.id,
+                              });
+                            }}
+                          />
+                        ))}
+                        {colorMenu?.assetId === asset.id && (
+                          <ContextMenu
+                            x={colorMenu.x}
+                            y={colorMenu.y}
+                            title={colorMenu.hex}
+                            groups={[
+                              Object.entries(paletteFormats(colorMenu.hex)).map(
+                                ([format, value]) => ({
+                                  id: format,
+                                  label: format + " をコピー",
+                                  detail: value,
+                                  run: () =>
+                                    navigator.clipboard.writeText(value),
+                                }),
+                              ),
+                            ]}
+                            onClose={() => setColorMenu(null)}
+                            onError={onError}
+                          />
+                        )}
+                      </div>
+                    </InspectorSection>
+                  )
+                }
+                onSave={async (edited) => {
+                  await invoke("update_metadata", { ...edited });
+                  // The selection can change while the write is in flight.
+                  void Promise.all(
+                    ["assets", "tags", "singleAsset"].map((key) =>
+                      qc.invalidateQueries({ queryKey: [key] }),
+                    ),
+                  );
+                }}
+              />
+            ) : selectedCount > 1 ? (
+              <MultiInspector
+                selection={selection}
+                count={selectedCount}
+                onRate={onRate}
+                onSelectIds={onSelectIds}
+                onBulkEdit={onBulkEdit}
+              />
+            ) : (
+              <div className="hint">
+                画像を選択すると
+                <br />
+                情報を確認・編集できます
+              </div>
+            )}
+            <CollectorSources assetId={asset?.id ?? null} onError={onError} />
+          </Fragment>
+          {panels.map((plugin) => (
+            <PluginInspector key={plugin.manifest.id} plugin={plugin} />
+          ))}
+        </div>
+      </InspectorSectionContext.Provider>
       <details className="original-actions" open={asset?.missing || undefined}>
         <summary>元ファイルの操作</summary>
         <FileOperations

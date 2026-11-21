@@ -161,6 +161,8 @@
       select: (ids) => call("ui.select", { ids }),
       /** Closes the format's viewer and goes back to the list. */
       closeViewer: () => call("ui.closeViewer"),
+      /** Changes the height (60–800 px) of this inspector panel. */
+      setPanelHeight: (px) => call("ui.setPanelHeight", { px }),
     },
     window: {
       show: () => call("window.show"),

@@ -45,6 +45,7 @@ const paths = {
   code: "m6 5-4 4 4 4 M12 5l4 4-4 4 M10.5 3l-3 12",
   menu: "M3 5h12 M3 9h12 M3 13h12",
   sidebar: "M2 3h14v12H2z M7 3v12",
+  inspector: "M2 3h14v12H2z M11 3v12",
   mouse: "M5 6a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0z M9 2v4",
   eye: "M1.5 9S4 4 9 4s7.5 5 7.5 5S14 14 9 14 1.5 9 1.5 9z M9 7a2 2 0 1 0 0 4 2 2 0 1 0 0-4",
   camera: "M2 5h3l1.5-2h5L13 5h3v9H2z M9 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5",

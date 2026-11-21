@@ -39,6 +39,8 @@ import { Subfolders } from "../Subfolders";
 import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
 import { matchesShortcut, menuAction } from "../actions";
+import { WindowControls } from "../WindowControls";
+import type { InspectorField } from "../inspector/sectionOrder";
 import { rememberUndo, undoLibrary, useLibraryUndo } from "./libraryUndo";
 import { useTrashActions } from "./useTrashActions";
 import { useLibraryKeyboard } from "./useLibraryKeyboard";
@@ -168,6 +170,23 @@ export function App() {
   const [search, setSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const [inspectorOpen, setInspectorOpen] = useState<boolean | null>(null);
+  const [inspectorFocus, setInspectorFocus] = useState<{
+    field: InspectorField;
+    contentKey: string;
+  } | null>(null);
+  const [compactInspector, setCompactInspector] = useState(
+    () => window.matchMedia("(max-width: 1060px)").matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1060px)");
+    const change = () => setCompactInspector(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  const inspectorVisible = inspectorOpen ?? !compactInspector;
+  const inlineWindowControls = compactInspector || !inspectorVisible;
+  const toggleInspector = () =>
+    setInspectorOpen((open) => !(open ?? !compactInspector));
   const focusSearch = () => {
     searchInput.current?.focus();
     searchInput.current?.select();
@@ -386,6 +405,12 @@ export function App() {
       : null;
   const paletteAsset =
     selectedCount === 1 ? singleAsset : (selected ?? single.data ?? null);
+  const inspectorContentKey =
+    selectionState.sequence + ":" + (singleAsset?.id ?? "selection");
+  const focusInspector = (field: InspectorField) => {
+    setInspectorOpen(true);
+    setInspectorFocus({ field, contentKey: inspectorContentKey });
+  };
   const selectedSet = useMemo(
     () => (selection.kind === "ids" ? new Set(selection.ids) : null),
     [selection],
@@ -800,6 +825,8 @@ export function App() {
     }
   }
   useLibraryKeyboard({
+    toggleInspector,
+    focusInspector,
     go: library.history.go,
     previewOpen,
     viewerOpen: !!viewer,
@@ -984,9 +1011,8 @@ export function App() {
     >
       <div
         className="app"
-        data-inspector={
-          inspectorOpen == null ? "auto" : inspectorOpen ? "open" : "closed"
-        }
+        data-inspector={inspectorVisible ? "open" : "closed"}
+        data-inspector-drawer={compactInspector || undefined}
         style={
           {
             "--sidebar-width": `${preferences.leftWidth}px`,
@@ -1060,11 +1086,12 @@ export function App() {
               setSearch("");
               focusList();
             }}
-            onToggleInspector={() =>
-              setInspectorOpen(
-                (open) =>
-                  !(open ?? !window.matchMedia("(max-width: 1060px)").matches),
-              )
+            onToggleInspector={toggleInspector}
+            inspectorVisible={inspectorVisible}
+            windowControls={
+              inlineWindowControls ? (
+                <WindowControls onError={setError} />
+              ) : null
             }
             onSearchText={setText}
             onRegisterFiles={() => void choose(false)}
@@ -1312,7 +1339,9 @@ export function App() {
             />
           )}
         </main>
-        <ColumnResizer side="right" />
+        {inspectorVisible && !compactInspector && (
+          <ColumnResizer side="right" />
+        )}
         <Preview
           asset={selected}
           // A plugin's viewer shows the file in the list's place instead.
@@ -1338,7 +1367,10 @@ export function App() {
           asset={singleAsset}
           selection={selection}
           selectedCount={selectedCount}
-          contentKey={`${selectionState.sequence}:${singleAsset?.id ?? "selection"}`}
+          contentKey={inspectorContentKey}
+          focusRequest={inspectorFocus}
+          onFocusList={focusList}
+          inlineWindowControls={inlineWindowControls}
           dropPlan={dropPlan}
           onPreview={previewAsset}
           onAssetChanged={setSelected}
@@ -1409,6 +1441,25 @@ export function App() {
                   {
                     ...menuAction("undo", () => undoLibrary()),
                     disabled: !hasUndo,
+                  },
+                  menuAction("inspector", toggleInspector),
+                  {
+                    ...menuAction("inspectorTags", () =>
+                      focusInspector("tags"),
+                    ),
+                    disabled: selectedCount === 0,
+                  },
+                  {
+                    ...menuAction("inspectorNote", () =>
+                      focusInspector("note"),
+                    ),
+                    disabled: !singleAsset,
+                  },
+                  {
+                    ...menuAction("inspectorName", () =>
+                      focusInspector("name"),
+                    ),
+                    disabled: !singleAsset,
                   },
                   ...Array.from({ length: 6 }, (_, rating) => ({
                     id: "rate-" + rating,

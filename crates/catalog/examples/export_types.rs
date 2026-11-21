@@ -8,6 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_large_int("number");
     catalog::Page::export_all(&cfg)?;
     catalog::fonts::FontInfo::export_all(&cfg)?;
+    catalog::colors::PaletteColor::export_all(&cfg)?;
     catalog::audio::AudioInfo::export_all(&cfg)?;
     catalog::error::AppError::export_all(&cfg)?;
     catalog::capture::ClipboardDraft::export_all(&cfg)?;

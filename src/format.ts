@@ -2,9 +2,14 @@ export function formatDuration(milliseconds: number) {
   return `${Math.floor(milliseconds / 60000)}:${String(Math.floor(milliseconds / 1000) % 60).padStart(2, "0")}`;
 }
 export function formatFileSize(bytes: number, mbDigits = 2) {
-  return bytes >= 1048576
+  if (bytes < 1024) return `${bytes.toLocaleString("ja-JP")} バイト`;
+  return bytes >= 1024000
     ? `${(bytes / 1048576).toFixed(mbDigits)} MB`
     : `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+export function plainPath(path: string) {
+  return path.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => (unc ? "\\\\" : ""));
 }
 const dateTime = new Intl.DateTimeFormat("ja-JP", {
   year: "numeric",

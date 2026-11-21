@@ -1,5 +1,11 @@
 use anyhow::{ensure, Result};
 
+#[derive(Debug, PartialEq, serde::Serialize, ts_rs::TS)]
+pub struct PaletteColor {
+    pub hex: String,
+    pub weight: Option<f64>,
+}
+
 pub fn rgb_lab(rgb: [u8; 3]) -> [f64; 3] {
     let [r, g, b] = rgb.map(|v| {
         let s = f64::from(v) / 255.0;
@@ -63,19 +69,48 @@ fn lab_hex([l, a, b]: [f64; 3]) -> String {
 }
 
 impl crate::Catalog {
-    pub async fn asset_palette(&self, id: &str) -> Result<Vec<String>> {
-        let colors: Vec<(f64, f64, f64)> =
-            sqlx::query_as("SELECT l,a,b FROM asset_colors WHERE asset_id=? ORDER BY rowid")
+    pub async fn asset_palette(&self, id: &str) -> Result<Vec<PaletteColor>> {
+        let colors: Vec<(f64, f64, f64, Option<String>)> =
+            sqlx::query_as("SELECT c.l,c.a,c.b,a.thumbnail FROM asset_colors c JOIN assets a ON a.id=c.asset_id WHERE c.asset_id=? ORDER BY c.rowid")
                 .bind(id)
                 .fetch_all(&self.db)
                 .await?;
+        let weights = match colors.first().and_then(|row| row.3.clone()) {
+            Some(path) => {
+                tokio::task::spawn_blocking(move || {
+                    let (bins, total) = color_bins(std::path::Path::new(&path)).ok()?;
+                    Some(
+                        bins.into_iter()
+                            .map(|(rgb, count)| {
+                                let [r, g, b] = rgb.map(|v| v * 32 + 16);
+                                (
+                                    format!("#{r:02X}{g:02X}{b:02X}"),
+                                    f64::from(count) / f64::from(total),
+                                )
+                            })
+                            .collect::<std::collections::HashMap<_, _>>(),
+                    )
+                })
+                .await?
+            }
+            None => None,
+        };
         Ok(colors
             .into_iter()
-            .map(|(l, a, b)| lab_hex([l, a, b]))
+            .map(|(l, a, b, _)| {
+                let hex = lab_hex([l, a, b]);
+                let weight = weights
+                    .as_ref()
+                    .and_then(|values| values.get(&hex).copied());
+                PaletteColor { hex, weight }
+            })
             .collect())
     }
 }
-pub fn dominant(path: &std::path::Path) -> Result<Vec<[f64; 3]>> {
+
+type ColorBin = ([u8; 3], u32);
+
+fn color_bins(path: &std::path::Path) -> Result<(Vec<ColorBin>, u32)> {
     let img = image::open(path)?.thumbnail(64, 64).to_rgba8();
     let mut bins = std::collections::HashMap::<[u8; 3], u32>::new();
     for p in img.pixels().filter(|p| p[3] > 128) {
@@ -83,6 +118,12 @@ pub fn dominant(path: &std::path::Path) -> Result<Vec<[f64; 3]>> {
     }
     let mut bins: Vec<_> = bins.into_iter().collect();
     bins.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let total = bins.iter().map(|bin| bin.1).sum();
+    Ok((bins, total))
+}
+
+pub fn dominant(path: &std::path::Path) -> Result<Vec<[f64; 3]>> {
+    let (bins, _) = color_bins(path)?;
     Ok(bins
         .into_iter()
         .take(5)
@@ -110,15 +151,35 @@ mod tests {
                 .execute(&cat.db)
                 .await?;
         }
-        assert_eq!(cat.asset_palette("image").await?, ["#F01050", "#1030D0"]);
+        let palette = cat.asset_palette("image").await?;
+        assert_eq!(
+            palette
+                .iter()
+                .map(|color| color.hex.as_str())
+                .collect::<Vec<_>>(),
+            ["#F01050", "#1030D0"]
+        );
+        assert!(palette.iter().all(|color| color.weight.is_none()));
         assert!(cat.asset_palette("unknown").await?.is_empty());
-        for hex in cat.asset_palette("image").await? {
+        for PaletteColor { hex, .. } in palette {
             let filter = crate::search::Filter::Color {
                 hex,
                 tolerance: 0.1,
             };
             assert_eq!(cat.matching_ids(&filter).await?, ["image"]);
         }
+        let thumbnail = dir.path().join("palette.png");
+        image::RgbImage::from_fn(64, 64, |x, _| {
+            image::Rgb(if x < 48 { [240, 16, 80] } else { [16, 48, 208] })
+        })
+        .save(&thumbnail)?;
+        sqlx::query("UPDATE assets SET thumbnail=? WHERE id='image'")
+            .bind(thumbnail.to_string_lossy().as_ref())
+            .execute(&cat.db)
+            .await?;
+        let palette = cat.asset_palette("image").await?;
+        assert_eq!(palette[0].weight, Some(0.75));
+        assert_eq!(palette[1].weight, Some(0.25));
         for r in (16..=240).step_by(32) {
             for g in (16..=240).step_by(32) {
                 for b in (16..=240).step_by(32) {

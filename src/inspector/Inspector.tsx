@@ -7,6 +7,8 @@ import { AssetCollections } from "../AssetCollections";
 import { CollectorSources } from "../Collector";
 import { FileOperations } from "../Operations";
 import { MetadataEditor } from "./MetadataEditor";
+import { plainPath } from "../format";
+import { ContextMenu } from "../ContextMenu";
 import type { Asset } from "../generated/Asset";
 import type { Collection } from "../generated/Collection";
 import type { OperationPlan } from "../generated/OperationPlan";
@@ -18,6 +20,37 @@ import { PluginIcon } from "../plugins/PluginIcon";
 import "../plugins/plugins.css";
 import "./inspector.css";
 import "../smart/smart-folder.css";
+
+function paletteFormats(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((start) =>
+    parseInt(hex.slice(start, start + 2), 16),
+  );
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const chroma = max - min;
+  const lightness = (max + min) / 510;
+  const saturation = chroma
+    ? chroma / (255 * (1 - Math.abs(2 * lightness - 1)))
+    : 0;
+  let hue = 0;
+  if (chroma) {
+    if (max === r) hue = (g - b) / chroma;
+    else if (max === g) hue = 2 + (b - r) / chroma;
+    else hue = 4 + (r - g) / chroma;
+  }
+  return {
+    HEX: hex,
+    RGB: "rgb(" + [r, g, b].join(", ") + ")",
+    HSL:
+      "hsl(" +
+      Math.round((hue * 60 + 360) % 360) +
+      ", " +
+      Math.round(saturation * 100) +
+      "%, " +
+      Math.round(lightness * 100) +
+      "%)",
+  };
+}
 
 /**
  * Plugin panels across a change of selection: while the next file is being
@@ -49,6 +82,9 @@ export function Inspector({
   onPreview,
   onAssetChanged,
   onOpenCollection,
+  onOpenFolder,
+  onRelink,
+  onRemoveMissing,
   onSearchColor,
   onError,
 }: {
@@ -64,6 +100,9 @@ export function Inspector({
   onPreview: (asset: Asset) => void;
   onAssetChanged: (asset: Asset | null) => void;
   onOpenCollection: (collection: Collection) => void;
+  onOpenFolder: (path: string) => void;
+  onRelink: (asset: Asset) => void;
+  onRemoveMissing?: (asset: Asset) => void;
   onSearchColor: (hex: string) => void;
   onError: (message: string) => void;
 }) {
@@ -72,10 +111,16 @@ export function Inspector({
     inspectorPlugins(useEnabledPlugins(), asset, selectedCount),
   );
   const qc = useQueryClient();
+  const [colorMenu, setColorMenu] = useState<{
+    hex: string;
+    x: number;
+    y: number;
+    assetId: string;
+  } | null>(null);
   const palette = useQuery({
     queryKey: ["assetPalette", asset?.id, asset?.thumbnail],
     queryFn: () => invoke("asset_palette", { id: asset!.id }),
-    enabled: !!asset,
+    enabled: asset?.kind === "image" || asset?.kind === "video",
   });
   // The file's own sections start afresh for each selection; plugin panels
   // stay and are told the selection changed, so they do not load again.
@@ -95,6 +140,94 @@ export function Inspector({
               asset={asset}
               search={search}
               onPreview={() => onPreview(asset)}
+              onOpenFolder={onOpenFolder}
+              onError={onError}
+              warning={
+                asset.missing && (
+                  <section
+                    className="inspector-missing"
+                    aria-label="リンク切れ"
+                  >
+                    <strong>元ファイルが見つかりません</strong>
+                    <div className="inspector-path">
+                      最後の場所 {plainPath(asset.path)}
+                    </div>
+                    <div className="file-buttons">
+                      <button type="button" onClick={() => onRelink(asset)}>
+                        リンク先を再指定…
+                      </button>
+                      {onRemoveMissing && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveMissing(asset)}
+                        >
+                          ライブラリから外す…
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                )
+              }
+              folders={
+                <AssetCollections
+                  assetId={asset.id}
+                  onSelect={onOpenCollection}
+                />
+              }
+              palette={
+                !!palette.data?.length && (
+                  <div
+                    className="inspector-palette"
+                    role="group"
+                    aria-label="代表色"
+                  >
+                    {palette.data.map(({ hex, weight }) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        style={{ background: hex, flexGrow: weight ?? 1 }}
+                        aria-label={hex + " に近い色を検索"}
+                        title={
+                          hex +
+                          (weight != null
+                            ? " (" + (weight * 100).toFixed(1) + "%)"
+                            : "") +
+                          "　クリックで検索・右クリックでコピー"
+                        }
+                        onClick={() => onSearchColor(hex)}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setColorMenu({
+                            hex,
+                            x: event.clientX,
+                            y: event.clientY,
+                            assetId: asset.id,
+                          });
+                        }}
+                      />
+                    ))}
+                    {colorMenu?.assetId === asset.id && (
+                      <ContextMenu
+                        x={colorMenu.x}
+                        y={colorMenu.y}
+                        title={colorMenu.hex}
+                        groups={[
+                          Object.entries(paletteFormats(colorMenu.hex)).map(
+                            ([format, value]) => ({
+                              id: format,
+                              label: format + " をコピー",
+                              detail: value,
+                              run: () => navigator.clipboard.writeText(value),
+                            }),
+                          ),
+                        ]}
+                        onClose={() => setColorMenu(null)}
+                        onError={onError}
+                      />
+                    )}
+                  </div>
+                )
+              }
               onSave={async (edited) => {
                 await invoke("update_metadata", { ...edited });
                 // The selection can change while the write is in flight.
@@ -113,31 +246,6 @@ export function Inspector({
               <br />
               情報を確認・編集できます
             </div>
-          )}
-          {!!palette.data?.length && (
-            <div className="inspector-palette" role="group" aria-label="代表色">
-              {palette.data.map((hex, index) => (
-                <button
-                  key={`${hex}-${index}`}
-                  type="button"
-                  style={{ background: hex }}
-                  aria-label={`${hex} に近い色を検索`}
-                  title={`${hex}　クリックで検索・右クリックでコピー`}
-                  onClick={() => onSearchColor(hex)}
-                  onContextMenu={async (event) => {
-                    event.preventDefault();
-                    try {
-                      await navigator.clipboard.writeText(hex);
-                    } catch (error) {
-                      onError(String(error));
-                    }
-                  }}
-                />
-              ))}
-            </div>
-          )}
-          {asset && (
-            <AssetCollections assetId={asset.id} onSelect={onOpenCollection} />
           )}
           <CollectorSources assetId={asset?.id ?? null} onError={onError} />
         </Fragment>
@@ -161,7 +269,7 @@ export function Inspector({
           </details>
         ))}
       </div>
-      <details className="original-actions">
+      <details className="original-actions" open={asset?.missing || undefined}>
         <summary>元ファイルの操作</summary>
         <FileOperations
           externalPlan={dropPlan}

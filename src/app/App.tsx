@@ -1333,6 +1333,29 @@ export function App() {
           onPreview={previewAsset}
           onAssetChanged={setSelected}
           onOpenCollection={library.openCollection}
+          onOpenFolder={openFolder}
+          onRelink={(asset) =>
+            setContextFileAction({
+              asset,
+              selection,
+              count: 1,
+              kind: "relink",
+              token: Date.now(),
+            })
+          }
+          onRemoveMissing={
+            inTrash
+              ? undefined
+              : (asset) =>
+                  setConfirm({
+                    title: "ライブラリから外す",
+                    message:
+                      "「" + asset.name + "」をライブラリのゴミ箱に移します。",
+                    action: "ゴミ箱に移す",
+                    run: () =>
+                      trashAction("trash", { kind: "ids", ids: [asset.id] }),
+                  })
+          }
           onError={setError}
         />
       </div>

@@ -204,6 +204,27 @@ try {
     aiff = assets.find((a) => a.path.endsWith(".aiff"));
   assert.ok(font.thumbnail && mp3.thumbnail);
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
+  await browser.setWindowSize(1440, 900);
+  const inspect = async (id, expected) => {
+    await browser.$('[data-asset-id="' + id + '"]').click();
+    await browser.$(".inspector-format-details summary").click();
+    await browser.waitUntil(async () => {
+      const info = await browser.$(".inspector-format-details").getText();
+      return expected.every((value) => info.includes(value));
+    });
+    assert.match(await browser.$(".metadata-editor").getText(), /更新日/);
+    assert.equal(await browser.$(".inspector-palette").isExisting(), false);
+  };
+  await inspect(font.id, ["ファミリー", "グリフ数"]);
+  await inspect(mp3.id, [
+    "Evening study",
+    "EagleClone Studio",
+    "サンプルレート",
+    "コーデック",
+  ]);
+  report.checks.push(
+    "inspector shows font and sound details, modification time and no icon palette",
+  );
   await browser.$(`[data-asset-id="${mp3.id}"]`).doubleClick();
   await browser.$(".audio-player").waitForDisplayed();
   await browser.waitUntil(

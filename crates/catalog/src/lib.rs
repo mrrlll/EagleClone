@@ -102,6 +102,8 @@ pub struct Asset {
     pub duration_ms: Option<f64>,
     #[serde(default)]
     pub indexed_ms: f64,
+    pub modified_ms: f64,
+    pub used_ms: Option<f64>,
     #[serde(default)]
     pub annotation_match: bool,
 }

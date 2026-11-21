@@ -16,3 +16,30 @@ impl Catalog {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn asset_reads_return_recorded_dates() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let catalog = Catalog::open(dir.path()).await?;
+        sqlx::query(
+            "INSERT INTO assets(id,path,name,modified_ms) VALUES('one','one.png','one',1234)",
+        )
+        .execute(&catalog.db)
+        .await?;
+        assert_eq!(catalog.asset("one").await?.used_ms, None);
+        catalog.mark_used("one").await?;
+        let asset = catalog.asset("one").await?;
+        assert_eq!(asset.modified_ms, 1234.);
+        assert!(asset.used_ms.is_some_and(|timestamp| timestamp > 0.));
+        let page = catalog
+            .search(crate::search::SearchRequest::default())
+            .await?;
+        assert_eq!(page.items[0].modified_ms, asset.modified_ms);
+        assert_eq!(page.items[0].used_ms, asset.used_ms);
+        Ok(())
+    }
+}

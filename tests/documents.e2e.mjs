@@ -189,6 +189,14 @@ try {
   await browser.$(".tile").waitForDisplayed();
   report.checks.push("txt, md and json are registered; csv and xlsx wait for the plugin");
 
+  await (await tile("memo.md")).click();
+  await browser.$(".inspector-format-details summary").click();
+  await browser.waitUntil(async () => {
+    const info = await browser.$(".inspector-format-details").getText();
+    return /文字コード\s+UTF-8/.test(info) && info.includes("改行") && info.includes("見出し数");
+  });
+  report.checks.push("inspector lists Markdown encoding, line endings and heading count");
+
   // Markdown: syntax hidden away from the cursor, checkbox, autosave.
   await open("memo.md");
   const editor = await browser.$(".document-markdown .cm-content");

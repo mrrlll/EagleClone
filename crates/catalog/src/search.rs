@@ -796,7 +796,7 @@ impl Catalog {
         }
         // Select the page's row IDs first, so sorts never carry notes, paths and
         // the large normalized full-text column for every matching asset.
-        let mut query = QueryBuilder::new("SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,a.missing,a.thumbnail,a.duration_ms,a.indexed_ms");
+        let mut query = QueryBuilder::new("SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,a.missing,a.thumbnail,a.duration_ms,a.indexed_ms,a.modified_ms,a.used_ms");
         if let Some(text) = display_text(&request.filter) {
             query.push(",");
             annotation_match(&mut query, &text);
@@ -873,6 +873,8 @@ pub(crate) fn asset_from_row(r: &sqlx::sqlite::SqliteRow) -> Asset {
         kind,
         duration_ms: r.get("duration_ms"),
         indexed_ms: r.try_get("indexed_ms").unwrap_or(0.),
+        modified_ms: r.try_get("modified_ms").unwrap_or(0.),
+        used_ms: r.try_get("used_ms").unwrap_or(None),
         annotation_match: r.try_get("annotation_match").unwrap_or(false),
     }
 }

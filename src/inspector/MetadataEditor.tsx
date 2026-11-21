@@ -4,6 +4,7 @@ import {
   formatDateTime,
   formatDuration,
   formatFileSize,
+  formatRelativeDate,
   plainPath,
 } from "../format";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -13,6 +14,7 @@ import { TagField } from "../tags/TagPicker";
 import type { Asset } from "../generated/Asset";
 import { invoke } from "../ipc";
 import { renameAsset } from "../rename/renameStore";
+import { FormatDetails } from "./FormatDetails";
 
 function dimensions(width: number, height: number) {
   let a = width;
@@ -242,11 +244,21 @@ export function MetadataEditor({
           </dd>
           <dt>形式</dt>
           <dd>{extension}</dd>
-          {asset.indexed_ms > 0 && (
-            <>
-              <dt>追加日</dt>
-              <dd>{formatDateTime(asset.indexed_ms)}</dd>
-            </>
+          {(
+            [
+              ["追加日", asset.indexed_ms],
+              ["更新日", asset.modified_ms],
+              ["最近使用", asset.used_ms],
+            ] as const
+          ).map(([label, timestamp]) =>
+            timestamp != null && timestamp > 0 ? (
+              <div className="inspector-info-row" key={label}>
+                <dt>{label}</dt>
+                <dd title={formatDateTime(timestamp, "full")}>
+                  {formatRelativeDate(timestamp)}
+                </dd>
+              </div>
+            ) : null,
           )}
         </dl>
         <nav
@@ -309,6 +321,7 @@ export function MetadataEditor({
           </button>
         </div>
       </section>
+      <FormatDetails asset={asset} extension={extension} />
     </div>
   );
 }

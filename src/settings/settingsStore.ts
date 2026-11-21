@@ -5,6 +5,8 @@ import type { AppSettings } from "../generated/AppSettings";
 
 /** The same values as `AppSettings::default()` in Rust, until the saved ones arrive. */
 export const defaultSettings: AppSettings = {
+  paneLayout: "three",
+  explorerPosition: "left",
   general: {
     zoom: 100,
     showCounts: true,
@@ -29,7 +31,10 @@ export const defaultSettings: AppSettings = {
   inspector: { order: [], hidden: [] },
 };
 
-export type Section = keyof AppSettings;
+export type Section = Exclude<
+  keyof AppSettings,
+  "paneLayout" | "explorerPosition"
+>;
 
 /** A copy of `settings` with one value changed. */
 export function withValue<S extends Section, K extends keyof AppSettings[S]>(

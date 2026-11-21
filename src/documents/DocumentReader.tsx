@@ -35,11 +35,12 @@ export default function DocumentReader({
   ref,
 }: {
   asset: Asset;
-  onClose: () => void;
+  onClose?: () => void;
   /** A linked library file (Ctrl+click on a link or a [[note]]). */
   onOpenAsset: (id: string) => void;
   ref?: React.Ref<ReaderHandle>;
 }) {
+  const root = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [historyLock] = useState(() => new Compartment());
@@ -73,7 +74,7 @@ export default function DocumentReader({
   openAssetRef.current = onOpenAsset;
   const close = useCallback(() => {
     void autosave.flush().then((ok) => {
-      if (ok) closeRef.current();
+      if (ok) closeRef.current?.();
     });
   }, [autosave]);
 
@@ -138,6 +139,7 @@ export default function DocumentReader({
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (
+        closeRef.current &&
         event.key === "Escape" &&
         !event.isComposing &&
         !event.defaultPrevented &&
@@ -147,6 +149,11 @@ export default function DocumentReader({
         close();
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        if (
+          !closeRef.current &&
+          !root.current?.contains(document.activeElement)
+        )
+          return;
         event.preventDefault();
         void autosave.flush();
       }
@@ -196,6 +203,7 @@ export default function DocumentReader({
 
   return (
     <section
+      ref={root}
       className={`document-reader document-${format}`}
       aria-label="ドキュメント"
     >

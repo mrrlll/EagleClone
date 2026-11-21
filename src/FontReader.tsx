@@ -9,7 +9,7 @@ export default function FontReader({
   onClose,
 }: {
   asset: Asset;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const [tab, setTab] = useState("preview"),
@@ -25,10 +25,7 @@ export default function FontReader({
   });
   const family = `eagle-font-${asset.id}`;
   useEffect(() => {
-    let disposed = false;
-    let loadedFace: FontFace | undefined;
-    const controller = new AbortController();
-    root.current?.focus();
+    if (!onClose) return;
     const escape = (event: KeyboardEvent) => {
       if (
         !event.isComposing &&
@@ -40,6 +37,13 @@ export default function FontReader({
       }
     };
     window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [onClose]);
+  useEffect(() => {
+    let disposed = false;
+    let loadedFace: FontFace | undefined;
+    const controller = new AbortController();
+    root.current?.focus();
     void (async () => {
       const response = await fetch(convertFileSrc(asset.id, "media"), {
         signal: controller.signal,
@@ -58,7 +62,6 @@ export default function FontReader({
       disposed = true;
       controller.abort();
       if (loadedFace) document.fonts.delete(loadedFace);
-      window.removeEventListener("keydown", escape);
     };
   }, [asset.id]);
   const sample =

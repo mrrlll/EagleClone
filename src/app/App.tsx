@@ -5,6 +5,7 @@ import {
   useState,
   useRef,
   useEffect,
+  useEffectEvent,
   useMemo,
   useCallback,
 } from "react";
@@ -63,7 +64,7 @@ import { organizerSensors, type DropTarget } from "../Dragging";
 import { resolveSourceSelection, type SourceAnchor } from "../sourceSelection";
 import { recordRender } from "../measurement";
 import { Sidebar } from "../sidebar/Sidebar";
-import { Toolbar } from "../toolbar/Toolbar";
+import { ReaderPaneHeader, Toolbar } from "../toolbar/Toolbar";
 import { Inspector } from "../inspector/Inspector";
 import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
@@ -99,6 +100,7 @@ import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
 import type { SearchRequest } from "../generated/SearchRequest";
 import { RenameHost } from "../rename/RenameHost";
+import "./paneLayout.css";
 import {
   isUnder,
   movedPath,
@@ -250,17 +252,21 @@ export function App() {
   const tagManager = libraryView === "tags";
   const reshuffle = () => setSeed(Math.floor(Math.random() * 2 ** 31));
   function showView(view: typeof libraryView) {
-    setPreviewOpen(false);
+    closePreviewForNavigation();
     library.showView(view);
   }
   const [selected, setSelected] = useState<Asset | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  // Moving selection within the explorer leaves the open reader in place.
+  const [preview, setPreview] = useState<Asset | null>(null);
+  const closePreview = useCallback(() => setPreview(null), []);
   const readerHandle = useRef<ReaderHandle>(null);
   const openingViewer = useRef(false);
+  const [savingPaneLayout, setSavingPaneLayout] = useState(false);
+  const { paneLayout, explorerPosition } = useSettings((state) => state.saved);
   const [annotationTarget, setAnnotationTarget] =
     useState<AnnotationTarget | null>(null);
   const annotationJump =
-    selected?.id === annotationTarget?.assetId ? annotationTarget : null;
+    preview?.id === annotationTarget?.assetId ? annotationTarget : null;
   const [playingAudio, setPlayingAudio] = useState<{
     asset: Asset;
     serial: number;
@@ -270,9 +276,43 @@ export function App() {
   const plugins = useEnabledPlugins();
   // A format added by a plugin may come with its own viewer page.
   const viewer =
-    previewOpen && !annotationJump ? pluginViewer(plugins, selected) : null;
-  const inlinePreview =
-    previewOpen && (readerKind(selected) || viewer) ? selected : null;
+    preview && !annotationJump ? pluginViewer(plugins, preview) : null;
+  const inlinePreview = readerKind(preview) || viewer ? preview : null;
+  const splitView = !!inlinePreview && paneLayout === "four";
+  function closePreviewForNavigation() {
+    if (!splitView) closePreview();
+  }
+  const resetPreviewForScope = useEffectEvent(closePreviewForNavigation);
+  async function togglePaneLayout() {
+    const { saved, save } = useSettings.getState();
+    setSavingPaneLayout(true);
+    try {
+      await save({
+        ...saved,
+        paneLayout: saved.paneLayout === "three" ? "four" : "three",
+      });
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      setSavingPaneLayout(false);
+    }
+  }
+  function closeReader() {
+    const close = () => {
+      closePreview();
+      if (splitView) focusList();
+    };
+    const handle = readerHandle.current;
+    if (!handle) {
+      close();
+      return;
+    }
+    void Promise.resolve(handle.flush())
+      .then((ok) => {
+        if (ok && readerHandle.current === handle) close();
+      })
+      .catch((error) => setError(String(error)));
+  }
   async function popoutReader(asset: Asset) {
     if (openingViewer.current) return;
     openingViewer.current = true;
@@ -280,19 +320,31 @@ export function App() {
     try {
       if (handle && !(await handle.flush())) return;
       await invoke("open_viewer_window", { assetId: asset.id });
-      if (readerHandle.current === handle) setPreviewOpen(false);
+      setPreview((current) =>
+        current?.id === asset.id && readerHandle.current === handle
+          ? null
+          : current,
+      );
     } catch (error) {
       setError(String(error));
     } finally {
       openingViewer.current = false;
     }
   }
+  const readerActions = {
+    onTogglePaneLayout: () => void togglePaneLayout(),
+    savingPaneLayout,
+    onPopoutReader:
+      inlinePreview && !viewer
+        ? () => void popoutReader(inlinePreview)
+        : undefined,
+  };
   /**
    * `recursive` given (checkbox, context menu) changes the folder's saved
    * setting; otherwise the folder opens the way it was last shown.
    */
   function openFolder(path: string, recursive?: boolean) {
-    setPreviewOpen(false);
+    closePreviewForNavigation();
     if (recursive !== undefined)
       useFolderSubfolders.getState().set(path, recursive);
     library.openFolder(path, recursive ?? showsSubfolders(path));
@@ -317,8 +369,8 @@ export function App() {
   }, []);
   // Opening a file in the preview or a reader counts as using it (最近使用).
   useEffect(() => {
-    if (!previewOpen || !selected) return;
-    const { id } = selected;
+    if (!preview) return;
+    const { id } = preview;
     void invoke("mark_used", { id })
       .then(() => invoke("get_asset", { id }))
       .then(({ used_ms }) => {
@@ -330,7 +382,7 @@ export function App() {
         );
       })
       .catch(() => {});
-  }, [previewOpen, selected?.id]);
+  }, [preview?.id]);
   // Status messages ("3 件をゴミ箱に移動しました") clear themselves.
   useEffect(() => {
     if (!dropMessage) return;
@@ -404,7 +456,7 @@ export function App() {
     notify,
     previewAsset,
     setError,
-    closeViewer: () => setPreviewOpen(false),
+    closeViewer: () => setPreview(null),
   });
   const selectedCount =
     hasSelection && !pendingSelection ? (summary.data?.count ?? 0) : 0;
@@ -444,7 +496,7 @@ export function App() {
     setContext(null);
     useSelectionStore.getState().setScope(scope);
     setSelected(null);
-    setPreviewOpen(false);
+    resetPreviewForScope();
   }, [scope]);
   // Whether the mouse, rather than the keyboard, points at a tile now.
   const pointerAims = useRef(true);
@@ -527,9 +579,12 @@ export function App() {
     setContext({ kind: "folder", path, controls, ...menuPoint(event) });
   }
   function previewAsset(asset: Asset) {
-    setAnnotationTarget(null);
     setSelected(asset);
-    setPreviewOpen(true);
+    showPreview(asset);
+  }
+  function showPreview(asset: Asset) {
+    setAnnotationTarget(null);
+    setPreview(asset);
   }
   const jobData = useQuery({
     ...jobsQuery,
@@ -675,14 +730,20 @@ export function App() {
       setSelected(fresh);
   }, [items, selected]);
   useEffect(() => {
-    if (previewOpen && selected?.kind === "audio") {
+    if (!preview) return;
+    const fresh = items.find((a) => a.id === preview.id);
+    if (fresh && JSON.stringify(fresh) !== JSON.stringify(preview))
+      setPreview((current) => (current === preview ? fresh : current));
+  }, [items, preview]);
+  useEffect(() => {
+    if (preview?.kind === "audio") {
       audioQueue.current = items.filter((item) => item.kind === "audio");
-      if (!audioQueue.current.some((item) => item.id === selected.id))
-        audioQueue.current = [selected];
-      setPlayingAudio({ asset: selected, serial: ++audioSerial.current });
-      setPreviewOpen(false);
+      if (!audioQueue.current.some((item) => item.id === preview.id))
+        audioQueue.current = [preview];
+      setPlayingAudio({ asset: preview, serial: ++audioSerial.current });
+      setPreview(null);
     }
-  }, [previewOpen, selected]);
+  }, [preview]);
   useEffect(() => {
     if (!playingAudio) return;
     const fresh = items.find((item) => item.id === playingAudio.asset.id);
@@ -701,6 +762,10 @@ export function App() {
     ? audioQueue.current.findIndex((item) => item.id === playingAudio.asset.id)
     : -1;
   const selectedIndex = items.findIndex((a) => a.id === selected?.id);
+  const previewIndex =
+    preview?.id === selected?.id
+      ? selectedIndex
+      : items.findIndex((a) => a.id === preview?.id);
   function focusGrid(
     index: number,
     modifiers: { toggle: boolean; range: boolean; focusOnly: boolean },
@@ -777,10 +842,11 @@ export function App() {
     });
   }
   function navigatePreview(delta: number) {
-    const next = selectedIndex + delta;
+    const next = previewIndex + delta;
     if (next >= 0 && next < items.length) {
       if (selectedCount <= 1) selectAsset(items[next], next);
       else setSelected(items[next]);
+      showPreview(items[next]);
     } else if (next >= items.length && next < total) {
       // The next file is on a page that has not been loaded yet.
       setPreviewEdge(next);
@@ -791,13 +857,14 @@ export function App() {
     if (previewEdge === null) return;
     if (assets.isError) {
       setPreviewEdge(null);
-      setPreviewOpen(false);
+      setPreview(null);
       return;
     }
     const asset = items[previewEdge];
     if (asset) {
       if (selectedCount <= 1) selectAsset(asset, previewEdge);
       else setSelected(asset);
+      showPreview(asset);
       setPreviewEdge(null);
     } else if (!assets.hasNextPage && !assets.isFetching) setPreviewEdge(null);
   }, [
@@ -852,10 +919,12 @@ export function App() {
     toggleInspector,
     focusInspector,
     go: library.history.go,
-    previewOpen,
+    readerOpen: !!inlinePreview,
+    splitView,
     viewerOpen: !!viewer,
     selected,
-    setPreviewOpen,
+    showPreview,
+    closeReader,
     dragActive,
     openPalette,
     focusSearch,
@@ -1071,11 +1140,21 @@ export function App() {
             })
           }
           onDuplicates={setDuplicates}
-          onInteract={() => setPreviewOpen(false)}
+          onInteract={closePreviewForNavigation}
           onError={setError}
         />
         <ColumnResizer side="left" />
-        <main>
+        <main
+          data-explorer-position={splitView ? explorerPosition : undefined}
+          style={
+            splitView
+              ? ({
+                  "--explorer-fr": `${preferences.explorerShare}fr`,
+                  "--reader-fr": `${100 - preferences.explorerShare}fr`,
+                } as React.CSSProperties)
+              : undefined
+          }
+        >
           <Toolbar
             jobFailureCount={
               jobData?.reduce((sum, job) => sum + job.failure_count, 0) ?? 0
@@ -1089,13 +1168,9 @@ export function App() {
                 jobs.querySelector("summary")?.focus();
               }
             }}
-            reader={inlinePreview}
-            onCloseReader={() => setPreviewOpen(false)}
-            onPopoutReader={
-              inlinePreview && !viewer
-                ? () => void popoutReader(inlinePreview)
-                : undefined
-            }
+            reader={splitView ? null : inlinePreview}
+            onCloseReader={closeReader}
+            readerActions={readerActions}
             title={locationTitle(library.location)}
             titleHint={collection?.name ?? source ?? tag ?? "すべて"}
             total={assets.data && !tagManager ? total : undefined}
@@ -1132,7 +1207,7 @@ export function App() {
             onReshuffle={random ? reshuffle : undefined}
             plugins={<PluginToolbar selection={selection} onError={setError} />}
           />
-          {filterBarOpen && !inlinePreview && !tagManager && (
+          {filterBarOpen && (!inlinePreview || splitView) && !tagManager && (
             <FilterBar
               rows={filterRows}
               onChange={setFilterRows}
@@ -1141,14 +1216,17 @@ export function App() {
               }
             />
           )}
-          {tagManager && !inlinePreview && (
+          {tagManager && (!inlinePreview || splitView) && (
             <TagManager
               onOpenTag={library.setTag}
               onConfirm={setConfirm}
               onError={setError}
             />
           )}
-          <div className="folder-view" hidden={!!inlinePreview || tagManager}>
+          <div
+            className="folder-view"
+            hidden={(!!inlinePreview && !splitView) || tagManager}
+          >
             {(busy || dropMessage) && (
               <div className="toolbar-notice" role="status">
                 {busy ? "ファイルを登録しています…" : dropMessage}
@@ -1168,7 +1246,7 @@ export function App() {
                       items.findIndex((item) => item.id === id),
                     ),
                   );
-                  setPreviewOpen(true);
+                  showPreview(asset);
                   setDuplicates(null);
                 }}
               />
@@ -1305,57 +1383,89 @@ export function App() {
               )}
             />
           </div>
+          {splitView && (
+            <ColumnResizer side="explorer" position={explorerPosition} />
+          )}
           {inlinePreview && (
-            <Suspense
-              fallback={
-                <div className="inline-pdf-loading">
-                  プレビューを準備しています…
-                </div>
+            <section
+              className="inline-reader-pane"
+              aria-label={splitView ? "ビューアー" : undefined}
+              tabIndex={splitView ? 0 : undefined}
+              onKeyDown={
+                splitView
+                  ? (event) => {
+                      if (
+                        event.key !== "Escape" ||
+                        event.defaultPrevented ||
+                        !event.currentTarget.contains(event.target as Node) ||
+                        event.nativeEvent.isComposing ||
+                        document.querySelector('[role="dialog"]')
+                      )
+                        return;
+                      event.preventDefault();
+                      closeReader();
+                    }
+                  : undefined
               }
             >
-              {viewer ? (
-                <PluginFrame
-                  key={inlinePreview.id}
-                  plugin={viewer.plugin}
-                  entry={viewer.entry}
-                  query={{ id: inlinePreview.id }}
-                  title={inlinePreview.name}
-                  className="plugin-frame plugin-viewer"
-                />
-              ) : inlinePreview.kind === "font" ? (
-                <FontReader
-                  key={inlinePreview.id}
-                  asset={inlinePreview}
-                  onClose={() => setPreviewOpen(false)}
-                />
-              ) : inlinePreview.kind === "document" ? (
-                <DocumentReader
-                  ref={readerHandle}
-                  key={inlinePreview.id}
-                  asset={inlinePreview}
-                  onClose={() => setPreviewOpen(false)}
-                  onOpenAsset={(id) =>
-                    void invoke("get_asset", { id })
-                      .then(previewAsset)
-                      .catch((error) => setError(String(error)))
-                  }
-                />
-              ) : inlinePreview.kind === "sheet" ? (
-                <SheetView
-                  ref={readerHandle}
-                  key={inlinePreview.id}
-                  asset={inlinePreview}
-                  onClose={() => setPreviewOpen(false)}
-                />
-              ) : (
-                <PdfReader
-                  ref={readerHandle}
-                  key={inlinePreview.id}
-                  asset={inlinePreview}
-                  onClose={() => setPreviewOpen(false)}
+              {splitView && (
+                <ReaderPaneHeader
+                  name={inlinePreview.name}
+                  onClose={closeReader}
+                  {...readerActions}
                 />
               )}
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div className="inline-pdf-loading">
+                    プレビューを準備しています…
+                  </div>
+                }
+              >
+                {viewer ? (
+                  <PluginFrame
+                    key={inlinePreview.id}
+                    plugin={viewer.plugin}
+                    entry={viewer.entry}
+                    query={{ id: inlinePreview.id }}
+                    title={inlinePreview.name}
+                    className="plugin-frame plugin-viewer"
+                  />
+                ) : inlinePreview.kind === "font" ? (
+                  <FontReader
+                    key={inlinePreview.id}
+                    asset={inlinePreview}
+                    onClose={splitView ? undefined : closePreview}
+                  />
+                ) : inlinePreview.kind === "document" ? (
+                  <DocumentReader
+                    ref={readerHandle}
+                    key={inlinePreview.id}
+                    asset={inlinePreview}
+                    onClose={splitView ? undefined : closePreview}
+                    onOpenAsset={(id) =>
+                      void invoke("get_asset", { id })
+                        .then(previewAsset)
+                        .catch((error) => setError(String(error)))
+                    }
+                  />
+                ) : inlinePreview.kind === "sheet" ? (
+                  <SheetView
+                    ref={readerHandle}
+                    key={inlinePreview.id}
+                    asset={inlinePreview}
+                    onClose={closePreview}
+                  />
+                ) : (
+                  <PdfReader
+                    ref={readerHandle}
+                    key={inlinePreview.id}
+                    asset={inlinePreview}
+                    onClose={splitView ? undefined : closePreview}
+                  />
+                )}
+              </Suspense>
+            </section>
           )}
           {playingAudio && (
             <AudioPlayer
@@ -1375,20 +1485,19 @@ export function App() {
           <ColumnResizer side="right" />
         )}
         <Preview
-          asset={selected}
+          asset={preview}
           annotationTarget={annotationJump ?? undefined}
-          // A plugin's viewer shows the file in the list's place instead.
-          open={previewOpen && !viewer}
+          open={!!preview && !inlinePreview}
           onClose={() => {
-            setPreviewOpen(false);
+            setPreview(null);
             setAnnotationTarget(null);
           }}
           onNavigate={navigatePreview}
-          canPrevious={previewEdge === null && selectedIndex > 0}
+          canPrevious={previewEdge === null && previewIndex > 0}
           canNext={
             previewEdge === null &&
-            selectedIndex >= 0 &&
-            selectedIndex < total - 1
+            previewIndex >= 0 &&
+            previewIndex < total - 1
           }
         />
         <Inspector
@@ -1561,7 +1670,7 @@ export function App() {
                   })),
                 ],
                 onTag: (name) => {
-                  setPreviewOpen(false);
+                  closePreviewForNavigation();
                   library.setTag(name);
                 },
                 onClose: closePalette,
@@ -1573,7 +1682,7 @@ export function App() {
         onFolder={openFolder}
         onCollection={(c) => {
           library.openCollection(c);
-          setPreviewOpen(false);
+          closePreviewForNavigation();
         }}
         onError={setError}
         activeCollection={collection}
@@ -1597,6 +1706,7 @@ export function App() {
       <RenameHost
         onAssetRenamed={(asset) => {
           if (selected?.id === asset.id) setSelected(asset);
+          if (preview?.id === asset.id) setPreview(asset);
         }}
         onFolderRenamed={(from, to) => {
           // The folder being shown (or one inside it) follows the new name.

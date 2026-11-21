@@ -17,12 +17,73 @@ const sortLabels: Partial<Record<Sort, string>> = {
   aspect_ratio: "縦横比",
 };
 
+type ReaderActionsProps = {
+  onPopoutReader?: () => void;
+  onTogglePaneLayout: () => void;
+  savingPaneLayout: boolean;
+};
+
+function ReaderActions({
+  onPopoutReader,
+  onTogglePaneLayout,
+  savingPaneLayout,
+  split = false,
+}: ReaderActionsProps & { split?: boolean }) {
+  const layoutAction = split ? "3ペインに切り替える" : "4ペインに切り替える";
+  return (
+    <>
+      <button
+        className="header-icon"
+        aria-label={layoutAction}
+        title={layoutAction}
+        disabled={savingPaneLayout}
+        onClick={onTogglePaneLayout}
+      >
+        <Icon name={split ? "maximize" : "sidebar"} />
+      </button>
+      {onPopoutReader && (
+        <button
+          className="header-icon"
+          aria-label="別ウインドウで開く"
+          title="別ウインドウで開く"
+          onClick={onPopoutReader}
+        >
+          <Icon name="popout" />
+        </button>
+      )}
+    </>
+  );
+}
+
+export function ReaderPaneHeader({
+  name,
+  onClose,
+  ...actions
+}: ReaderActionsProps & { name: string; onClose: () => void }) {
+  return (
+    <header className="library-header inline-reader-header">
+      <div className="pdf-location-title" title={name}>
+        {name}
+      </div>
+      <ReaderActions {...actions} split />
+      <button
+        className="header-icon"
+        aria-label="ビューアーを閉じる"
+        title="ビューアーを閉じる（Esc）"
+        onClick={onClose}
+      >
+        <Icon name="close" />
+      </button>
+    </header>
+  );
+}
+
 export function Toolbar({
   jobFailureCount,
   onOpenJobFailures,
   reader,
   onCloseReader,
-  onPopoutReader,
+  readerActions,
   title,
   titleHint,
   total,
@@ -52,7 +113,7 @@ export function Toolbar({
   jobFailureCount: number;
   onOpenJobFailures: () => void;
   onCloseReader: () => void;
-  onPopoutReader?: () => void;
+  readerActions: ReaderActionsProps;
   title: string;
   titleHint: string;
   total: number | undefined;
@@ -86,7 +147,7 @@ export function Toolbar({
 }) {
   const preferences = usePreferences();
   const { sort, descending, size } = preferences;
-  if (reader)
+  if (reader) {
     return (
       <header className="library-header" data-tauri-drag-region="deep">
         <button
@@ -99,20 +160,12 @@ export function Toolbar({
         </button>
         <div className="pdf-location-title">{reader.name}</div>
         <span className="toolbar-spacer" />
-        {onPopoutReader && (
-          <button
-            className="header-icon"
-            aria-label="別ウインドウで開く"
-            title="別ウインドウで開く"
-            onClick={onPopoutReader}
-          >
-            <Icon name="popout" />
-          </button>
-        )}
+        <ReaderActions {...readerActions} />
         <small>Escで一覧に戻る</small>
         {windowControls}
       </header>
     );
+  }
   return (
     <header className="library-header" data-tauri-drag-region="deep">
       <nav className="location-history" aria-label="閲覧履歴">

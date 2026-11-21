@@ -200,6 +200,7 @@ export const usePreferences = create<Preferences>()(
       size: 170,
       leftWidth: 220,
       rightWidth: 290,
+      explorerShare: 40,
       sort: "name",
       descending: false,
       set: (patch) => set(patch),
@@ -223,6 +224,7 @@ export const usePreferences = create<Preferences>()(
           size: number(s.size, 170, 100, 280),
           leftWidth: number(s.leftWidth, 220, 160, 400),
           rightWidth: number(s.rightWidth, 290, 220, 450),
+          explorerShare: number(s.explorerShare, 40, 20, 80),
           sort: [
             "name",
             "modified",

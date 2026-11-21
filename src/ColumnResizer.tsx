@@ -18,7 +18,7 @@ const panels = {
     initial: 290,
   },
   explorer: {
-    selector: ".folder-view",
+    selector: ":is(.folder-view:not([hidden]), .tag-manager)",
     key: "explorerShare",
     min: 20,
     max: 80,
@@ -100,12 +100,9 @@ export function ColumnResizer(
         const panel = root.querySelector<HTMLElement>(`:scope > ${selector}`)!;
         const box = panel.getBoundingClientRect();
         const available = horizontal
-          ? root.clientHeight -
-            separator.offsetHeight -
-            (root.querySelector<HTMLElement>(":scope > .library-header")
-              ?.offsetHeight ?? 0) -
-            (root.querySelector<HTMLElement>(":scope > .audio-player")
-              ?.offsetHeight ?? 0)
+          ? box.height +
+            (root.querySelector(".inline-reader-pane")?.getBoundingClientRect()
+              .height ?? 0)
           : root.clientWidth - separator.offsetWidth;
         const unitsPerPixel = split ? 100 / Math.max(1, available) : 1;
         drag.current = {

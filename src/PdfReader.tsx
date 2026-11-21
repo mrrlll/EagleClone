@@ -29,7 +29,7 @@ export default function PdfReader({
   ref,
 }: {
   asset: Asset;
-  onClose: () => void;
+  onClose?: () => void;
   ref?: Ref<ReaderHandle>;
 }) {
   const root = useRef<HTMLElement>(null);
@@ -37,6 +37,7 @@ export default function PdfReader({
     root.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
+    if (!onClose) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();

@@ -81,7 +81,11 @@ export function useLibraryKeyboard({
   const closeViewer = useEffectEvent(closeReader);
   function explorerHasFocus(target: EventTarget | null) {
     return (
-      splitView && target instanceof Element && !!target.closest(".folder-view")
+      splitView &&
+      target instanceof Element &&
+      !!target.closest(
+        ".folder-view, .app > main > .library-header, .filter-bar, .tag-manager",
+      )
     );
   }
   useEffect(() => {
@@ -126,7 +130,7 @@ export function useLibraryKeyboard({
   // the main window has the keys; inside the viewer they are the plugin's).
 
   useEffect(() => {
-    if (!viewerOpen) return;
+    if (!viewerOpen || splitView) return;
     function close(e: KeyboardEvent) {
       if (
         e.key === "Escape" &&
@@ -137,7 +141,7 @@ export function useLibraryKeyboard({
     }
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
-  }, [viewerOpen]);
+  }, [viewerOpen, splitView]);
   const keyboard = useEffectEvent((e: KeyboardEvent) => {
     const explorerFocused = explorerHasFocus(e.target);
     if (
@@ -148,11 +152,6 @@ export function useLibraryKeyboard({
       document.querySelector('[role="dialog"]')
     )
       return;
-    if (readerOpen && explorerFocused && e.key === "Escape") {
-      e.preventDefault();
-      closeReader();
-      return;
-    }
     if (matchesShortcut("palette", e)) {
       e.preventDefault();
       openPalette();

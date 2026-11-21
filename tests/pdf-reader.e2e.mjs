@@ -99,7 +99,7 @@ await withApp(
 
     assert.equal(
       await browser.execute(
-        () => document.querySelector(".pdf-reader").parentElement.tagName,
+        () => document.querySelector(".pdf-reader").closest("main")?.tagName,
       ),
       "MAIN",
     );

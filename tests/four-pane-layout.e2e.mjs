@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { withApp } from "./support/app.mjs";
+import { outlinedPdf, withApp } from "./support/app.mjs";
 
 await withApp(
   "four-pane-layout",
@@ -10,6 +10,8 @@ await withApp(
       new Map([
         [join(folder, "01 最初.txt"), Buffer.from("First reader file")],
         [join(folder, "02 次.txt"), Buffer.from("Second reader file")],
+        [join(folder, "03 閲覧テスト.pdf"), outlinedPdf(true)],
+        [join(folder, "資料", "資料.txt"), Buffer.from("Nested file")],
       ]),
   },
   async (app) => {
@@ -40,7 +42,10 @@ await withApp(
       browser.execute(() => {
         const rect = (selector) =>
           document.querySelector(selector).getBoundingClientRect().toJSON();
-        return { list: rect(".folder-view"), reader: rect(".document-reader") };
+        return {
+          list: rect(".folder-view"),
+          reader: rect(".inline-reader-pane"),
+        };
       });
 
     assert.equal((await app.ipc("get_settings")).paneLayout, "three");
@@ -95,7 +100,7 @@ await withApp(
     await browser.waitUntil(
       async () => (await app.ipc("get_preferences")).explorerShare > 40,
     );
-    await browser.$('[aria-label="フォルダの一覧に戻る"]').click();
+    await browser.$('[aria-label="ビューアーを閉じる"]').click();
     await reader().waitForExist({ reverse: true });
     await openFirst();
     assert.ok(Math.abs((await bounds()).list.height - resized.list.height) < 2);
@@ -118,37 +123,70 @@ await withApp(
     await waitText("First reader file");
     await tile(second).click();
     await browser.keys("Escape");
+    await waitText("First reader file");
+    await browser.waitUntil(
+      async () =>
+        (await tile(second).getAttribute("aria-selected")) === "false",
+    );
+    await editor().click();
+    await browser.keys("Escape");
     await reader().waitForExist({ reverse: true });
     assert.ok(await list().isDisplayed());
     app.check(
-      "Arrow keys move the focused list selection, Enter and double-click switch readers, and Escape closes only the reader",
+      "The explorer owns selection and file opening; Escape closes the reader only when it has focus",
     );
 
+    await settings();
+    await dialog()
+      .$('select[aria-label="一覧の位置（4ペイン）"]')
+      .selectByAttribute("value", "left");
+    await dialog().$("button=変更を保存").click();
+    await dialog().waitForExist({ reverse: true });
     await browser
       .$('[aria-label="参照フォルダ"]')
       .$("button*=Studio Studies")
       .click();
-    await browser.waitUntil(async () =>
-      (await browser.$(".location-title").getText()).includes("Studio Studies"),
-    );
-    await openFirst();
-    await editor().click();
+    const location = () => browser.$(".location-title strong").getText();
+    const at = (name) =>
+      browser.waitUntil(async () => (await location()) === name);
+    await at("Studio Studies");
+    await tile("03 閲覧テスト.pdf").doubleClick();
+    const page = () => browser.$('[aria-label="PDFのページ番号"]');
+    await page().waitForEnabled();
+    await page().click();
+    await browser.keys(["Control", "a"]);
+    await browser.keys("3");
+    await browser.keys("Enter");
+    await browser.waitUntil(async () => (await page().getValue()) === "3");
+    const pdf = await browser.$(".pdf-reader");
+    const readerUnchanged = async () => {
+      assert.equal((await browser.$(".pdf-reader")).elementId, pdf.elementId);
+      assert.equal(await page().getValue(), "3");
+    };
+    await browser.$('summary[aria-label="表示と並べ替え"]').waitForDisplayed();
+    await browser.$('[aria-label="画像を検索"]').waitForDisplayed();
+    const enterFolder = async () => {
+      await browser.$(".subfolder-card").doubleClick();
+      await at("資料");
+      await readerUnchanged();
+    };
+    await enterFolder();
+    await browser.$('[aria-label="前の場所に戻る"]').click();
+    await at("Studio Studies");
+    await readerUnchanged();
+    await browser.saveScreenshot(join(app.run, "pdf-after-explorer-back.png"));
+    await browser.$('[aria-label="次の場所に進む"]').click();
+    await at("資料");
+    await page().click();
     await browser.keys(["Alt", "ArrowLeft"]);
-    await waitText("First reader file");
-    await tile(first).click();
-    assert.equal(
-      await browser.execute(
-        () => !!document.activeElement.closest(".folder-view"),
-      ),
-      true,
-    );
+    assert.equal(await location(), "資料");
+    await readerUnchanged();
+    await tile("資料.txt").click();
     await browser.keys(["Alt", "ArrowLeft"]);
-    await reader().waitForExist({ reverse: true });
-    await browser.waitUntil(async () =>
-      (await browser.$(".location-title").getText()).includes("すべて"),
-    );
+    await at("Studio Studies");
+    await readerUnchanged();
     app.check(
-      "Alt+Left follows library history only with focus in the explorer",
+      "The normal toolbar and Alt+Left navigate folders while the same PDF stays open at page 3",
     );
 
     await openFirst();

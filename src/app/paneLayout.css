@@ -2,6 +2,7 @@
   display: grid;
   grid-template:
     "toolbar toolbar toolbar" auto
+    "filter filter filter" auto
     "explorer divider reader" minmax(0, 1fr)
     "audio audio audio" auto
     / minmax(0, var(--explorer-fr)) 7px minmax(0, var(--reader-fr));
@@ -10,6 +11,7 @@
 .app > main[data-explorer-position="right"] {
   grid-template:
     "toolbar toolbar toolbar" auto
+    "filter filter filter" auto
     "reader divider explorer" minmax(0, 1fr)
     "audio audio audio" auto
     / minmax(0, var(--reader-fr)) 7px minmax(0, var(--explorer-fr));
@@ -18,6 +20,7 @@
 .app > main[data-explorer-position="top"] {
   grid-template:
     "toolbar" auto
+    "filter" auto
     "explorer" minmax(0, var(--explorer-fr))
     "divider" 7px
     "reader" minmax(0, var(--reader-fr))
@@ -28,6 +31,7 @@
 .app > main[data-explorer-position="bottom"] {
   grid-template:
     "toolbar" auto
+    "filter" auto
     "reader" minmax(0, var(--reader-fr))
     "divider" 7px
     "explorer" minmax(0, var(--explorer-fr))
@@ -39,23 +43,26 @@
   grid-area: toolbar;
 }
 
-[data-explorer-position] > .folder-view {
+[data-explorer-position] > .filter-bar {
+  grid-area: filter;
+}
+
+[data-explorer-position] > :is(.folder-view, .tag-manager) {
   grid-area: explorer;
   overflow: hidden;
 }
 
-[data-explorer-position]
-  > :is(
-    .pdf-reader,
-    .font-reader,
-    .document-reader,
-    .sheet-view,
-    .plugin-viewer,
-    .inline-pdf-loading
-  ) {
+.inline-reader-pane {
   grid-area: reader;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+.inline-reader-header {
+  --toolbar-height: 36px;
 }
 
 [data-explorer-position] > .audio-player {

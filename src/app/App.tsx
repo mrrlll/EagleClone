@@ -61,6 +61,7 @@ import { isSelected } from "../selectionState";
 import { LinkReviews } from "../LinkReviews";
 import { ColumnResizer } from "../ColumnResizer";
 import { organizerSensors, type DropTarget } from "../Dragging";
+import { parentTarget } from "../parentLocation";
 import { resolveSourceSelection, type SourceAnchor } from "../sourceSelection";
 import { recordRender } from "../measurement";
 import { Sidebar } from "../sidebar/Sidebar";
@@ -666,6 +667,29 @@ export function App() {
     queryKey: ["collections"],
     queryFn: () => invoke("collections"),
   });
+  const up = parentTarget(
+    library.location,
+    sources.data ?? [],
+    collections.data ?? [],
+  );
+  const goUp = up
+    ? () => {
+        if (up.kind === "collection") {
+          closePreviewForNavigation();
+          library.openCollection(up.collection);
+        } else {
+          // The folder just left is picked in the parent's subfolder list.
+          pickAfterUp.current = up.child;
+          openFolder(up.path);
+        }
+      }
+    : undefined;
+  const pickAfterUp = useRef<string | null>(null);
+  useEffect(() => {
+    const child = pickAfterUp.current;
+    pickAfterUp.current = null;
+    if (child && source) useFolderPick.setState({ path: child });
+  }, [source]);
   // The app reopens where it was last time. Once, at start: a folder that is
   // gone falls back to its registered root (or home), a deleted collection
   // to home, and a renamed one is refreshed.
@@ -964,6 +988,7 @@ export function App() {
     toggleInspector,
     focusInspector,
     go: library.history.go,
+    goUp,
     readerOpen: !!inlinePreview,
     splitView,
     viewerOpen: !!viewer && !overlay,
@@ -1220,6 +1245,7 @@ export function App() {
             titleHint={collection?.name ?? source ?? tag ?? "すべて"}
             total={assets.data && !tagManager ? total : undefined}
             history={library.history}
+            onGoUp={goUp}
             busy={busy}
             filterBarOpen={filterBarOpen}
             activeFilters={activeFilterRows.length}

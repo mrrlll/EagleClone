@@ -87,6 +87,11 @@ export const actions = {
     shortcut: "→",
     when: altArrow("ArrowRight"),
   },
+  up: {
+    description: "上の階層へ",
+    shortcut: "Alt + ↑",
+    when: altArrow("ArrowUp"),
+  },
   rename: {
     description: "名前を変更",
     label: "名前を変更…",
@@ -204,6 +209,7 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
         actions.back.description,
         actions.back.shortcut + " / " + actions.forward.shortcut,
       ],
+      shortcutRow("up"),
       shortcutRow("rename"),
       shortcutRow("inspectorTags"),
       shortcutRow("inspectorNote"),

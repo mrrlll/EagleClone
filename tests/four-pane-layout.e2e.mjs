@@ -189,6 +189,32 @@ await withApp(
       "The normal toolbar and Alt+Left navigate folders while the same PDF stays open at page 3",
     );
 
+    // 「上の階層へ」 (button and Alt+↑ from the list) leaves the viewer alone;
+    // Alt+↑ with the viewer focused does nothing.
+    const up = () => browser.$('[aria-label="上の階層へ"]');
+    assert.ok(!(await up().isEnabled()), "the registered root has no parent");
+    await browser.$('[aria-label="次の場所に進む"]').click();
+    await at("資料");
+    await up().click();
+    await at("Studio Studies");
+    await readerUnchanged();
+    await enterFolder();
+    await tile("資料.txt").click();
+    await browser.keys(["Alt", "ArrowUp"]);
+    await at("Studio Studies");
+    await readerUnchanged();
+    await enterFolder();
+    await page().click();
+    await browser.keys(["Alt", "ArrowUp"]);
+    assert.equal(await location(), "資料");
+    await readerUnchanged();
+    await up().click();
+    await at("Studio Studies");
+    await readerUnchanged();
+    app.check(
+      "Go up (button, Alt+Up in the list) keeps the same PDF open at page 3; Alt+Up in the viewer does nothing",
+    );
+
     await openFirst();
     await layoutButton(3).click();
     await list().waitForDisplayed({ reverse: true });

@@ -88,6 +88,7 @@ export function Toolbar({
   titleHint,
   total,
   history,
+  onGoUp,
   busy,
   filterBarOpen,
   activeFilters,
@@ -122,6 +123,8 @@ export function Toolbar({
     canForward: boolean;
     go: (delta: number) => void;
   };
+  /** Moves to the parent folder; undefined at the top or outside a folder. */
+  onGoUp?: () => void;
   busy: boolean;
   filterBarOpen: boolean;
   /** Number of complete conditions in the filter bar. */
@@ -184,6 +187,14 @@ export function Toolbar({
           onClick={() => history.go(1)}
         >
           <Icon name="chevron" />
+        </button>
+        <button
+          aria-label="上の階層へ"
+          title="上の階層へ（Alt+↑）"
+          disabled={!onGoUp}
+          onClick={onGoUp}
+        >
+          <Icon name="up" />
         </button>
       </nav>
       <div className="location-title" title={titleHint}>

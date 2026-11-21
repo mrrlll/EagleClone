@@ -123,6 +123,37 @@ await withApp(
       .waitForDisplayed();
     await browser.$('[aria-label="前の場所に戻る"]').click();
     await browser.$(".subfolder-card").waitForDisplayed();
+    // 「上の階層へ」: disabled at the registered root; from a subfolder it goes
+    // to the parent with the folder just left picked, and back returns.
+    const goUp = () => browser.$('[aria-label="上の階層へ"]');
+    assert.ok(!(await goUp().isEnabled()), "a registered root has no parent");
+    await browser.$(".subfolder-card").doubleClick();
+    await browser.waitUntil(
+      async () => (await browser.$$(".tile")).length === 1,
+    );
+    await goUp().waitForEnabled();
+    await goUp().click();
+    await browser.waitUntil(
+      async () => (await browser.$(title).getText()) === "Studio Studies",
+    );
+    await browser.waitUntil(
+      async () =>
+        (await browser.$(".subfolder-card").getAttribute("aria-pressed")) ===
+        "true",
+    );
+    await browser.saveScreenshot(join(run, "go-up.png"));
+    await browser.$('[aria-label="前の場所に戻る"]').click();
+    await browser.waitUntil(
+      async () => (await browser.$(title).getText()) === "Subfolder",
+    );
+    await browser.$(".canvas").click();
+    await browser.keys(["Alt", "ArrowUp"]);
+    await browser.waitUntil(
+      async () => (await browser.$(title).getText()) === "Studio Studies",
+    );
+    app.check(
+      "go up from a subfolder (button and Alt+Up): picks the folder just left, back returns, disabled at a root",
+    );
     await browser.$(".sidebar-views .nav-row").click();
     await app.waitTiles(8);
     app.check(
@@ -178,6 +209,15 @@ await withApp(
       !(await browser.$('[aria-label="次の場所に進む"]').isEnabled()),
       "at the newest place again",
     );
+    // Collections go up to their parent too; a top-level one cannot.
+    await browser.$('[aria-label="上の階層へ"]').click();
+    await at("制作ノート");
+    assert.ok(
+      !(await browser.$('[aria-label="上の階層へ"]').isEnabled()),
+      "a top-level collection has no parent",
+    );
+    await browser.$('[aria-label="前の場所に戻る"]').click();
+    await at("色と形");
 
     // The toolbar is one row, and the panes meet without a gutter.
     await browser.$('[aria-label="絞り込み"]').click();

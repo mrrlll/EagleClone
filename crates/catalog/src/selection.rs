@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Row, Sqlite};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use ts_rs::TS;
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -31,6 +31,67 @@ pub enum Selection {
 pub struct SelectionSummary {
     pub count: u32,
     pub first_id: Option<String>,
+}
+
+#[derive(Default, Serialize, TS)]
+pub struct SelectionInfo {
+    pub count: u32,
+    pub tags: BTreeMap<String, u32>,
+    pub formats: BTreeMap<String, u32>,
+    pub collections: BTreeMap<String, u32>,
+    pub rating: Option<i32>,
+    pub size: i64,
+    pub widths: Option<[i64; 2]>,
+    pub heights: Option<[i64; 2]>,
+    pub indexed: Option<[f64; 2]>,
+}
+
+fn include_in_range<T: Copy + PartialOrd>(range: &mut Option<[T; 2]>, value: T) {
+    let [min, max] = range.get_or_insert([value, value]);
+    if value < *min {
+        *min = value;
+    }
+    if value > *max {
+        *max = value;
+    }
+}
+
+#[cfg(test)]
+mod inspector_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn counts_tags_and_undoes_only_changed_ids() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cat = Catalog::open(dir.path()).await?;
+        sqlx::raw_sql(
+            "INSERT INTO assets(id,path,name,tags,format,rating,size,width,height,indexed_ms) VALUES
+             ('a','a.png','a','both,solo,solo','png',4,100,120,60,1000),
+             ('b','b.svg','b','both','svg',0,200,110,90,2000)",
+        )
+        .execute(&cat.db)
+        .await?;
+        let selection = Selection::Ids {
+            ids: vec!["a".into(), "b".into()],
+        };
+        let info = cat.selection_info(&selection).await?;
+        assert_eq!(info.count, 2);
+        assert_eq!(info.size, 300);
+        assert_eq!(info.widths, Some([110, 120]));
+        assert_eq!(info.indexed, Some([1000., 2000.]));
+        assert_eq!(info.rating, None);
+        assert_eq!(info.tags["both"], 2);
+        assert_eq!(info.tags["solo"], 1);
+        assert_eq!(cat.selection_format_ids(&selection, "svg").await?, ["b"]);
+        let changed = cat.set_selection_tag(&selection, "solo", true).await?;
+        assert_eq!(changed, ["b"]);
+        assert_eq!(cat.selection_info(&selection).await?.tags["solo"], 2);
+        cat.set_selection_tag(&Selection::Ids { ids: changed }, "solo", false)
+            .await?;
+        assert_eq!(cat.selection_info(&selection).await?.tags["solo"], 1);
+        assert_eq!(cat.asset("b").await?.tags, "both");
+        Ok(())
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -76,6 +137,123 @@ fn ordered_pair(request: &SearchRequest, left: &str, right: &str) -> String {
     format!("((({l}) {comparison} ({r})) OR (({l}) IS ({r}) AND {left}.id<={right}.id) OR ({null_order}))")
 }
 impl Catalog {
+    /// Aggregate the full selection, including items outside the loaded page.
+    pub async fn selection_info(&self, selection: &Selection) -> Result<SelectionInfo> {
+        let _guard = self.mutation_gate.read().await;
+        let ids = self.resolve_selection(selection).await?;
+        let mut tx = self.db.begin().await?;
+        let mut info = SelectionInfo::default();
+        for chunk in ids.chunks(500) {
+            let mut q = QueryBuilder::new(
+                "SELECT format,rating,tags,size,width,height,indexed_ms FROM assets WHERE id IN (",
+            );
+            binds(&mut q, chunk);
+            for row in q.build().fetch_all(&mut *tx).await? {
+                let rating = row.get("rating");
+                if info.count == 0 {
+                    info.rating = Some(rating);
+                } else if info.rating != Some(rating) {
+                    info.rating = None;
+                }
+                info.count += 1;
+                *info.formats.entry(row.get("format")).or_default() += 1;
+                for tag in tags(row.get("tags")) {
+                    *info.tags.entry(tag).or_default() += 1;
+                }
+                info.size += row.get::<i64, _>("size");
+                let w = row.get("width");
+                let h = row.get("height");
+                if w > 0 && h > 0 {
+                    include_in_range(&mut info.widths, w);
+                    include_in_range(&mut info.heights, h);
+                }
+                let date = row.get("indexed_ms");
+                if date > 0. {
+                    include_in_range(&mut info.indexed, date);
+                }
+            }
+            let mut q = QueryBuilder::new(
+                "SELECT collection_id,count(*) FROM collection_assets WHERE asset_id IN (",
+            );
+            binds(&mut q, chunk);
+            q.push(" GROUP BY collection_id");
+            for (id, count) in q
+                .build_query_as::<(String, u32)>()
+                .fetch_all(&mut *tx)
+                .await?
+            {
+                *info.collections.entry(id).or_default() += count;
+            }
+        }
+        tx.commit().await?;
+        Ok(info)
+    }
+
+    pub async fn selection_format_ids(
+        &self,
+        selection: &Selection,
+        format: &str,
+    ) -> Result<Vec<String>> {
+        let _guard = self.mutation_gate.read().await;
+        let ids = self.resolve_selection(selection).await?;
+        let mut matched = HashSet::new();
+        for chunk in ids.chunks(500) {
+            let mut q = QueryBuilder::new("SELECT id FROM assets WHERE format=");
+            q.push_bind(format).push(" AND id IN (");
+            binds(&mut q, chunk);
+            matched.extend(q.build_query_scalar::<String>().fetch_all(&self.db).await?);
+        }
+        Ok(ids.into_iter().filter(|id| matched.contains(id)).collect())
+    }
+
+    /// Change one tag, returning only the IDs whose membership changed.
+    pub async fn set_selection_tag(
+        &self,
+        selection: &Selection,
+        tag: &str,
+        add: bool,
+    ) -> Result<Vec<String>> {
+        let tag = tag.trim();
+        ensure!(
+            !tag.is_empty() && !tag.contains(','),
+            "タグにカンマや空の名前は使えません"
+        );
+        let _guard = self.mutation_gate.write().await;
+        let ids = self.resolve_selection(selection).await?;
+        let mut tx = self.db.begin().await?;
+        let mut changed = Vec::new();
+        for chunk in ids.chunks(500) {
+            let mut q =
+                QueryBuilder::new("SELECT id,path,name,tags,note FROM assets WHERE id IN (");
+            binds(&mut q, chunk);
+            for row in q.build().fetch_all(&mut *tx).await? {
+                let mut new_tags = tags(row.get("tags"));
+                if new_tags.iter().any(|name| name == tag) == add {
+                    continue;
+                }
+                if add {
+                    new_tags.push(tag.to_owned());
+                } else {
+                    new_tags.retain(|name| name != tag);
+                }
+                let new_tags = new_tags.join(",");
+                let id: String = row.get("id");
+                let name: &str = row.get("name");
+                let path: &str = row.get("path");
+                let note: &str = row.get("note");
+                sqlx::query("UPDATE assets SET tags=?,search=? WHERE id=?")
+                    .bind(&new_tags)
+                    .bind(normalized(&format!("{name} {path} {new_tags} {note}")))
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+                changed.push(id);
+            }
+        }
+        tx.commit().await?;
+        Ok(changed)
+    }
+
     pub async fn selection_preview(&self, selection: Selection) -> Result<Vec<crate::Asset>> {
         let ids = self.resolve_selection(&selection).await?;
         let mut items = Vec::new();
@@ -388,7 +566,11 @@ impl Catalog {
         })
     }
     /// Sets a rating in one transaction, returning the previous ratings grouped by value.
-    pub async fn rate_selection(&self, selection: Selection, rating: i32) -> Result<Vec<Vec<String>>> {
+    pub async fn rate_selection(
+        &self,
+        selection: Selection,
+        rating: i32,
+    ) -> Result<Vec<Vec<String>>> {
         ensure!((0..=5).contains(&rating), "評価は0〜5です");
         let _guard = self.mutation_gate.write().await;
         let ids = self.resolve_selection(&selection).await?;
@@ -396,7 +578,10 @@ impl Catalog {
         let mut tx = self.db.begin().await?;
         for chunk in ids.chunks(500) {
             let mut query = QueryBuilder::new("UPDATE assets SET rating=");
-            query.push_bind(rating).push(" WHERE rating<>").push_bind(rating)
+            query
+                .push_bind(rating)
+                .push(" WHERE rating<>")
+                .push_bind(rating)
                 .push(" AND id IN (");
             binds(&mut query, chunk);
             // UPDATE RETURNING only exposes the new values. Read the old ones in
@@ -417,14 +602,20 @@ impl Catalog {
     }
 
     pub async fn undo_rating(&self, expected: i32, previous: Vec<Vec<String>>) -> Result<u32> {
-        ensure!((0..=5).contains(&expected) && previous.len() == 6, "評価は0〜5です");
+        ensure!(
+            (0..=5).contains(&expected) && previous.len() == 6,
+            "評価は0〜5です"
+        );
         let _guard = self.mutation_gate.write().await;
         let mut tx = self.db.begin().await?;
         let mut changed = 0;
         for (rating, ids) in previous.iter().enumerate() {
             for chunk in ids.chunks(500) {
                 let mut query = QueryBuilder::new("UPDATE assets SET rating=");
-                query.push_bind(rating as i32).push(" WHERE rating=").push_bind(expected)
+                query
+                    .push_bind(rating as i32)
+                    .push(" WHERE rating=")
+                    .push_bind(expected)
                     .push(" AND id IN (");
                 binds(&mut query, chunk);
                 changed += query.build().execute(&mut *tx).await?.rows_affected();

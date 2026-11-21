@@ -28,6 +28,7 @@ import { AssetCanvas, type AssetCanvasHandle } from "../grid/AssetCanvas";
 import { AssetTile } from "../grid/AssetTile";
 import {
   ContextActions,
+  type BulkEditRequest,
   type ContextTarget,
   type FileAction,
   type FolderControls,
@@ -178,6 +179,7 @@ export function App() {
     null,
   );
   const closeContext = useCallback(() => setContext(null), []);
+  const [bulkEdit, setBulkEdit] = useState<BulkEditRequest | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const clipboardCapture = useRef<(() => void) | null>(null);
@@ -772,10 +774,7 @@ export function App() {
   );
   const ratingBusy = useRef(false);
   async function rate(rating: number, target = selection) {
-    if (
-      ratingBusy.current ||
-      (target.kind === "ids" && !target.ids.length)
-    )
+    if (ratingBusy.current || (target.kind === "ids" && !target.ids.length))
       return;
     ratingBusy.current = true;
     try {
@@ -1343,6 +1342,18 @@ export function App() {
           dropPlan={dropPlan}
           onPreview={previewAsset}
           onAssetChanged={setSelected}
+          onRate={rate}
+          onSelectIds={(ids) => {
+            if (
+              useSelectionStore
+                .getState()
+                .narrow(scope, selectionState.sequence, ids)
+            )
+              setSelected(null);
+          }}
+          onBulkEdit={() =>
+            setBulkEdit({ selection, count: selectedCount, token: Date.now() })
+          }
           onOpenCollection={library.openCollection}
           onOpenFolder={openFolder}
           onRelink={(asset) =>
@@ -1373,6 +1384,8 @@ export function App() {
       <ContextActions
         target={context}
         onRate={rate}
+        bulk={bulkEdit}
+        onBulkEdit={setBulkEdit}
         palette={
           paletteOpen
             ? {

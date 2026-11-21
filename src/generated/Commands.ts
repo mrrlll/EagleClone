@@ -40,6 +40,7 @@ import type { SavedCapture } from "./SavedCapture";
 import type { ScreenDraft } from "./ScreenDraft";
 import type { SearchRequest } from "./SearchRequest";
 import type { Selection } from "./Selection";
+import type { SelectionInfo } from "./SelectionInfo";
 import type { SelectionSummary } from "./SelectionSummary";
 import type { SheetBook } from "./SheetBook";
 import type { SheetCell } from "./SheetCell";
@@ -152,7 +153,9 @@ export type Commands = {
   save_tag_group: { args: { group: TagGroup }; result: TagGroup; error: AppError };
   save_ui_state: { args: { key: string; value: string }; result: void; error: AppError };
   search_assets: { args: { request: SearchRequest; knownTotal?: number | null }; result: Page; error: AppError };
+  selection_format_ids: { args: { selection: Selection; format: string }; result: Array<string>; error: AppError };
   selection_formats: { args: { selection: Selection }; result: Array<string>; error: AppError };
+  selection_info: { args: { selection: Selection }; result: SelectionInfo; error: AppError };
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
   selection_summary: { args: { selection: Selection }; result: SelectionSummary; error: AppError };
@@ -161,6 +164,7 @@ export type Commands = {
   set_plugin_location: { args: { location: unknown }; result: void; error: never };
   set_plugin_pinned: { args: { id: string; pinned: boolean }; result: PluginList; error: AppError };
   set_plugin_selection: { args: { selection: Selection }; result: void; error: never };
+  set_selection_tag: { args: { selection: Selection; tag: string; add: boolean }; result: Array<string>; error: AppError };
   set_tag_favorite: { args: { tags: Array<string>; favorite: boolean }; result: void; error: AppError };
   setup_browser_collector: { args: { uninstall: boolean }; result: string; error: AppError };
   sheet_cells: { args: { session: string; range: CellRange }; result: Array<SheetCell>; error: AppError };

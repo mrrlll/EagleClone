@@ -39,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::preview::PreviewInfo::export_all(&cfg)?;
     catalog::cache::CacheStats::export_all(&cfg)?;
     catalog::selection::SelectionSummary::export_all(&cfg)?;
+    catalog::selection::SelectionInfo::export_all(&cfg)?;
     catalog::selection::MetadataPatch::export_all(&cfg)?;
     catalog::navigation::FolderEntry::export_all(&cfg)?;
     catalog::navigation::TagEntry::export_all(&cfg)?;

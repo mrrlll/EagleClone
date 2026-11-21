@@ -39,6 +39,7 @@ type SelectionStore = SelectionState & {
     load: RangeLoader,
   ) => Promise<void>;
   all: (scope: string, request: SearchRequest) => void;
+  narrow: (scope: string, sequence: number, ids: string[]) => boolean;
   clear: () => void;
 };
 export const useSelectionStore = create<SelectionStore>((set, get) => ({
@@ -48,6 +49,20 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
   pending: false,
   sequence: 0,
   stable: { kind: "ids", ids: [] },
+  narrow: (scope, sequence, ids) => {
+    const current = get();
+    if (current.scope !== scope || current.sequence !== sequence) return false;
+    const selection = { kind: "ids" as const, ids };
+    set({
+      ...emptySelection(),
+      selection,
+      stable: selection,
+      anchorId: null,
+      pending: false,
+      sequence: sequence + 1,
+    });
+    return true;
+  },
   setScope: (scope) => {
     if (get().scope !== scope)
       set({
@@ -145,9 +160,7 @@ let migrateLegacy = false;
 const preferenceStorage = {
   async getItem(name: string) {
     migrateLegacy = false;
-    const preferences = await invoke(
-      "get_preferences",
-    );
+    const preferences = await invoke("get_preferences");
     if (preferences) return JSON.stringify({ state: preferences, version: 1 });
     migrateLegacy = true;
     return localStorage.getItem(name);

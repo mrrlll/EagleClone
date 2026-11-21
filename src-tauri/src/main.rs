@@ -491,6 +491,33 @@ async fn selection_formats(
         .await
         .map_err(command_error)
 }
+
+#[tauri::command]
+async fn selection_info(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<catalog::selection::SelectionInfo, AppError> {
+    cat.selection_info(&selection).await.map_err(command_error)
+}
+
+#[tauri::command]
+async fn selection_format_ids(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+    format: String,
+) -> Result<Vec<String>, AppError> {
+    cat.selection_format_ids(&selection, &format).await.map_err(command_error)
+}
+
+#[tauri::command]
+async fn set_selection_tag(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+    tag: String,
+    add: bool,
+) -> Result<Vec<String>, AppError> {
+    cat.set_selection_tag(&selection, &tag, add).await.map_err(command_error)
+}
 #[tauri::command]
 async fn selection_preview(
     cat: State<'_, SharedCatalog>,
@@ -1545,6 +1572,9 @@ fn main() {
             clear_cache,
             selection_summary,
             selection_formats,
+            selection_info,
+            selection_format_ids,
+            set_selection_tag,
             selection_preview,
             update_selection,
             rate_selection,

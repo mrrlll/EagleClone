@@ -8,6 +8,7 @@ import { usePluginCenter } from "../plugins/pluginCenterStore";
 import { useSettings } from "../settings/settingsStore";
 import type { MenuItem } from "../ContextMenu";
 import { isCommandPaletteShortcut } from "../CommandPalette";
+import { invoke } from "../ipc";
 
 export const settingsAction: MenuItem = {
   ...menuAction("settings", () => useSettings.getState().show()),
@@ -113,6 +114,11 @@ export function AppMenu({
           >
             <Icon name="puzzle" />
             {pluginCenterAction.label}
+          </button>
+          <hr />
+          <button role="menuitem" onClick={() => void invoke("quit_app")}>
+            <Icon name="close" />
+            EagleClone を終了
           </button>
         </div>,
         document.body,

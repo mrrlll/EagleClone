@@ -123,6 +123,7 @@ export type Commands = {
   prioritize_assets: { args: { ids: Array<string> }; result: void; error: AppError };
   purge_selection: { args: { selection: Selection }; result: number; error: AppError };
   query_assets: { args: { text: string; offset: number; source?: string | null }; result: Page; error: AppError };
+  quit_app: { args: Record<string, never>; result: void; error: never };
   rate_selection: { args: { selection: Selection; rating: number }; result: Array<Array<string>>; error: AppError };
   read_text_file: { args: { id: string }; result: TextFile; error: AppError };
   recent_duplicates: { args: { id: string }; result: Array<Asset>; error: never };

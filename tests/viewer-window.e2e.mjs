@@ -55,6 +55,17 @@ await withApp(
     await browser.switchToWindow(popup);
     await browser.$(".viewer-window .pdf-reader").waitForDisplayed();
     await waitPage(3);
+    await browser.waitUntil(() =>
+      browser.execute(() => {
+        const scroll = document
+          .querySelector(".pdf-scroll")
+          .getBoundingClientRect();
+        const third = document
+          .querySelector('.pdfViewer [data-page-number="3"]')
+          .getBoundingClientRect();
+        return third.top >= scroll.top - 8 && third.top < scroll.top + 40;
+      }),
+    );
     assert.equal(await browser.$(".sidebar").isExisting(), false);
     assert.equal(await browser.$(".inspector").isExisting(), false);
     await browser.saveScreenshot(join(app.run, "viewer-window.png"));

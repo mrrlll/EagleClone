@@ -82,6 +82,8 @@ export default function PdfReader({
     let destroy: () => void = () => {};
     let positionTimer: ReturnType<typeof setTimeout> | undefined;
     let savePending = () => {};
+    let restoreObserver: ResizeObserver | undefined;
+    let restoringPage: number | undefined;
     flush.current = () => savePending();
     const flushOnHide = () => {
       if (document.hidden) savePending();
@@ -114,7 +116,7 @@ export default function PdfReader({
         clearTimeout(positionTimer);
         positionTimer = undefined;
         savePdfPosition(asset.id, {
-          page: viewer.currentPageNumber,
+          page: restoringPage ?? viewer.currentPageNumber,
           scale: viewer.currentScaleValue ?? "page-width",
         });
       };
@@ -126,11 +128,29 @@ export default function PdfReader({
       bus.on("pagesinit", () => {
         if (!disposed) {
           const stored = readPdfPosition(asset.id);
-          viewer.currentPageNumber = Math.min(
-            stored?.page ?? 1,
-            viewer.pagesCount,
-          );
           viewer.currentScaleValue = stored?.scale ?? "page-width";
+          const target = Math.min(stored?.page ?? 1, viewer.pagesCount);
+          if (target > 1) {
+            restoringPage = target;
+            viewer.currentPageNumber = target;
+            // With range loading, earlier pages can change height as their
+            // real dimensions arrive. Keep the restored page in view while
+            // layout settles, until the reader starts interacting with it.
+            restoreObserver = new ResizeObserver(() => {
+              if (!disposed && restoringPage !== undefined)
+                viewer.currentPageNumber = restoringPage;
+            });
+            restoreObserver.observe(pages.current!);
+            restoreObserver.observe(container.current!);
+            const release = () => {
+              restoreObserver?.disconnect();
+              restoringPage = undefined;
+            };
+            for (const event of ["pointerdown", "wheel", "keydown"])
+              root.current?.addEventListener(event, release, {
+                signal: controller.signal,
+              });
+          }
           initialized = true;
           scheduleSave();
           setReady(true);
@@ -252,6 +272,7 @@ export default function PdfReader({
     return () => {
       savePending();
       disposed = true;
+      restoreObserver?.disconnect();
       document.removeEventListener("visibilitychange", flushOnHide);
       controller.abort();
       destroy();

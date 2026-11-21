@@ -52,6 +52,7 @@ export function followRenamedFolder(from: string, to: string) {
 }
 
 /** The subfolder card picked with a single click (Explorer-like). */
-export const useFolderPick = create<{ path: string | null }>(() => ({
-  path: null,
-}));
+export const createFolderPick = () =>
+  create<{ path: string | null }>(() => ({
+    path: null,
+  }));

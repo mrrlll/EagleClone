@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { Icon } from "../Icon";
-import { usePreferences } from "../store";
+import type { ExplorerDisplay } from "../explorer/explorerStore";
 import "./toolbar.css";
 import type { Asset } from "../generated/Asset";
 import type { Sort } from "../generated/Sort";
@@ -88,6 +88,7 @@ export function Toolbar({
   titleHint,
   total,
   history,
+  preferences,
   onGoUp,
   busy,
   filterBarOpen,
@@ -123,6 +124,9 @@ export function Toolbar({
     canForward: boolean;
     go: (delta: number) => void;
   };
+  preferences: ExplorerDisplay & {
+    set: (patch: Partial<ExplorerDisplay>) => void;
+  };
   /** Moves to the parent folder; undefined at the top or outside a folder. */
   onGoUp?: () => void;
   busy: boolean;
@@ -148,7 +152,6 @@ export function Toolbar({
   /** The plugin button and pinned plugins. */
   plugins?: React.ReactNode;
 }) {
-  const preferences = usePreferences();
   const { sort, descending, size } = preferences;
   if (reader) {
     return (

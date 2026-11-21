@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "../ipc";
 import type { Collection } from "../generated/Collection";
 import type { Filter } from "../generated/Filter";
 import { showsSubfolders } from "../folderSubfolders";
-import { useLocationHistory } from "../useLocationHistory";
+import {
+  useLocationHistory,
+  type createLocationHistory,
+} from "../useLocationHistory";
 
 export type LibraryView =
   | "all"
@@ -35,7 +36,7 @@ export interface LibraryLocation {
   libraryView: LibraryView;
 }
 
-const home: LibraryLocation = {
+export const home: LibraryLocation = {
   source: null,
   includeSubfolders: false,
   collection: null,
@@ -68,8 +69,6 @@ export function locationTitle(location: LibraryLocation) {
   return "すべて";
 }
 
-/** Kept in the library database, so it follows the library. */
-const STATE_KEY = "location";
 const views = new Set<LibraryView>([
   "all",
   "imports",
@@ -83,71 +82,40 @@ const views = new Set<LibraryView>([
 ]);
 
 /** Where the app was last time, so it reopens there. Anything odd is ignored. */
-function parseLocation(raw: string | null): LibraryLocation | null {
-  try {
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Partial<LibraryLocation>;
-    if (!views.has(value.libraryView as LibraryView)) return null;
-    return {
-      source: typeof value.source === "string" ? value.source : null,
-      includeSubfolders: value.includeSubfolders === true,
-      collection:
-        value.collection && typeof value.collection.id === "string"
-          ? value.collection
-          : null,
-      tag: typeof value.tag === "string" ? value.tag : null,
-      libraryView: value.libraryView as LibraryView,
-    };
-  } catch {
-    return null;
-  }
+export function parseLocation(raw: unknown): LibraryLocation | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Partial<LibraryLocation>;
+  if (!views.has(value.libraryView as LibraryView)) return null;
+  return {
+    source: typeof value.source === "string" ? value.source : null,
+    includeSubfolders: value.includeSubfolders === true,
+    collection:
+      value.collection && typeof value.collection.id === "string"
+        ? value.collection
+        : null,
+    tag: typeof value.tag === "string" ? value.tag : null,
+    libraryView: value.libraryView as LibraryView,
+  };
 }
 
-/** `onNavigate` runs on every location change so callers can reset paging. */
-export function useLibraryLocation(onNavigate: () => void) {
-  const [location, setLocation] = useState(home);
-  // undefined while loading; null when there was nothing to restore.
-  const [restored, setRestored] = useState<LibraryLocation | null>();
-  const navigated = useRef(false);
-  const change = useCallback(
-    (next: (previous: LibraryLocation) => LibraryLocation) => {
-      navigated.current = true;
-      setLocation(next);
-      onNavigate();
-    },
-    [onNavigate],
-  );
-  useEffect(() => {
-    invoke("ui_state", { key: STATE_KEY })
-      .catch(() => null)
-      .then((raw) => {
-        const saved = parseLocation(raw);
-        // Somewhere the user already went in the meantime wins.
-        if (saved && !navigated.current) {
-          setLocation(saved);
-          onNavigate();
-        }
-        setRestored(navigated.current ? null : saved);
-      });
-  }, []);
-  useEffect(() => {
-    // Not before loading, or the saved place would be overwritten by home.
-    if (restored === undefined) return;
-    invoke("save_ui_state", {
-      key: STATE_KEY,
-      value: JSON.stringify(location),
-    }).catch(() => {
-      // Not remembering the place is not worth an error.
-    });
-  }, [location, restored]);
+export function locationKey(location: LibraryLocation) {
+  return JSON.stringify([
+    location.source,
+    location.collection?.id,
+    location.tag,
+    location.libraryView,
+  ]);
+}
+
+export function useLibraryLocation(
+  location: LibraryLocation,
+  useHistory: ReturnType<typeof createLocationHistory<LibraryLocation>>,
+  change: (next: (previous: LibraryLocation) => LibraryLocation) => void,
+) {
   const history = useLocationHistory(
+    useHistory,
     location,
-    JSON.stringify([
-      location.source,
-      location.collection?.id,
-      location.tag,
-      location.libraryView,
-    ]),
+    locationKey(location),
     // A folder comes back the way it is set to be shown now, which may have
     // changed since (the setting is kept per folder).
     (visited) =>
@@ -160,8 +128,6 @@ export function useLibraryLocation(onNavigate: () => void) {
   return {
     location,
     history,
-    /** The location restored from the last session; undefined while loading. */
-    restored,
     /** Replaces the whole location, e.g. after checking a restored one. */
     replace: (next: LibraryLocation) => change(() => next),
     goHome: () => change(() => home),

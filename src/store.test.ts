@@ -1,5 +1,7 @@
 import { beforeEach, it, expect } from "vitest";
-import { useSelectionStore } from "./store";
+import { createSelectionStore } from "./store";
+
+const useSelectionStore = createSelectionStore();
 import type { Selection } from "./generated/Selection";
 import type { SearchRequest } from "./generated/SearchRequest";
 const request: SearchRequest = {

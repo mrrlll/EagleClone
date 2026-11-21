@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { QueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { useSelectionStore } from "../store";
+import type { createSelectionStore } from "../store";
 import {
   LOCATION_SENT,
   SELECTION_SENT,
@@ -22,6 +22,7 @@ export function usePluginBridge({
   selection,
   pendingSelection,
   library,
+  selectionStore,
   notify,
   previewAsset,
   setError,
@@ -32,6 +33,7 @@ export function usePluginBridge({
   selection: Selection;
   pendingSelection: boolean;
   library: Library;
+  selectionStore: ReturnType<typeof createSelectionStore>;
   notify: (text: string) => void;
   previewAsset: (asset: Asset) => void;
   setError: (error: string) => void;
@@ -43,6 +45,14 @@ export function usePluginBridge({
   const onOpen = useEffectEvent(previewAsset);
   const onError = useEffectEvent(setError);
   const onClose = useEffectEvent(closeViewer);
+  const onSelect = useEffectEvent((ids: string[]) =>
+    selectionStore.setState((state) => ({
+      selection: { kind: "ids", ids },
+      anchorId: ids[0] ?? null,
+      pending: false,
+      sequence: state.sequence + 1,
+    })),
+  );
   const hasPluginPages = plugins.some(
     (p) => p.manifest.window || p.manifest.service || p.manifest.inspector,
   );
@@ -95,12 +105,7 @@ export function usePluginBridge({
         ),
       ),
       listen<{ ids: string[] }>("plugin-select", (e) =>
-        useSelectionStore.setState((state) => ({
-          selection: { kind: "ids", ids: e.payload.ids },
-          anchorId: e.payload.ids[0] ?? null,
-          pending: false,
-          sequence: state.sequence + 1,
-        })),
+        onSelect(e.payload.ids),
       ),
       listen("plugin-changed", () => qc.invalidateQueries()),
       // Escape inside a viewer goes to the plugin, which hands it back.

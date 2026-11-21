@@ -1,14 +1,8 @@
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import { matchesShortcut } from "../actions";
-import {
-  renameAsset,
-  renameFolder,
-  useFolderPick,
-} from "../rename/renameStore";
+import { renameAsset, renameFolder } from "../rename/renameStore";
 import { useSettings } from "../settings/settingsStore";
-import { useSelectionStore } from "../store";
 import type { Asset } from "../generated/Asset";
-import type { SearchRequest } from "../generated/SearchRequest";
 import type { Selection } from "../generated/Selection";
 import type { InspectorField } from "../inspector/sectionOrder";
 
@@ -28,8 +22,10 @@ export function useLibraryKeyboard({
   focusInspector,
   undo,
   rate,
-  scope,
-  request,
+  onSelectAll,
+  getPickedFolder,
+  paneElement,
+  canvasElement,
   random,
   reshuffle,
   selectedCount,
@@ -60,8 +56,10 @@ export function useLibraryKeyboard({
   focusInspector: (field: InspectorField) => void;
   undo: () => void;
   rate: (rating: number) => void;
-  scope: string;
-  request: SearchRequest;
+  onSelectAll: () => void;
+  getPickedFolder: () => string | null;
+  paneElement: RefObject<HTMLDivElement | null>;
+  canvasElement: () => HTMLDivElement | null;
   random: boolean;
   reshuffle: () => void;
   selectedCount: number;
@@ -84,15 +82,16 @@ export function useLibraryKeyboard({
   const upRef = useRef(goUp);
   upRef.current = goUp;
   const closeViewer = useEffectEvent(closeReader);
-  function explorerHasFocus(target: EventTarget | null) {
+  const explorerHasFocus = useEffectEvent((target: EventTarget | null) => {
     return (
       splitView &&
       target instanceof Element &&
-      !!target.closest(
-        ".folder-view, .app > main > .library-header, .filter-bar, .tag-manager",
-      )
+      (paneElement.current?.contains(target) ||
+        !!target.closest(
+          ".app > main > .library-header, .filter-bar, .tag-manager",
+        ))
     );
-  }
+  });
   useEffect(() => {
     const blocked = (target: EventTarget | null) =>
       (readerOpen && !explorerHasFocus(target)) ||
@@ -180,7 +179,7 @@ export function useLibraryKeyboard({
       return;
     }
     if (editing) return;
-    if (selectedCount > 0 && element.closest(".canvas")) {
+    if (selectedCount > 0 && canvasElement()?.contains(element)) {
       const field = matchesShortcut("inspectorTags", e)
         ? "tags"
         : selectedCount !== 1
@@ -198,7 +197,7 @@ export function useLibraryKeyboard({
     }
     if (matchesShortcut("selectAll", e)) {
       e.preventDefault();
-      useSelectionStore.getState().all(scope, request);
+      onSelectAll();
       return;
     }
     if (matchesShortcut("undo", e)) {
@@ -225,7 +224,7 @@ export function useLibraryKeyboard({
     }
     // F2: rename, as in Explorer (the picked subfolder card, else the file).
     if (matchesShortcut("rename", e)) {
-      const folder = useFolderPick.getState().path;
+      const folder = getPickedFolder();
       if (folder) renameFolder(folder);
       else if (selected && selectedCount <= 1) renameAsset(selected);
       else return;

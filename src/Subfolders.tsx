@@ -5,10 +5,11 @@ import { invoke } from "./ipc";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useFolderCovers } from "./folderCovers";
 import { Icon } from "./Icon";
-import { renameFolder, useFolderPick } from "./rename/renameStore";
+import { renameFolder, type createFolderPick } from "./rename/renameStore";
 export function Subfolders({
   path,
   recursive,
+  useFolderPick,
   onRecursiveChange,
   onOpen,
   onPick,
@@ -17,6 +18,7 @@ export function Subfolders({
   path: string;
   /** Files in the subfolders are listed too (saved per folder). */
   recursive: boolean;
+  useFolderPick: ReturnType<typeof createFolderPick>;
   onRecursiveChange: (recursive: boolean) => void;
   onOpen: (path: string) => void;
   /** A card was picked with a click: the file selection is cleared. */

@@ -17,6 +17,7 @@ import { useSettings } from "../settings/settingsStore";
 import { layoutMasonry, masonryNeighbor, type ViewMode } from "./masonry";
 
 export interface AssetCanvasHandle {
+  element(): HTMLDivElement | null;
   columns(): number;
   verticalNeighbor(index: number, delta: -1 | 1): number;
   focusItem(index: number, id: string): void;
@@ -142,6 +143,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
     useImperativeHandle(
       ref,
       () => ({
+        element: () => parent.current,
         columns: () => columns,
         verticalNeighbor: (index, delta) =>
           masonry

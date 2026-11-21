@@ -1,5 +1,6 @@
 import { jobsQuery } from "../Jobs";
 import {
+  Fragment,
   lazy,
   Suspense,
   useState,
@@ -45,7 +46,12 @@ import { newRow } from "../smart/rules";
 import { Preview } from "../Preview";
 import { usePreferences, usePreferenceStatus } from "../store";
 import { ColumnResizer } from "../ColumnResizer";
-import { organizerSensors, type DropTarget } from "../Dragging";
+import {
+  organizerSensors,
+  type DragSource,
+  type DropTarget,
+  type LocationDropTarget,
+} from "../Dragging";
 import { recordRender } from "../measurement";
 import { Sidebar } from "../sidebar/Sidebar";
 import { ReaderPaneHeader, Toolbar } from "../toolbar/Toolbar";
@@ -55,7 +61,6 @@ import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 import { notify, notifyError as setError } from "./useNotifications";
 import { ToastStack } from "./Toast";
 import { ContextMenu } from "../ContextMenu";
-import { TagManager } from "../tags/TagManager";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
 import { isVisualMedia, readerKind } from "./readers";
@@ -74,8 +79,14 @@ import { usePluginBridge } from "./usePluginBridge";
 import { useDismissMenus } from "./useDismissMenus";
 import { locationTitle } from "./useLibraryLocation";
 import { ExplorerPane } from "../explorer/ExplorerPane";
-import { useExplorerStore } from "../explorer/explorerStore";
-import { useExplorerPane } from "../explorer/useExplorerPane";
+import {
+  useExplorerStore,
+  type ExplorerPaneId,
+} from "../explorer/explorerStore";
+import {
+  useExplorerPane,
+  type ExplorerPaneModel,
+} from "../explorer/useExplorerPane";
 import type { Asset } from "../generated/Asset";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
@@ -103,6 +114,7 @@ const selectJobDisplay = (
     failures,
     failure_count,
   }));
+const emptyAssets: Asset[] = [];
 
 export function App() {
   useDismissMenus();
@@ -185,12 +197,15 @@ export function App() {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [duplicates, setDuplicates] = useState<string | null>(null);
   const dragActive = useRef(false);
-  const activePane = useExplorerStore(
-    (state) =>
-      state.panes.find((pane) => pane.id === state.activePaneId) ??
-      state.panes[0],
-  );
-  const explorer = useExplorerPane(activePane, dragActive);
+  const panes = useExplorerStore((state) => state.panes);
+  const explorerSplit = useExplorerStore((state) => state.split);
+  const activePaneId = useExplorerStore((state) => state.activePaneId);
+  // Two fixed slots keep their hooks and DOM refs attached to the same pane
+  // when focus changes or a split places the new pane before the old one.
+  const primary = useExplorerPane("primary", dragActive);
+  const secondary = useExplorerPane("secondary", dragActive);
+  const explorers = { primary, secondary };
+  const explorer = explorers[activePaneId];
   const {
     library,
     goUp,
@@ -216,10 +231,8 @@ export function App() {
     assets,
     items,
     total,
-    loadMore,
     selected,
     setSelected,
-    selectedIndex,
     selectionState,
     selectionStore,
     selection,
@@ -240,6 +253,15 @@ export function App() {
   // Moving selection within the explorer leaves the open reader in place.
   const [preview, setPreview] = useState<Asset | null>(null);
   const [overlay, setOverlay] = useState<Asset | null>(null);
+  const [previewOwner, setPreviewOwner] = useState<Pick<
+    ExplorerPaneModel,
+    "id" | "selectionStore"
+  > | null>(null);
+  const previewPane =
+    previewOwner &&
+    explorers[previewOwner.id].selectionStore === previewOwner.selectionStore
+      ? explorers[previewOwner.id]
+      : null;
   const [previewEdge, setPreviewEdge] = useState<number | null>(null);
   const closePreview = useCallback(() => {
     setPreviewEdge(null);
@@ -276,12 +298,29 @@ export function App() {
     closeOverlay();
     if (!splitView) closePreview();
   }
-  const focusList = () => explorer.focusList();
+  const focusList = () =>
+    explorers[useExplorerStore.getState().activePaneId].focusList();
+  function focusPane(id: ExplorerPaneId) {
+    requestAnimationFrame(() => {
+      const pane = explorers[id];
+      const canvas = pane.canvas.current?.element();
+      const element = canvas?.getClientRects().length
+        ? canvas
+        : pane.root.current;
+      element?.focus({ preventScroll: true });
+    });
+  }
+  const lastScope = useRef({ id: activePaneId, scope });
   const resetPreviewForScope = useEffectEvent(closePreviewForNavigation);
   useEffect(() => {
     setContext(null);
-    resetPreviewForScope();
-  }, [scope]);
+    if (
+      lastScope.current.id === activePaneId &&
+      lastScope.current.scope !== scope
+    )
+      resetPreviewForScope();
+    lastScope.current = { id: activePaneId, scope };
+  }, [activePaneId, scope]);
   async function togglePaneLayout() {
     const { saved, save } = useSettings.getState();
     setSavingPaneLayout(true);
@@ -353,11 +392,11 @@ export function App() {
     setPaletteOpen(true);
   }, []);
   // Opening a file in the preview or a reader counts as using it (最近使用).
-  function markOpened({ id }: Asset) {
+  function markOpened({ id }: Asset, pane: ExplorerPaneModel) {
     void invoke("mark_used", { id })
       .then(() => invoke("get_asset", { id }))
       .then(({ used_ms }) => {
-        setSelected((current) =>
+        pane.setSelected((current) =>
           current?.id === id ? { ...current, used_ms } : current,
         );
         qc.setQueryData<Asset>(["singleAsset", id], (current) =>
@@ -379,6 +418,7 @@ export function App() {
   const stopOutbound = useRef<(() => void) | null>(null);
   const outbound = useRef(false);
   const [dragName, setDragName] = useState("");
+  const [draggingLocation, setDraggingLocation] = useState(false);
   useEffect(() => {
     const ended = listen("file-drag-end", () => {
       outbound.current = false;
@@ -443,18 +483,23 @@ export function App() {
       y: event.clientY || rect.top + 20,
     };
   }
-  function fileContext(event: React.MouseEvent, asset: Asset, index: number) {
-    if (pendingSelection) return;
+  function fileContext(
+    event: React.MouseEvent,
+    asset: Asset,
+    index: number,
+    pane: ExplorerPaneModel,
+  ) {
+    if (pane.pendingSelection) return;
     const point = menuPoint(event);
-    const keep = selectedAt(asset.id, index);
-    if (!keep) selectAsset(asset, index);
+    const keep = pane.selectedAt(asset.id, index);
+    if (!keep) pane.selectAsset(asset, index);
     setContext({
       kind: "file",
       asset,
-      selection: keep ? selection : { kind: "ids", ids: [asset.id] },
+      selection: keep ? pane.selection : { kind: "ids", ids: [asset.id] },
       count: keep
-        ? selection.kind === "ids"
-          ? selection.ids.length
+        ? pane.selection.kind === "ids"
+          ? pane.selection.ids.length
           : selectedCount
         : 1,
       ...point,
@@ -467,22 +512,27 @@ export function App() {
   ) {
     setContext({ kind: "folder", path, controls, ...menuPoint(event) });
   }
-  function previewAsset(asset: Asset) {
-    setSelected(asset);
-    showPreview(asset);
+  function previewAsset(asset: Asset, pane = explorer) {
+    pane.setSelected(asset);
+    showPreview(asset, undefined, pane);
   }
-  function showPreview(asset: Asset, annotation?: AnnotationTarget) {
+  function showPreview(
+    asset: Asset,
+    annotation?: AnnotationTarget,
+    pane = explorer,
+  ) {
     setPreviewEdge(null);
-    markOpened(asset);
+    markOpened(asset, pane);
     if (asset.kind === "audio") {
       closeOverlay();
-      const queue = items.filter((item) => item.kind === "audio");
+      const queue = pane.items.filter((item) => item.kind === "audio");
       audioQueue.current = queue.some((item) => item.id === asset.id)
         ? queue
         : [asset];
       setPlayingAudio({ asset, serial: ++audioSerial.current });
       return;
     }
+    setPreviewOwner({ id: pane.id, selectionStore: pane.selectionStore });
     setAnnotationTarget(annotation ?? null);
     if (
       readerKind(asset) ||
@@ -544,17 +594,18 @@ export function App() {
       cleanup?.();
     };
   }, []);
+  const previewItems = previewPane?.items ?? emptyAssets;
   useEffect(() => {
     function refresh(current: Asset | null) {
       if (!current) return current;
-      const fresh = items.find((asset) => asset.id === current.id);
+      const fresh = previewItems.find((asset) => asset.id === current.id);
       return fresh && JSON.stringify(fresh) !== JSON.stringify(current)
         ? fresh
         : current;
     }
     setPreview(refresh);
     setOverlay(refresh);
-  }, [items]);
+  }, [previewItems]);
   useEffect(() => {
     if (!playingAudio) return;
     const fresh = items.find((item) => item.id === playingAudio.asset.id);
@@ -572,53 +623,65 @@ export function App() {
   const audioIndex = playingAudio
     ? audioQueue.current.findIndex((item) => item.id === playingAudio.asset.id)
     : -1;
-  const previewIndex =
-    activePreview?.id === selected?.id
-      ? selectedIndex
-      : items.findIndex((a) => a.id === activePreview?.id);
+  const previewIndex = previewItems.findIndex(
+    (a) => a.id === activePreview?.id,
+  );
+  const previewTotal = previewPane?.total ?? 0;
   function nextPreviewIndex(from: number, direction: number) {
     let index = from + direction;
     // Inline media navigation leaves audio to the player.
-    while (!overlay && items[index]?.kind === "audio") index += direction;
+    while (!overlay && previewItems[index]?.kind === "audio")
+      index += direction;
     return index;
   }
   function navigatePreview(delta: number) {
+    if (!previewPane) return;
     const next = nextPreviewIndex(previewIndex, delta);
-    if (next >= 0 && next < items.length) {
-      if (selectedCount <= 1) selectAsset(items[next], next);
-      else setSelected(items[next]);
-      showPreview(items[next]);
-    } else if (next >= items.length && next < total) {
+    if (next >= 0 && next < previewItems.length) {
+      openPreviewAt(previewPane, previewItems[next], next);
+    } else if (next >= previewItems.length && next < previewTotal) {
       // The next file is on a page that has not been loaded yet.
       setPreviewEdge(next);
-      loadMore();
+      previewPane.loadMore();
     }
+  }
+  function openPreviewAt(pane: ExplorerPaneModel, asset: Asset, index: number) {
+    const multiple =
+      pane.id === activePaneId
+        ? selectedCount > 1
+        : pane.selection.kind === "query" || pane.selection.ids.length > 1;
+    if (multiple) pane.setSelected(asset);
+    else pane.selectAsset(asset, index);
+    showPreview(asset, undefined, pane);
   }
   useEffect(() => {
     if (previewEdge === null) return;
-    if (assets.isError) {
+    if (!previewPane || previewPane.assets.isError) {
       setPreviewEdge(null);
       if (overlay) closeOverlay();
       return;
     }
     const index = nextPreviewIndex(previewEdge - 1, 1);
-    const asset = items[index];
+    const asset = previewItems[index];
     if (asset) {
-      if (selectedCount <= 1) selectAsset(asset, index);
-      else setSelected(asset);
-      showPreview(asset);
+      openPreviewAt(previewPane, asset, index);
       setPreviewEdge(null);
-    } else if (!assets.hasNextPage && !assets.isFetching) setPreviewEdge(null);
+    } else if (
+      !previewPane.assets.hasNextPage &&
+      !previewPane.assets.isFetching
+    )
+      setPreviewEdge(null);
     else if (index > previewEdge) {
       setPreviewEdge(index);
-      loadMore();
+      previewPane.loadMore();
     }
   }, [
     previewEdge,
-    items,
-    assets.isError,
-    assets.hasNextPage,
-    assets.isFetching,
+    previewItems,
+    previewPane?.selectionStore,
+    previewPane?.assets.isError,
+    previewPane?.assets.hasNextPage,
+    previewPane?.assets.isFetching,
   ]);
   const mediaNavigation = {
     onNavigate: navigatePreview,
@@ -629,7 +692,7 @@ export function App() {
     canNext:
       previewEdge === null &&
       previewIndex >= 0 &&
-      nextPreviewIndex(previewIndex, 1) < total,
+      nextPreviewIndex(previewIndex, 1) < previewTotal,
   };
   const trashAction = useTrashActions({
     qc,
@@ -754,17 +817,25 @@ export function App() {
       await qc.invalidateQueries();
     });
   function dragStart(event: DragStartEvent, manager: DragManager) {
-    const data = event.operation.source?.data as
-      { asset: Asset; index: number } | undefined;
+    const data = event.operation.source?.data as DragSource | undefined;
     if (!data) return;
     dragActive.current = true;
     setDropMessage("");
-    setDragName(data.asset.name);
-    if (!selectedAt(data.asset.id, data.index)) {
-      selectAsset(data.asset, data.index);
+    if (data.kind === "location") {
+      setDraggingLocation(true);
+      setDragName(locationTitle(data.location));
+      return;
+    }
+    const pane = explorers[data.paneId];
+    if (!pane.selectedAt(data.asset.id, data.index)) {
+      pane.selectAsset(data.asset, data.index);
       dragSelection.current = { kind: "ids", ids: [data.asset.id] };
-    } else dragSelection.current = selection;
+    } else dragSelection.current = pane.selection;
     const captured = dragSelection.current;
+    const count = captured.kind === "ids" ? captured.ids.length : selectedCount;
+    setDragName(
+      count > 1 ? `${count.toLocaleString()} 件の画像` : data.asset.name,
+    );
     if (event.nativeEvent instanceof KeyboardEvent) return;
     const leave = () => {
       stopOutbound.current?.();
@@ -800,11 +871,32 @@ export function App() {
     stopOutbound.current?.();
     dragActive.current = false;
     setDragName("");
+    setDraggingLocation(false);
     const captured = dragSelection.current;
     dragSelection.current = null;
+    const data = event.operation.source?.data as DragSource | undefined;
+    if (event.canceled || !data) return;
+    if (data.kind === "location") {
+      const target = event.operation.target?.data.locationTarget as
+        LocationDropTarget | undefined;
+      if (!target) return;
+      const state = useExplorerStore.getState();
+      const { paneId, edge } = target;
+      if (!state.panes.some((pane) => pane.id === paneId)) return;
+      if (!state.split && edge !== "center") {
+        const opened = state.splitAt(paneId, edge, data.location);
+        if (opened) focusPane(opened);
+      } else {
+        closePreviewForNavigation();
+        explorers[paneId].library.replace(data.location);
+        state.activate(paneId);
+        focusPane(paneId);
+      }
+      return;
+    }
     const target = event.operation.target?.data.target as
       DropTarget | undefined;
-    if (event.canceled || !target || !captured) return;
+    if (!target || !captured || target.paneId === data.paneId) return;
     try {
       if (target.kind === "folder") {
         setDropPlan(
@@ -848,8 +940,9 @@ export function App() {
     <DragDropProvider
       sensors={organizerSensors}
       onBeforeDragStart={(event) => {
+        const data = event.operation.source?.data as DragSource | undefined;
         if (
-          pendingSelection ||
+          (data?.kind === "asset" && explorers[data.paneId].pendingSelection) ||
           busy ||
           document.querySelector('[role="dialog"]')
         )
@@ -897,7 +990,11 @@ export function App() {
           }
           onDuplicates={setDuplicates}
           onInteract={closePreviewForNavigation}
-          onFocusList={() => explorer.focusList({ preventScroll: true })}
+          onFocusList={() =>
+            explorers[useExplorerStore.getState().activePaneId].focusList({
+              preventScroll: true,
+            })
+          }
           onError={setError}
         />
         <ColumnResizer side="left" />
@@ -975,42 +1072,80 @@ export function App() {
               }
             />
           )}
-          {tagManager && (!inlinePreview || splitView) && (
-            <TagManager
-              onOpenTag={library.setTag}
-              onConfirm={setConfirm}
-              onError={setError}
-            />
-          )}
-          <ExplorerPane
-            paneId={explorer.id}
-            pane={explorer}
-            hidden={(!!inlinePreview && !splitView) || tagManager}
-            busy={busy}
-            duplicates={duplicates}
-            dropMessage={dropMessage}
-            onCloseDuplicates={() => setDuplicates(null)}
-            onInspectDuplicate={async (id) => {
-              const asset = await invoke("get_asset", { id });
-              selectAsset(
-                asset,
-                Math.max(
-                  0,
-                  items.findIndex((item) => item.id === id),
-                ),
+          <div
+            className="explorer-group"
+            hidden={!!inlinePreview && !splitView}
+            data-split-direction={explorerSplit?.direction}
+            style={
+              explorerSplit
+                ? ({
+                    "--pane-first": `${explorerSplit.share}fr`,
+                    "--pane-second": `${100 - explorerSplit.share}fr`,
+                  } as React.CSSProperties)
+                : undefined
+            }
+          >
+            {panes.map(({ id }, index) => {
+              const pane = explorers[id];
+              const active = id === activePaneId;
+              return (
+                <Fragment key={id}>
+                  {index === 1 && explorerSplit && (
+                    <ColumnResizer
+                      side="panes"
+                      direction={explorerSplit.direction}
+                      share={explorerSplit.share}
+                      onShareChange={useExplorerStore.getState().resize}
+                    />
+                  )}
+                  <ExplorerPane
+                    paneId={id}
+                    pane={pane}
+                    active={active}
+                    split={!!explorerSplit}
+                    draggingLocation={draggingLocation}
+                    hidden={!!inlinePreview && !splitView}
+                    busy={busy && active}
+                    duplicates={active ? duplicates : null}
+                    dropMessage={active ? dropMessage : ""}
+                    onClose={() => {
+                      const remaining = useExplorerStore
+                        .getState()
+                        .closePane(id);
+                      if (remaining) focusPane(remaining);
+                    }}
+                    onConfirm={setConfirm}
+                    onCloseDuplicates={() => setDuplicates(null)}
+                    onInspectDuplicate={async (id) => {
+                      const asset = await invoke("get_asset", { id });
+                      pane.selectAsset(
+                        asset,
+                        Math.max(
+                          0,
+                          pane.items.findIndex((item) => item.id === id),
+                        ),
+                      );
+                      showPreview(asset, undefined, pane);
+                      setDuplicates(null);
+                    }}
+                    onChooseFolder={() => void choose(true)}
+                    onOpenFolder={(path, recursive) => {
+                      closePreviewForNavigation();
+                      pane.openFolder(path, recursive);
+                    }}
+                    onFolderContext={folderContext}
+                    onFileContext={(event, asset, index) =>
+                      fileContext(event, asset, index, pane)
+                    }
+                    onPreview={(asset) => previewAsset(asset, pane)}
+                    jobs={jobData}
+                    thumbnailFailures={thumbnailFailures}
+                    onRetryThumbnail={retryThumbnail}
+                  />
+                </Fragment>
               );
-              showPreview(asset);
-              setDuplicates(null);
-            }}
-            onChooseFolder={() => void choose(true)}
-            onOpenFolder={openFolder}
-            onFolderContext={folderContext}
-            onFileContext={fileContext}
-            onPreview={previewAsset}
-            jobs={jobData}
-            thumbnailFailures={thumbnailFailures}
-            onRetryThumbnail={retryThumbnail}
-          />
+            })}
+          </div>
           {splitView && (
             <ColumnResizer side="explorer" position={explorerPosition} />
           )}
@@ -1336,14 +1471,21 @@ export function App() {
       <SettingsDialog onError={setError} />
       <RenameHost
         onAssetRenamed={(asset) => {
-          if (selected?.id === asset.id) setSelected(asset);
+          for (const { id } of panes)
+            explorers[id].setSelected((current) =>
+              current?.id === asset.id ? asset : current,
+            );
           if (preview?.id === asset.id) setPreview(asset);
           if (overlay?.id === asset.id) setOverlay(asset);
         }}
         onFolderRenamed={(from, to) => {
           // The folder being shown (or one inside it) follows the new name.
-          if (source && isUnder(source, from))
-            library.replaceSource(movedPath(source, from, to));
+          for (const { id } of panes) {
+            const { library } = explorers[id];
+            const { source } = library.location;
+            if (source && isUnder(source, from))
+              library.replaceSource(movedPath(source, from, to));
+          }
         }}
       />
       <ToastStack />
@@ -1415,11 +1557,7 @@ export function App() {
         />
       )}
       <DragOverlay dropAnimation={null}>
-        <div className="organizer-drag-overlay">
-          {selectedCount > 1
-            ? `${selectedCount.toLocaleString()} 件の画像`
-            : dragName}
-        </div>
+        <div className="organizer-drag-overlay">{dragName}</div>
       </DragOverlay>
     </DragDropProvider>
   );

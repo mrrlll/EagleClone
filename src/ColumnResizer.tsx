@@ -18,26 +18,47 @@ const panels = {
     initial: 290,
   },
   explorer: {
-    selector: ":is(.folder-view:not([hidden]), .tag-manager)",
+    selector: ".explorer-group",
     key: "explorerShare",
     min: 20,
     max: 80,
     initial: 40,
+  },
+  panes: {
+    selector: ".explorer-slot",
+    key: null,
+    min: 20,
+    max: 80,
+    initial: 50,
   },
 } as const;
 
 export function ColumnResizer(
   props:
     | { side: "left" | "right" }
-    | { side: "explorer"; position: ExplorerPosition },
+    | { side: "explorer"; position: ExplorerPosition }
+    | {
+        side: "panes";
+        direction: "row" | "column";
+        share: number;
+        onShareChange: (share: number) => void;
+      },
 ) {
   const { side } = props;
   const { selector, key, min, max, initial } = panels[side];
-  const saved = usePreferences((s) => s[key]);
-  const position = props.side === "explorer" ? props.position : side;
+  const preference = usePreferences((s) => (key ? s[key] : 0));
+  const saved = props.side === "panes" ? props.share : preference;
+  const position =
+    props.side === "explorer"
+      ? props.position
+      : props.side === "panes"
+        ? props.direction === "column"
+          ? "top"
+          : "left"
+        : side;
   const horizontal = position === "top" || position === "bottom";
   const direction = position === "left" || position === "top" ? 1 : -1;
-  const split = side === "explorer";
+  const split = side === "explorer" || side === "panes";
   const drag = useRef<{
     start: number;
     size: number;
@@ -47,10 +68,15 @@ export function ColumnResizer(
     root: HTMLElement;
   } | null>(null);
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
-  const persist = (value: number) =>
-    usePreferences.getState().set({ [key]: value });
+  const persist = (value: number) => {
+    if (props.side === "panes") props.onShareChange(value);
+    else if (key) usePreferences.getState().set({ [key]: value });
+  };
   const render = (root: HTMLElement, value: number) => {
-    if (split) {
+    if (side === "panes") {
+      root.style.setProperty("--pane-first", `${value}fr`);
+      root.style.setProperty("--pane-second", `${100 - value}fr`);
+    } else if (split) {
       root.style.setProperty("--explorer-fr", `${value}fr`);
       root.style.setProperty("--reader-fr", `${100 - value}fr`);
     } else {
@@ -61,15 +87,23 @@ export function ColumnResizer(
   };
   return (
     <div
-      className={split ? "column-resizer explorer-resizer" : "column-resizer"}
+      className={
+        side === "panes"
+          ? "column-resizer explorer-split-resizer"
+          : side === "explorer"
+            ? "column-resizer explorer-resizer"
+            : "column-resizer"
+      }
       role="separator"
       aria-orientation={horizontal ? "horizontal" : "vertical"}
       aria-label={
-        split
-          ? "一覧とビューアーの境界"
-          : side === "left"
-            ? "左パネルの幅"
-            : "右パネルの幅"
+        side === "panes"
+          ? "一覧の境界"
+          : split
+            ? "一覧とビューアーの境界"
+            : side === "left"
+              ? "左パネルの幅"
+              : "右パネルの幅"
       }
       aria-valuemin={min}
       aria-valuemax={max}
@@ -100,9 +134,12 @@ export function ColumnResizer(
         const panel = root.querySelector<HTMLElement>(`:scope > ${selector}`)!;
         const box = panel.getBoundingClientRect();
         const available = horizontal
-          ? box.height +
-            (root.querySelector(".inline-reader-pane")?.getBoundingClientRect()
-              .height ?? 0)
+          ? side === "panes"
+            ? root.clientHeight - separator.offsetHeight
+            : box.height +
+              (root
+                .querySelector(".inline-reader-pane")
+                ?.getBoundingClientRect().height ?? 0)
           : root.clientWidth - separator.offsetWidth;
         const unitsPerPixel = split ? 100 / Math.max(1, available) : 1;
         drag.current = {

@@ -58,7 +58,7 @@ export function useLibraryKeyboard({
   rate: (rating: number) => void;
   onSelectAll: () => void;
   getPickedFolder: () => string | null;
-  paneElement: RefObject<HTMLDivElement | null>;
+  paneElement: RefObject<HTMLElement | null>;
   canvasElement: () => HTMLDivElement | null;
   random: boolean;
   reshuffle: () => void;

@@ -16,9 +16,11 @@ import { useLibraryLocation, viewFilters } from "../app/useLibraryLocation";
 import { notifyError as setError } from "../app/useNotifications";
 import {
   newSeed,
+  inactivePanes,
   setExplorerDisplay,
   useExplorerStore,
   type ExplorerPaneState,
+  type ExplorerPaneId,
 } from "./explorerStore";
 import type { AssetCanvasHandle } from "../grid/AssetCanvas";
 import type { Asset } from "../generated/Asset";
@@ -30,38 +32,57 @@ const emptyIds: Selection = { kind: "ids", ids: [] };
 
 /** Query, navigation and keyboard state for one explorer. */
 export function useExplorerPane(
-  pane: ExplorerPaneState,
+  id: ExplorerPaneId,
   dragActive: React.RefObject<boolean>,
 ) {
+  const stored = useExplorerStore((state) =>
+    state.panes.find((pane) => pane.id === id),
+  );
+  const pane = stored ?? inactivePanes[id];
   const {
-    id,
     location,
     restored,
     display,
     text,
+    search,
+    selected,
     filterRows,
     filterBarOpen,
     seed,
   } = pane;
-  const update = (patch: Partial<ExplorerPaneState>) =>
-    useExplorerStore.getState().updatePane(id, patch);
+  const currentPane = () =>
+    useExplorerStore
+      .getState()
+      .panes.find(
+        (entry) => entry.id === id && entry.selection === pane.selection,
+      );
+  const update = (patch: Partial<ExplorerPaneState>) => {
+    if (currentPane()) useExplorerStore.getState().updatePane(id, patch);
+  };
   const setText = (text: string) => update({ text });
   const setFilterRows = (filterRows: ExplorerPaneState["filterRows"]) =>
     update({ filterRows });
   const setFilterBarOpen = (filterBarOpen: boolean) =>
     update({ filterBarOpen });
-  const [search, setSearch] = useState("");
-  const root = useRef<HTMLDivElement>(null);
-  const sourceAnchor = useRef<SourceAnchor | null>(null);
+  const setSearch = (search: string) => update({ search });
+  const root = useRef<HTMLElement>(null);
+  const sourceAnchor = useRef<{
+    pane: ExplorerPaneState["selection"];
+    source: SourceAnchor | null;
+  } | null>(null);
   const useSelectionStore = pane.selection;
   const useFolderPick = pane.folderPick;
   const selectionStore = useSelectionStore;
   const selectionState = useSelectionStore();
-  const [selected, setSelected] = useState<Asset | null>(null);
+  const setSelected = (value: React.SetStateAction<Asset | null>) => {
+    const current = currentPane();
+    if (!current) return;
+    const selected =
+      typeof value === "function" ? value(current.selected) : value;
+    if (selected !== current.selected) update({ selected });
+  };
   const library = useLibraryLocation(location, pane.history, (change) => {
-    const current = useExplorerStore
-      .getState()
-      .panes.find((entry) => entry.id === id);
+    const current = currentPane();
     if (current) update({ location: change(current.location) });
   });
   const setDisplay = (patch: Partial<ExplorerPaneState["display"]>) =>
@@ -109,6 +130,7 @@ export function useExplorerPane(
   const tagManager = libraryView === "tags";
   const reshuffle = () => update({ seed: newSeed() });
   const [gridTarget, setGridTarget] = useState<{
+    scope: string;
     index: number;
     toggle: boolean;
     range: boolean;
@@ -118,7 +140,7 @@ export function useExplorerPane(
   useEffect(() => {
     const t = setTimeout(() => setSearch(text), 180);
     return () => clearTimeout(t);
-  }, [text]);
+  }, [text, pane.selection]);
   const filter: Filter = {
     kind: "all",
     rules: [
@@ -158,10 +180,12 @@ export function useExplorerPane(
   useEffect(() => {
     useSelectionStore.getState().setScope(scope);
     setSelected(null);
-  }, [scope]);
+  }, [scope, pane.selection]);
   // Whether the mouse, rather than the keyboard, points at a tile now.
   const pointerAims = useRef(true);
   useEffect(() => {
+    if (!stored) return;
+    pointerAims.current = true;
     const moved = () => {
       pointerAims.current = true;
     };
@@ -170,7 +194,11 @@ export function useExplorerPane(
     let tries = 0;
     const timer = setInterval(() => {
       const list = canvas.current?.element();
-      if (list && document.activeElement === document.body)
+      if (
+        list &&
+        document.activeElement === document.body &&
+        useExplorerStore.getState().activePaneId === id
+      )
         list.focus({ preventScroll: true });
       if (list || ++tries > 50) clearInterval(timer);
     }, 100);
@@ -178,7 +206,7 @@ export function useExplorerPane(
       clearInterval(timer);
       window.removeEventListener("pointermove", moved);
     };
-  }, []);
+  }, [pane.selection]);
   /** The tile under the mouse, if any. */
   function hoveredTile() {
     const element = canvas.current
@@ -208,6 +236,7 @@ export function useExplorerPane(
   }
   // The list grows as the user scrolls; each page is the next 256 matches.
   const assets = useInfiniteQuery({
+    enabled: !!stored,
     queryKey: ["assets", filter, sort, descending, seed],
     queryFn: ({ pageParam }) =>
       invoke("search_assets", {
@@ -263,16 +292,9 @@ export function useExplorerPane(
   // The app reopens where it was last time. Once, at start: a folder that is
   // gone falls back to its registered root (or home), a deleted collection
   // to home, and a renamed one is refreshed.
-  const restoreChecked = useRef(false);
   useEffect(() => {
-    if (
-      restoreChecked.current ||
-      !restored ||
-      !sources.data ||
-      !collections.data
-    )
-      return;
-    restoreChecked.current = true;
+    if (!restored || !sources.data || !collections.data) return;
+    update({ restored: null });
     const place = restored;
     if (place !== library.location) return;
     if (place.collection) {
@@ -291,9 +313,7 @@ export function useExplorerPane(
     }
     if (root.path === path) return;
     invoke("list_folders", { path }).catch(() => {
-      const current = useExplorerStore
-        .getState()
-        .panes.find((entry) => entry.id === id);
+      const current = currentPane();
       if (current?.location === place)
         library.openFolder(root.path, showsSubfolders(root.path));
     });
@@ -301,12 +321,14 @@ export function useExplorerPane(
   useEffect(() => {
     const next = resolveSourceSelection(
       source,
-      sourceAnchor.current,
+      sourceAnchor.current?.pane === pane.selection
+        ? sourceAnchor.current.source
+        : null,
       sources.data ?? [],
     );
-    sourceAnchor.current = next.anchor;
+    sourceAnchor.current = { pane: pane.selection, source: next.anchor };
     if (next.path !== source) library.replaceSource(next.path);
-  }, [source, sources.data]);
+  }, [source, sources.data, pane.selection]);
   const items = useMemo(
     () => assets.data?.pages.flatMap((page) => page.items) ?? [],
     [assets.data],
@@ -330,7 +352,7 @@ export function useExplorerPane(
     const asset = items[index];
     if (!asset) {
       // Beyond what has been loaded: keep loading until the target arrives.
-      setGridTarget({ index, ...modifiers });
+      setGridTarget({ scope, index, ...modifiers });
       loadMore();
       return;
     }
@@ -340,13 +362,17 @@ export function useExplorerPane(
   }
   useEffect(() => {
     if (!gridTarget) return;
-    if (assets.isError || gridTarget.index >= total) {
+    if (
+      gridTarget.scope !== scope ||
+      assets.isError ||
+      gridTarget.index >= total
+    ) {
       setGridTarget(null);
     } else if (items[gridTarget.index]) {
       focusGrid(gridTarget.index, gridTarget);
       setGridTarget(null);
     } else loadMore();
-  }, [gridTarget, items, total, assets.isError, assets.isFetching]);
+  }, [gridTarget, scope, items, total, assets.isError, assets.isFetching]);
   function gridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (dragActive.current) return;
     if (e.nativeEvent.isComposing) return;

@@ -7,14 +7,27 @@ import { emptyLibraryTitle } from "../app/LibraryEmpty";
 import { notifyError as setError } from "../app/useNotifications";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { useExplorerStore } from "./explorerStore";
+import type { ExplorerPaneId } from "./explorerStore";
+import { useDroppable } from "@dnd-kit/react";
+import { Icon } from "../Icon";
+import { TagManager } from "../tags/TagManager";
+import { locationTitle } from "../app/useLibraryLocation";
+import type { ConfirmRequest } from "../app/ConfirmDialog";
+import { organizerCollision, type DropTarget } from "../Dragging";
+import { ExplorerDropZones } from "./ExplorerDropZones";
 import type { ExplorerPaneModel } from "./useExplorerPane";
 import type { Asset } from "../generated/Asset";
 import type { FolderControls } from "../ContextActions";
 
 interface Props {
-  paneId: string;
+  paneId: ExplorerPaneId;
   pane: ExplorerPaneModel;
   hidden: boolean;
+  active: boolean;
+  split: boolean;
+  draggingLocation: boolean;
+  onClose: () => void;
+  onConfirm: (request: ConfirmRequest) => void;
   busy: boolean;
   duplicates: string | null;
   dropMessage: string;
@@ -38,6 +51,11 @@ export function ExplorerPane({
   paneId,
   pane,
   hidden,
+  active,
+  split,
+  draggingLocation,
+  onClose,
+  onConfirm,
   busy,
   duplicates,
   dropMessage,
@@ -79,160 +97,214 @@ export function ExplorerPane({
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
   const { sort, descending } = pane;
+  const title = locationTitle(library.location);
   const activate = () => useExplorerStore.getState().activate(paneId);
+  const target: DropTarget | undefined =
+    libraryView !== "all" || tag
+      ? undefined
+      : source
+        ? { paneId, kind: "folder", value: source }
+        : collection && !collection.filter
+          ? { paneId, kind: "collection", value: collection.id }
+          : undefined;
+  const drop = useDroppable({
+    id: `asset-drop:${paneId}`,
+    data: { target },
+    collisionDetector: organizerCollision,
+    disabled: !split || hidden || !target,
+    accept: (source) =>
+      source.type === "asset" && source.data.paneId !== paneId,
+  });
   return (
-    <div
-      className="folder-view"
+    <section
+      className="explorer-slot"
+      data-explorer-pane={paneId}
+      data-active={active || undefined}
+      aria-label={split ? title : undefined}
+      tabIndex={-1}
       hidden={hidden}
       ref={root}
       onPointerDownCapture={activate}
       onFocusCapture={activate}
     >
-      {(busy || dropMessage) && (
-        <div className="toolbar-notice" role="status">
-          {busy ? "ファイルを登録しています…" : dropMessage}
-        </div>
+      {split && (
+        <header className="explorer-pane-header">
+          <span title={title}>{title}</span>
+          <button
+            type="button"
+            title="一覧を閉じる"
+            aria-label={`${title}の一覧を閉じる`}
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </header>
       )}
-      {duplicates && (
-        <DuplicateResults
-          key={duplicates}
-          jobId={duplicates}
-          onClose={onCloseDuplicates}
-          onInspect={onInspectDuplicate}
+      {pane.tagManager && !hidden && (
+        <TagManager
+          onOpenTag={library.setTag}
+          onConfirm={onConfirm}
+          onError={setError}
         />
       )}
-      {(assets.error || sources.error) && (
-        <div role="alert" className="error">
-          {String(assets.error || sources.error)}
-        </div>
-      )}
-      <LinkReviews
-        onResolved={(asset) => {
-          selectionStore.getState().clear();
-          setSelected(asset);
-        }}
-      />
-      {source && (
-        <Subfolders
-          path={source}
-          useFolderPick={useFolderPick}
-          recursive={includeSubfolders}
-          onRecursiveChange={(next) => onOpenFolder(source, next)}
-          onOpen={(path) => onOpenFolder(path)}
-          onPick={() => {
-            selectionStore.getState().clear();
-            setSelected(null);
-          }}
-          onContextMenu={onFolderContext}
-        />
-      )}
-      {source && (
-        <div className="folder-content-heading">
-          内容 <small>({total})</small>
-        </div>
-      )}
-      <AssetCanvas
-        sort={sort}
-        descending={descending}
-        onSort={(next) => {
-          preferences.set({
-            sort: next,
-            descending: sort === next ? !descending : false,
-          });
-        }}
-        ref={canvas}
-        items={items}
-        resetKey={scope}
-        onEndReached={loadMore}
-        canLoadMore={
-          !!assets.hasNextPage &&
-          !assets.isFetching &&
-          !assets.isPlaceholderData
-        }
-        view={preferences.view}
-        size={preferences.size}
-        onSizeChange={(size) => preferences.set({ size })}
-        onKeyDown={gridKeyDown}
-        onError={setError}
-        updating={assets.isPlaceholderData}
-        empty={
-          assets.isPending || sources.isPending || assets.isPlaceholderData ? (
-            <div className="empty" role="status">
-              読み込み中…
-            </div>
-          ) : assets.isError || sources.isError ? null : (
-            <div className="empty">
-              <h2>
-                {emptyLibraryTitle(
-                  library.location,
-                  search,
-                  activeFilterRows.length > 0,
-                  !!sources.data?.length,
-                )}
-              </h2>
-              {search && (
-                <button
-                  onClick={() => {
-                    setText("");
-                    setSearch("");
-                  }}
-                >
-                  検索をクリア
-                </button>
-              )}
-              {activeFilterRows.length > 0 && (
-                <button onClick={() => setFilterRows([])}>
-                  フィルターを外す
-                </button>
-              )}
-              {collection?.filter && (
-                <button
-                  onClick={() =>
-                    useSmartFolderDialog.getState().open({ collection })
-                  }
-                >
-                  条件を編集
-                </button>
-              )}
-              {tag && (
-                <button onClick={() => library.showView("tags")}>
-                  タグを管理
-                </button>
-              )}
-              {!search &&
-                !activeFilterRows.length &&
-                !sources.data?.length &&
-                !source &&
-                !collection &&
-                !tag &&
-                libraryView === "all" && (
-                  <button onClick={onChooseFolder}>フォルダを選ぶ</button>
-                )}
-            </div>
-          )
-        }
-        renderItem={(a, index, column, imageHeight) => (
-          <AssetTile
-            key={a.id}
-            asset={a}
-            index={index}
-            column={column}
-            selected={selectedAt(a.id, index)}
-            disabled={pendingSelection || assets.isPlaceholderData}
-            view={preferences.view}
-            size={preferences.size}
-            imageHeight={imageHeight}
-            total={total || items.length}
-            onSelect={selectAsset}
-            onPreview={onPreview}
-            search={search}
-            thumbnailFailed={thumbnailFailures.has(a.path.toLowerCase())}
-            jobs={jobs}
-            onRetryThumbnail={onRetryThumbnail}
-            onContextMenu={onFileContext}
+      <div
+        className="folder-view"
+        ref={drop.ref}
+        data-drop-target={drop.isDropTarget || undefined}
+        hidden={hidden || pane.tagManager}
+      >
+        {(busy || dropMessage) && (
+          <div className="toolbar-notice" role="status">
+            {busy ? "ファイルを登録しています…" : dropMessage}
+          </div>
+        )}
+        {duplicates && (
+          <DuplicateResults
+            key={duplicates}
+            jobId={duplicates}
+            onClose={onCloseDuplicates}
+            onInspect={onInspectDuplicate}
           />
         )}
-      />
-    </div>
+        {(assets.error || sources.error) && (
+          <div role="alert" className="error">
+            {String(assets.error || sources.error)}
+          </div>
+        )}
+        <LinkReviews
+          onResolved={(asset) => {
+            selectionStore.getState().clear();
+            setSelected(asset);
+          }}
+        />
+        {source && (
+          <Subfolders
+            path={source}
+            useFolderPick={useFolderPick}
+            recursive={includeSubfolders}
+            onRecursiveChange={(next) => onOpenFolder(source, next)}
+            onOpen={(path) => onOpenFolder(path)}
+            onPick={() => {
+              selectionStore.getState().clear();
+              setSelected(null);
+            }}
+            onContextMenu={onFolderContext}
+          />
+        )}
+        {source && (
+          <div className="folder-content-heading">
+            内容 <small>({total})</small>
+          </div>
+        )}
+        <AssetCanvas
+          sort={sort}
+          descending={descending}
+          onSort={(next) => {
+            preferences.set({
+              sort: next,
+              descending: sort === next ? !descending : false,
+            });
+          }}
+          ref={canvas}
+          items={items}
+          resetKey={scope}
+          onEndReached={loadMore}
+          canLoadMore={
+            !!assets.hasNextPage &&
+            !assets.isFetching &&
+            !assets.isPlaceholderData
+          }
+          view={preferences.view}
+          size={preferences.size}
+          onSizeChange={(size) => preferences.set({ size })}
+          onKeyDown={gridKeyDown}
+          onError={setError}
+          updating={assets.isPlaceholderData}
+          empty={
+            assets.isPending ||
+            sources.isPending ||
+            assets.isPlaceholderData ? (
+              <div className="empty" role="status">
+                読み込み中…
+              </div>
+            ) : assets.isError || sources.isError ? null : (
+              <div className="empty">
+                <h2>
+                  {emptyLibraryTitle(
+                    library.location,
+                    search,
+                    activeFilterRows.length > 0,
+                    !!sources.data?.length,
+                  )}
+                </h2>
+                {search && (
+                  <button
+                    onClick={() => {
+                      setText("");
+                      setSearch("");
+                    }}
+                  >
+                    検索をクリア
+                  </button>
+                )}
+                {activeFilterRows.length > 0 && (
+                  <button onClick={() => setFilterRows([])}>
+                    フィルターを外す
+                  </button>
+                )}
+                {collection?.filter && (
+                  <button
+                    onClick={() =>
+                      useSmartFolderDialog.getState().open({ collection })
+                    }
+                  >
+                    条件を編集
+                  </button>
+                )}
+                {tag && (
+                  <button onClick={() => library.showView("tags")}>
+                    タグを管理
+                  </button>
+                )}
+                {!search &&
+                  !activeFilterRows.length &&
+                  !sources.data?.length &&
+                  !source &&
+                  !collection &&
+                  !tag &&
+                  libraryView === "all" && (
+                    <button onClick={onChooseFolder}>フォルダを選ぶ</button>
+                  )}
+              </div>
+            )
+          }
+          renderItem={(a, index, column, imageHeight) => (
+            <AssetTile
+              key={a.id}
+              paneId={paneId}
+              asset={a}
+              index={index}
+              column={column}
+              selected={selectedAt(a.id, index)}
+              disabled={pendingSelection || assets.isPlaceholderData}
+              view={preferences.view}
+              size={preferences.size}
+              imageHeight={imageHeight}
+              total={total || items.length}
+              onSelect={selectAsset}
+              onPreview={onPreview}
+              search={search}
+              thumbnailFailed={thumbnailFailures.has(a.path.toLowerCase())}
+              jobs={jobs}
+              onRetryThumbnail={onRetryThumbnail}
+              onContextMenu={onFileContext}
+            />
+          )}
+        />
+      </div>
+      {draggingLocation && !hidden && (
+        <ExplorerDropZones paneId={paneId} split={split} />
+      )}
+    </section>
   );
 }

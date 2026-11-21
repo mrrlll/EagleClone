@@ -10,6 +10,7 @@ import {
   type LibraryLocation,
 } from "../app/useLibraryLocation";
 import type { DisplayPreferences } from "../generated/DisplayPreferences";
+import type { Asset } from "../generated/Asset";
 import type { Row } from "../smart/rules";
 
 export type ExplorerDisplay = Pick<
@@ -17,13 +18,19 @@ export type ExplorerDisplay = Pick<
   "view" | "size" | "sort" | "descending"
 >;
 
+export const explorerPaneIds = ["primary", "secondary"] as const;
+export type ExplorerPaneId = (typeof explorerPaneIds)[number];
+export type ExplorerEdge = "top" | "bottom" | "left" | "right" | "center";
+
 export interface ExplorerPaneState {
-  id: string;
+  id: ExplorerPaneId;
   location: LibraryLocation;
   restored: LibraryLocation | null;
   history: ReturnType<typeof createLocationHistory<LibraryLocation>>;
   display: ExplorerDisplay;
   text: string;
+  search: string;
+  selected: Asset | null;
   filterBarOpen: boolean;
   filterRows: Row[];
   seed: number;
@@ -40,9 +47,16 @@ export interface ExplorerSplit {
 interface ExplorerState {
   panes: ExplorerPaneState[];
   split: ExplorerSplit | null;
-  activePaneId: string;
-  updatePane: (id: string, patch: Partial<ExplorerPaneState>) => void;
-  activate: (id: string) => void;
+  activePaneId: ExplorerPaneId;
+  updatePane: (id: ExplorerPaneId, patch: Partial<ExplorerPaneState>) => void;
+  activate: (id: ExplorerPaneId) => void;
+  splitAt: (
+    id: ExplorerPaneId,
+    edge: Exclude<ExplorerEdge, "center">,
+    location: LibraryLocation,
+  ) => ExplorerPaneId | undefined;
+  closePane: (id: ExplorerPaneId) => ExplorerPaneId | undefined;
+  resize: (share: number) => void;
 }
 
 export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -53,17 +67,21 @@ function defaultDisplay(): ExplorerDisplay {
 }
 
 function createPane(
-  id: string,
-  restored: LibraryLocation | null,
+  id: ExplorerPaneId,
+  location: LibraryLocation,
   display: ExplorerDisplay,
+  restored = false,
 ): ExplorerPaneState {
+  const firstVisit = restored && id === "primary" ? home : location;
   return {
     id,
-    location: restored ?? home,
-    restored,
-    history: createLocationHistory(home, locationKey(home)),
+    location,
+    restored: restored ? location : null,
+    history: createLocationHistory(firstVisit, locationKey(firstVisit)),
     display,
     text: "",
+    search: "",
+    selected: null,
     filterBarOpen: false,
     filterRows: [],
     seed: newSeed(),
@@ -73,8 +91,12 @@ function createPane(
 }
 
 const initialPaneId = "primary";
-export const useExplorerStore = create<ExplorerState>((set) => ({
-  panes: [createPane(initialPaneId, null, defaultDisplay())],
+export const inactivePanes = {
+  primary: createPane("primary", home, defaultDisplay()),
+  secondary: createPane("secondary", home, defaultDisplay()),
+};
+export const useExplorerStore = create<ExplorerState>((set, get) => ({
+  panes: [createPane(initialPaneId, home, defaultDisplay())],
   split: null,
   activePaneId: initialPaneId,
   updatePane: (id, patch) =>
@@ -89,10 +111,39 @@ export const useExplorerStore = create<ExplorerState>((set) => ({
         ? state
         : { activePaneId: id },
     ),
+  splitAt: (id, edge, location) => {
+    const { panes } = get();
+    if (panes.length !== 1 || panes[0].id !== id) return;
+    const existing = panes[0];
+    const nextId = id === "primary" ? "secondary" : "primary";
+    const next = createPane(nextId, location, existing.display);
+    set({
+      panes:
+        edge === "top" || edge === "left" ? [next, existing] : [existing, next],
+      split: {
+        direction: edge === "top" || edge === "bottom" ? "column" : "row",
+        share: 50,
+      },
+      activePaneId: nextId,
+    });
+    return nextId;
+  },
+  closePane: (id) => {
+    const { panes } = get();
+    if (panes.length !== 2) return;
+    if (panes[0].id !== id && panes[1].id !== id) return;
+    const remaining = panes[0].id === id ? panes[1] : panes[0];
+    set({ panes: [remaining], split: null, activePaneId: remaining.id });
+    return remaining.id;
+  },
+  resize: (share) =>
+    set(({ split }) =>
+      split ? { split: { ...split, share: clampShare(share) } } : {},
+    ),
 }));
 
 export function setExplorerDisplay(
-  id: string,
+  id: ExplorerPaneId,
   patch: Partial<ExplorerDisplay>,
 ) {
   const state = useExplorerStore.getState();
@@ -135,28 +186,64 @@ function readDisplay(raw: unknown, fallback: ExplorerDisplay): ExplorerDisplay {
   };
 }
 
+const clampShare = (share: number) => Math.min(80, Math.max(20, share));
 const key = "explorers";
 export async function initializeExplorers(migratedDisplay: boolean) {
   const raw = await invoke("ui_state", { key }).catch(() => null);
   const fallback = defaultDisplay();
-  let saved: { panes?: { location?: unknown; display?: unknown }[] } | null =
-    null;
+  let saved: {
+    panes?: { id?: unknown; location?: unknown; display?: unknown }[];
+    split?: Partial<ExplorerSplit>;
+    activePaneId?: unknown;
+  } | null = null;
   try {
     saved = raw ? JSON.parse(raw) : null;
   } catch {
     // An unreadable value is treated like a fresh library.
   }
-  const entry = Array.isArray(saved?.panes) ? saved.panes[0] : undefined;
-  const restored = entry
-    ? parseLocation(entry.location)
-    : await invoke("ui_state", { key: "location" })
-        .then((legacy) => parseLocation(JSON.parse(legacy ?? "null")))
-        .catch(() => null);
-  const display = migratedDisplay
-    ? fallback
-    : readDisplay(entry?.display, fallback);
+  const panes: ExplorerPaneState[] = [];
+  if (Array.isArray(saved?.panes)) {
+    for (const entry of saved.panes) {
+      const id = entry?.id;
+      if (
+        (id !== "primary" && id !== "secondary") ||
+        panes.some((pane) => pane.id === id)
+      )
+        continue;
+      const location = parseLocation(entry.location);
+      const display =
+        migratedDisplay && id === initialPaneId
+          ? fallback
+          : readDisplay(entry.display, fallback);
+      panes.push(createPane(id, location ?? home, display, !!location));
+    }
+  }
+  if (!panes.length) {
+    const restored = await invoke("ui_state", { key: "location" })
+      .then((legacy) => parseLocation(JSON.parse(legacy ?? "null")))
+      .catch(() => null);
+    panes.push(
+      createPane(initialPaneId, restored ?? home, fallback, !!restored),
+    );
+  }
+  const direction = saved?.split?.direction;
+  const share = saved?.split?.share;
+  const split =
+    panes.length === 2 && (direction === "row" || direction === "column")
+      ? {
+          direction,
+          share:
+            typeof share === "number" && Number.isFinite(share)
+              ? clampShare(share)
+              : 50,
+        }
+      : null;
+  if (!split) panes.splice(1);
   useExplorerStore.setState({
-    panes: [createPane(initialPaneId, restored, display)],
+    panes,
+    split,
+    activePaneId:
+      panes.find((pane) => pane.id === saved?.activePaneId)?.id ?? panes[0].id,
   });
 
   let previous = raw;

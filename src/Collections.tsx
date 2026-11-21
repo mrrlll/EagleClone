@@ -6,6 +6,7 @@ import { invoke } from "./ipc";
 import type { Collection } from "./generated/Collection";
 import type { Selection } from "./generated/Selection";
 import { DropButton } from "./Dragging";
+import { home } from "./app/useLibraryLocation";
 import { CollectionEditor } from "./CollectionEditor";
 import { collectionPath } from "./collectionModel";
 import { useCollectionCounts } from "./smart/SmartFolderPanel";
@@ -102,7 +103,7 @@ export function CollectionPanel({
             )}
             <DropButton
               target={{ kind: "collection", value: c.id }}
-              dropDisabled={!!c.filter}
+              location={{ ...home, collection: c }}
               className={`collection-name${active === c.id ? " active" : ""}`}
               onClick={() => onSelect(c)}
               onDoubleClick={() => {

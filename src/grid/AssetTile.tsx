@@ -12,6 +12,7 @@ import { DraggableTile } from "../Dragging";
 import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
 import type { ViewMode } from "./masonry";
+import type { ExplorerPaneId } from "../explorer/explorerStore";
 import "./grid.css";
 
 /** Everyday formats are not labelled, so the badge marks only the unusual ones. */
@@ -19,6 +20,7 @@ const unlabelled = new Set(["JPG", "JPEG", "PNG"]);
 
 interface Props {
   asset: Asset;
+  paneId: ExplorerPaneId;
   index: number;
   column: number;
   selected: boolean;
@@ -46,6 +48,7 @@ interface Props {
 
 export const AssetTile = memo(function AssetTile({
   asset,
+  paneId,
   index,
   column,
   selected,
@@ -110,6 +113,7 @@ export const AssetTile = memo(function AssetTile({
     <>
       <DraggableTile
         asset={asset}
+        paneId={paneId}
         index={index}
         disabled={disabled}
         className={`tile ${view === "list" ? `asset-list ${index % 2 ? "list-stripe" : ""} ` : view === "masonry" ? "aspect-tile " : ""}${selected ? "selected" : ""}`}

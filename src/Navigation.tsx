@@ -6,6 +6,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "./ipc";
 import type { FolderEntry } from "./generated/FolderEntry";
 import { DropButton } from "./Dragging";
+import { showsSubfolders } from "./folderSubfolders";
+import { home } from "./app/useLibraryLocation";
 
 export function FolderTree({
   roots,
@@ -57,6 +59,7 @@ export function FolderTree({
   const entries = useMemo(() => {
     const children = new Map(listed.map((path, i) => [path, queries[i]]));
     const result: {
+      key: string;
       path: string;
       name: string;
       depth: number;
@@ -64,13 +67,21 @@ export function FolderTree({
       hasChildren: boolean;
       message?: string;
     }[] = [];
-    function walk(path: string, name: string, depth: number, known?: boolean) {
+    function walk(
+      path: string,
+      name: string,
+      depth: number,
+      root: string,
+      known?: boolean,
+    ) {
       const q = children.get(path);
       const hasChildren = q?.data ? q.data.length > 0 : (known ?? true);
-      result.push({ path, name, depth, hasChildren });
+      const key = JSON.stringify([root, path]);
+      result.push({ key, path, name, depth, hasChildren });
       if (!q || !expanded.includes(path)) return;
       if (q.isError || q.isPending)
         result.push({
+          key: key + ":message",
           path,
           name: "",
           depth: depth + 1,
@@ -79,13 +90,14 @@ export function FolderTree({
         });
       else
         for (const child of q.data ?? [])
-          walk(child.path, child.name, depth + 1, child.has_children);
+          walk(child.path, child.name, depth + 1, root, child.has_children);
     }
     for (const root of roots)
       walk(
         root.path,
         root.path.split(/[\\/]/).filter(Boolean).at(-1) ?? root.path,
         0,
+        root.path,
       );
     return result;
   }, [roots, expanded, listed, queries]);
@@ -93,6 +105,8 @@ export function FolderTree({
   const rows = useVirtualizer({
     count: entries.length,
     getScrollElement: () => ref.current,
+    // Pending children can insert a row while a sibling is already draggable.
+    getItemKey: (index) => entries[index].key,
     estimateSize: () => 27,
     overscan: 4,
   });
@@ -150,6 +164,11 @@ export function FolderTree({
                   )}
                   <DropButton
                     target={{ kind: "folder", value: entry.path }}
+                    location={{
+                      ...home,
+                      source: entry.path,
+                      includeSubfolders: showsSubfolders(entry.path),
+                    }}
                     title={entry.path}
                     className={
                       active === entry.path

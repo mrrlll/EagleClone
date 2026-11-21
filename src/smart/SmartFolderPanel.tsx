@@ -5,6 +5,8 @@ import { FolderSymbol } from "../folderAppearance";
 import type { Collection } from "../generated/Collection";
 import { useSmartFolderDialog } from "./dialogStore";
 import { useSettings } from "../settings/settingsStore";
+import { DropButton } from "../Dragging";
+import { home } from "../app/useLibraryLocation";
 import "./smart-folder.css";
 
 /** Sidebar section listing saved searches. Ordinary folders live in CollectionPanel. */
@@ -43,7 +45,8 @@ export function SmartFolderPanel({
       {smart.map((c) => (
         <div key={c.id} className="collection-row">
           <span className="collection-toggle-spacer" />
-          <button
+          <DropButton
+            location={{ ...home, collection: c }}
             className={`collection-name${active === c.id ? " active" : ""}`}
             title={c.name}
             onClick={() => onSelect(c)}
@@ -55,7 +58,7 @@ export function SmartFolderPanel({
             <small className="folder-count">
               {showCounts && counts.get(c.id)?.toLocaleString()}
             </small>
-          </button>
+          </DropButton>
           <button
             className="collection-row-action"
             title="条件を編集"

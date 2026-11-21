@@ -1106,6 +1106,39 @@ pub async fn plugin_call(
             let _ = app.emit_to("main", "plugin-select", json!({ "ids": ids }));
             Value::Null
         }
+        "inspector.setFields" => {
+            need(PluginPermission::LibraryRead)?;
+            let asset_id: String = arg(&args, "assetId")?;
+            let Some(selection) = &selection else {
+                return Ok(Value::Null);
+            };
+            let current = cat.selection_head(selection, 2).await.map_err(command_error)?;
+            if current.len() != 1 || current[0] != asset_id {
+                return Ok(Value::Null);
+            }
+            #[derive(serde::Deserialize, serde::Serialize)]
+            struct Field {
+                label: String,
+                value: String,
+                #[serde(default)]
+                copy: bool,
+                #[serde(default)]
+                search: bool,
+            }
+            let mut fields: Vec<Field> = arg(&args, "fields")?;
+            fields.truncate(16);
+            for field in &mut fields {
+                field.label = field.label.trim().chars().take(80).collect();
+                field.value = field.value.chars().take(512).collect();
+            }
+            fields.retain(|field| !field.label.is_empty());
+            let _ = app.emit_to("main", "plugin-inspector-fields", json!({
+                "pluginId": id,
+                "assetId": asset_id,
+                "fields": fields,
+            }));
+            Value::Null
+        }
         "window.show" | "window.hide" | "window.close" | "window.setSize" => {
             let window = page
                 .and_then(|_| app.get_webview_window(&caller))

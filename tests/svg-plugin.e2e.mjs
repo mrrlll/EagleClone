@@ -102,6 +102,22 @@ await withApp(
       const facts = await browser.$("#facts").getText();
       assert.match(facts, /120 × 80/);
       assert.match(facts, /0 0 120 80/);
+      assert.equal(
+        await browser.executeAsync((done) => {
+          window.eagleclone.items
+            .selected()
+            .then((assets) =>
+              window.eagleclone.inspector.setFields(assets[0].id, [
+                { label: "viewBox", value: "0 0 120 80", copy: true },
+              ]),
+            )
+            .then(
+              () => done("applied"),
+              (error) => done(String(error)),
+            );
+        }),
+        "applied",
+      );
       const colors = await browser
         .$$(".swatch")
         .map((s) => s.getAttribute("data-color"));
@@ -127,6 +143,11 @@ await withApp(
       await browser.switchFrame(null);
     }
     assert.equal(clipboard(), "#e5484d");
+    await browser.$(".inspector-plugin-info").waitForDisplayed();
+    assert.match(
+      await browser.$(".inspector-plugin-info").getText(),
+      /viewBox\s+0 0 120 80/,
+    );
     await browser.waitUntil(
       async () => (await panel().getSize()).height === 260,
     );

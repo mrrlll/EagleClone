@@ -41,6 +41,7 @@ import { FilterBar } from "../filters/FilterBar";
 import { matchesShortcut, menuAction } from "../actions";
 import { WindowControls } from "../WindowControls";
 import type { InspectorField } from "../inspector/sectionOrder";
+import type { AnnotationTarget } from "../inspector/InspectorExtras";
 import { rememberUndo, undoLibrary, useLibraryUndo } from "./libraryUndo";
 import { useTrashActions } from "./useTrashActions";
 import { useLibraryKeyboard } from "./useLibraryKeyboard";
@@ -253,6 +254,10 @@ export function App() {
   }
   const [selected, setSelected] = useState<Asset | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [annotationTarget, setAnnotationTarget] =
+    useState<AnnotationTarget | null>(null);
+  const annotationJump =
+    selected?.id === annotationTarget?.assetId ? annotationTarget : null;
   const [playingAudio, setPlayingAudio] = useState<{
     asset: Asset;
     serial: number;
@@ -261,7 +266,8 @@ export function App() {
   const audioSerial = useRef(0);
   const plugins = useEnabledPlugins();
   // A format added by a plugin may come with its own viewer page.
-  const viewer = previewOpen ? pluginViewer(plugins, selected) : null;
+  const viewer =
+    previewOpen && !annotationJump ? pluginViewer(plugins, selected) : null;
   const inlinePreview =
     previewOpen && (readerKind(selected) || viewer) ? selected : null;
   /**
@@ -504,6 +510,7 @@ export function App() {
     setContext({ kind: "folder", path, controls, ...menuPoint(event) });
   }
   function previewAsset(asset: Asset) {
+    setAnnotationTarget(null);
     setSelected(asset);
     setPreviewOpen(true);
   }
@@ -1344,9 +1351,13 @@ export function App() {
         )}
         <Preview
           asset={selected}
+          annotationTarget={annotationJump ?? undefined}
           // A plugin's viewer shows the file in the list's place instead.
           open={previewOpen && !viewer}
-          onClose={() => setPreviewOpen(false)}
+          onClose={() => {
+            setPreviewOpen(false);
+            setAnnotationTarget(null);
+          }}
           onNavigate={navigatePreview}
           canPrevious={previewEdge === null && selectedIndex > 0}
           canNext={
@@ -1371,6 +1382,11 @@ export function App() {
           focusRequest={inspectorFocus}
           onFocusList={focusList}
           inlineWindowControls={inlineWindowControls}
+          onOpenAnnotation={(asset, target) => {
+            previewAsset(asset);
+            setAnnotationTarget(target);
+          }}
+          onSearchText={setText}
           dropPlan={dropPlan}
           onPreview={previewAsset}
           onAssetChanged={setSelected}

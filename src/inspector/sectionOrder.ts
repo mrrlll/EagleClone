@@ -6,6 +6,9 @@ export const sections = [
   ["info", "インフォメーション"],
   ["format", "形式別の詳細"],
   ["sources", "収集元の履歴"],
+  ["links", "参照画像"],
+  ["annotations", "注釈"],
+  ["duplicates", "同じ内容のファイル"],
 ] as const;
 
 export type Section = readonly [id: string, label: string];

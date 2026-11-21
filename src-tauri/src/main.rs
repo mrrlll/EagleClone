@@ -1021,6 +1021,10 @@ fn duplicate_result(
     jobs.duplicate_result(&id).map_err(command_error)
 }
 #[tauri::command]
+fn recent_duplicates(jobs: State<'_, Arc<JobManager>>, id: String) -> Vec<catalog::Asset> {
+    jobs.recent_duplicates(&id)
+}
+#[tauri::command]
 fn duplicate_page(
     jobs: State<'_, Arc<JobManager>>,
     id: String,
@@ -1524,6 +1528,7 @@ fn main() {
             prioritize_assets,
             retry_asset_thumbnail,
             duplicate_result,
+            recent_duplicates,
             duplicate_page,
             get_asset,
             asset_palette,

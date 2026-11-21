@@ -8,6 +8,7 @@ import type { AnnotationLayer } from "./generated/AnnotationLayer";
 import type { AnnotationPage } from "./generated/AnnotationPage";
 import type { AnnotationShape } from "./generated/AnnotationShape";
 import type { AnnotationPoint } from "./generated/AnnotationPoint";
+import type { AnnotationTarget } from "./inspector/InspectorExtras";
 import type { PreviewInfo } from "./generated/PreviewInfo";
 import {
   annotationPoint,
@@ -43,10 +44,12 @@ export function Annotations({
   asset,
   open,
   onClose,
+  target,
 }: {
   asset: Asset | null;
   open: boolean;
   onClose: () => void;
+  target?: AnnotationTarget;
 }) {
   const queryClient = useQueryClient();
   const [page, setPage] = useState<AnnotationPage | null>(null);
@@ -88,7 +91,7 @@ export function Annotations({
       stale: false,
     };
   }
-  async function load(nextOffset = 0, id?: string | null) {
+  async function load(nextOffset = 0, id?: string | null, shapeId?: string) {
     if (!asset) return;
     const version = ++generation.current;
     setLayer(null);
@@ -126,7 +129,15 @@ export function Annotations({
       setHistory({ past: [], present: nextLayer.shapes, future: [] });
       setDirty(false);
       setAcceptChange(false);
-      setSelected(null);
+      const focused = nextLayer.shapes.find((shape) => shape.id === shapeId);
+      setSelected(focused?.id ?? null);
+      if (focused) {
+        setTool("select");
+        setColor(focused.color);
+        setThickness(focused.thickness);
+        if (focused.geometry.kind === "label")
+          setLabelText(focused.geometry.text);
+      }
       setDraft(null);
       gesture.current = null;
       setNatural({ width: 0, height: 0 });
@@ -137,12 +148,12 @@ export function Annotations({
     }
   }
   useEffect(() => {
-    if (open && asset) void load();
+    if (open && asset) void load(0, target?.layerId, target?.shapeId);
     return () => {
       generation.current++;
       gesture.current = null;
     };
-  }, [open, asset?.id]);
+  }, [open, asset?.id, target?.layerId, target?.shapeId]);
   useEffect(() => {
     if (!stage) return;
     const observer = new ResizeObserver(([entry]) =>

@@ -154,6 +154,11 @@
     clipboard: {
       writeText: (text) => call("clipboard.writeText", { text: String(text) }),
     },
+    inspector: {
+      /** Publishes plain-text rows for the currently selected file. Needs library.read. */
+      setFields: (assetId, fields) =>
+        call("inspector.setFields", { assetId, fields }),
+    },
     collections: { list: () => call("collections.list") },
     ui: {
       notify: (text) => call("ui.notify", { text: String(text) }),

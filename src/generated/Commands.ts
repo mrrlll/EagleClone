@@ -124,6 +124,7 @@ export type Commands = {
   query_assets: { args: { text: string; offset: number; source?: string | null }; result: Page; error: AppError };
   rate_selection: { args: { selection: Selection; rating: number }; result: Array<Array<string>>; error: AppError };
   read_text_file: { args: { id: string }; result: TextFile; error: AppError };
+  recent_duplicates: { args: { id: string }; result: Array<Asset>; error: never };
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
   register_sources: { args: { paths: Array<string> }; result: string; error: AppError };
   related_tags: { args: { tags: Array<string> }; result: Array<string>; error: AppError };

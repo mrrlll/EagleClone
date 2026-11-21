@@ -22,6 +22,13 @@ import { InspectorSection, InspectorSectionContext } from "./InspectorSection";
 import { InspectorLayoutDialog } from "./InspectorLayoutDialog";
 import { sections, visibleOrder, type InspectorField } from "./sectionOrder";
 import { Icon } from "../Icon";
+import {
+  DocumentImages,
+  InspectorAnnotations,
+  PluginInfoRows,
+  RecentDuplicates,
+  type AnnotationTarget,
+} from "./InspectorExtras";
 import "../plugins/plugins.css";
 import "./inspector.css";
 import "../smart/smart-folder.css";
@@ -136,6 +143,8 @@ export function Inspector({
   focusRequest,
   onFocusList,
   inlineWindowControls,
+  onOpenAnnotation,
+  onSearchText,
   onSearchColor,
   onError,
 }: {
@@ -160,6 +169,8 @@ export function Inspector({
   focusRequest: { field: InspectorField; contentKey: string } | null;
   onFocusList: () => void;
   inlineWindowControls: boolean;
+  onOpenAnnotation: (asset: Asset, target: AnnotationTarget) => void;
+  onSearchText: (text: string) => void;
   onSearchColor: (hex: string) => void;
   onError: (message: string) => void;
 }) {
@@ -196,6 +207,11 @@ export function Inspector({
     contentKey: string;
   } | null>(null);
   const qc = useQueryClient();
+  const openLinkedAsset = (id: string) => {
+    void invoke("get_asset", { id }).then(onPreview, (error) =>
+      onError(String(error)),
+    );
+  };
   const [colorMenu, setColorMenu] = useState<{
     hex: string;
     x: number;
@@ -301,6 +317,14 @@ export function Inspector({
               <MetadataEditor
                 asset={asset}
                 search={search}
+                pluginRows={
+                  <PluginInfoRows
+                    assetId={asset.id}
+                    plugins={plugins}
+                    onSearch={onSearchText}
+                    onError={onError}
+                  />
+                }
                 onPreview={() => onPreview(asset)}
                 onOpenFolder={onOpenFolder}
                 onError={onError}
@@ -421,6 +445,17 @@ export function Inspector({
               </div>
             )}
             <CollectorSources assetId={asset?.id ?? null} onError={onError} />
+            {asset && (
+              <>
+                <DocumentImages asset={asset} onOpen={openLinkedAsset} />
+                <InspectorAnnotations
+                  asset={asset}
+                  search={search}
+                  onOpen={(target) => onOpenAnnotation(asset, target)}
+                />
+                <RecentDuplicates asset={asset} onOpen={openLinkedAsset} />
+              </>
+            )}
           </Fragment>
           {panels.map((plugin) => (
             <PluginInspector key={plugin.manifest.id} plugin={plugin} />

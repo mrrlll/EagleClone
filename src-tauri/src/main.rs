@@ -79,6 +79,11 @@ async fn tag_capture(cat: &Catalog, jobs: &JobManager, saved: &catalog::capture:
         Err(error) => jobs.warning(format!("設定を読めません: {error:#}")),
     }
 }
+/// アプリメニューの「終了」。✕はトレイへ隠すだけなので、こちらで本当に終える。
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
 #[tauri::command]
 async fn discard_screen_capture(id: String) {
     screenshot_capture::discard(&id).await;
@@ -1475,6 +1480,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(guard_plugins(tauri::generate_handler![
+            quit_app,
             prepare_clipboard_capture,
             prepare_screen_capture,
             discard_screen_capture,

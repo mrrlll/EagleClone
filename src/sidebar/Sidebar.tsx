@@ -143,7 +143,10 @@ export function Sidebar({
             clipboardCapture={clipboardCapture}
             screenshotCapture={screenshotCapture}
           />
-          <span className="toolbar-spacer" />
+          <h1 className="library-name">
+            <img className="brand-mark" src={appIcon} alt="" />
+            <span>EagleClone</span>
+          </h1>
           <button
             aria-label="参照フォルダを追加"
             title="参照元のフォルダを追加"
@@ -160,10 +163,6 @@ export function Sidebar({
             <Icon name="refresh" />
           </button>
         </div>
-        <h1 className="library-name">
-          <img className="brand-mark" src={appIcon} alt="" />
-          EagleClone
-        </h1>
         <nav
           className="sidebar-views"
           aria-label="ライブラリ"

@@ -5,6 +5,7 @@ import { invoke } from "./ipc";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useFolderCovers } from "./folderCovers";
 import { Icon } from "./Icon";
+import { DropButton } from "./Dragging";
 import { renameFolder, type createFolderPick } from "./rename/renameStore";
 import { InlineFolderName } from "./rename/InlineFolderName";
 import { renameDiskFolder } from "./rename/renameDiskFolder";
@@ -109,7 +110,9 @@ export function Subfolders({
                 />
               );
             return (
-              <button
+              <DropButton
+                type="button"
+                target={{ kind: "folder", value: folder.path }}
                 className={
                   picked === folder.path
                     ? "subfolder-card selected"
@@ -143,7 +146,7 @@ export function Subfolders({
                   {folder.files} 項目
                   {folder.subfolders > 0 && `、${folder.subfolders} サブフォルダー`}
                 </small>
-              </button>
+              </DropButton>
             );
           })}
         </div>

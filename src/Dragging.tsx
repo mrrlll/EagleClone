@@ -19,6 +19,7 @@ import type { ExplorerEdge, ExplorerPaneId } from "./explorer/explorerStore";
 export type DropTarget = {
   kind: "folder" | "collection" | "tag";
   value: string;
+  /** A whole-pane target only accepts files from another pane. */
   paneId?: ExplorerPaneId;
 };
 export type DragSource =

@@ -125,6 +125,8 @@ export function ExplorerPane({
     id: `asset-drop:${paneId}`,
     data: { target },
     collisionDetector: organizerCollision,
+    // Use the pane's location only when no folder card is under the pointer.
+    collisionPriority: 0,
     disabled: !split || hidden || !target,
     accept: (source) =>
       source.type === "asset" && source.data.paneId !== paneId,

@@ -719,6 +719,9 @@ summary {
   border-color: var(--selection-border);
   box-shadow: 0 0 0 1px var(--selection-border);
 }
+.subfolder-card[data-drop-target="true"] .folder-art {
+  border-color: var(--accent);
+}
 /* Picked like a file tile: the name is marked the same way. */
 .subfolder-card.selected strong {
   padding: 0 6px;

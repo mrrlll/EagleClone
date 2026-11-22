@@ -599,10 +599,14 @@ await withApp(
     };
     const text = (id) => browser.$(`#${id}`).getText();
     await frame().waitForDisplayed();
+    // The mounted panel can still show the previous asset while the
+    // debounced selection update reaches it.
     await browser.waitUntil(() =>
       inFrame(
         async () =>
-          (await text("media")) !== "" && (await text("popup")) !== "",
+          (await text("name")) === svgs[1].name &&
+          (await text("media")) !== "" &&
+          (await text("popup")) !== "",
       ),
     );
     const first = await inFrame(async () => ({

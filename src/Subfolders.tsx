@@ -92,6 +92,7 @@ export function Subfolders({
                   key={folder.path}
                   name={folder.name}
                   art={art}
+                  diskFolder={folder.path}
                   onSave={(name) =>
                     renameDiskFolder(qc, folder.path, name, (from, to) => {
                       onRenamed(from, to);
@@ -113,6 +114,7 @@ export function Subfolders({
               <DropButton
                 type="button"
                 target={{ kind: "folder", value: folder.path }}
+                data-disk-folder={folder.path}
                 className={
                   picked === folder.path
                     ? "subfolder-card selected"

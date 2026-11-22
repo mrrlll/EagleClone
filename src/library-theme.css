@@ -719,7 +719,8 @@ summary {
   border-color: var(--selection-border);
   box-shadow: 0 0 0 1px var(--selection-border);
 }
-.subfolder-card[data-drop-target="true"] .folder-art {
+.subfolder-card[data-drop-target="true"] .folder-art,
+.subfolder-card[data-external-drop-target] .folder-art {
   border-color: var(--accent);
 }
 /* Picked like a file tile: the name is marked the same way. */

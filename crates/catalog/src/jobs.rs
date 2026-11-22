@@ -21,6 +21,7 @@ use ts_rs::TS;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum JobRequest {
     Register { paths: Vec<String> },
+    RegisterToCollection { paths: Vec<String>, collection_id: String },
     Rescan,
     Refresh { ids: Vec<String> },
     Changes { paths: Vec<String> },
@@ -38,7 +39,7 @@ pub enum JobKind {
 impl JobRequest {
     fn kind(&self) -> JobKind {
         match self {
-            Self::Register { .. } => JobKind::Register,
+            Self::Register { .. } | Self::RegisterToCollection { .. } => JobKind::Register,
             Self::Rescan => JobKind::Rescan,
             Self::Refresh { .. } => JobKind::Refresh,
             Self::Changes { .. } => JobKind::Changes,
@@ -546,9 +547,12 @@ impl JobManager {
             }
         };
         self.edit(id, |j| j.state = JobState::Checking);
+        let registering = request.kind() == JobKind::Register;
         let mut scope = match request {
             JobRequest::Rescan => None,
-            JobRequest::Register { paths } | JobRequest::Changes { paths } => {
+            JobRequest::Register { paths }
+            | JobRequest::RegisterToCollection { paths, .. }
+            | JobRequest::Changes { paths } => {
                 Some(ReferenceScope::new(paths.iter().map(PathBuf::from)))
             }
             JobRequest::Refresh { ids } => {
@@ -567,7 +571,7 @@ impl JobManager {
             }
             JobRequest::Duplicates => unreachable!(),
         };
-        let source_recovery = if matches!(request, JobRequest::Register { .. }) {
+        let source_recovery = if registering {
             RecoveryReport::default()
         } else {
             self.catalog.recover_sources_scoped(scope.as_ref()).await?
@@ -624,16 +628,16 @@ impl JobManager {
         let started = crate::inbox::now_ms();
         let mut loose = HashSet::new();
         match request {
-            JobRequest::Register { paths } | JobRequest::Changes { paths } => {
+            JobRequest::Register { paths }
+            | JobRequest::RegisterToCollection { paths, .. }
+            | JobRequest::Changes { paths } => {
                 for raw in paths {
                     if cancel.load(Ordering::Relaxed) {
                         return Ok(());
                     }
                     match PathBuf::from(raw).canonicalize() {
                         Ok(path) => {
-                            let path = if path.is_dir()
-                                && matches!(request, JobRequest::Register { .. })
-                            {
+                            let path = if path.is_dir() && registering {
                                 match self.catalog.register_source(Path::new(raw)).await {
                                     Ok(path) => path,
                                     Err(error) => {
@@ -658,13 +662,13 @@ impl JobManager {
                                     continue;
                                 }
                             }
-                            if matches!(request, JobRequest::Register { .. }) && path.is_file() {
+                            if registering && path.is_file() {
                                 loose.insert(path.clone());
                             }
                             roots.push(path);
                         }
                         Err(error) => {
-                            if matches!(request, JobRequest::Register { .. }) {
+                            if registering {
                                 self.failure(id, raw.clone(), error.to_string());
                             }
                         }
@@ -791,6 +795,11 @@ impl JobManager {
         });
         let mut scheduled = HashSet::new();
         let mut tasks = tokio::task::JoinSet::new();
+        let collection_id = match request {
+            JobRequest::RegisterToCollection { collection_id, .. } => Some(collection_id),
+            _ => None,
+        };
+        let mut registered = Vec::new();
         // Visible images need not wait for the metadata pass over the whole library.
         for path in &files {
             if cancel.load(Ordering::Relaxed) {
@@ -798,12 +807,16 @@ impl JobManager {
             }
             match self.catalog.index(path.clone(), false).await {
                 Err(error) => self.failure(id, path.to_string_lossy().into(), format!("{error:#}")),
-                Ok(_) if loose.contains(path) => {
-                    if let Err(error) = self.catalog.enter_inbox(path, started).await {
-                        self.failure(id, path.to_string_lossy().into(), format!("{error:#}"));
+                Ok(_) => {
+                    if collection_id.is_some() {
+                        registered.push(path);
+                    }
+                    if loose.contains(path) {
+                        if let Err(error) = self.catalog.enter_inbox(path, started).await {
+                            self.failure(id, path.to_string_lossy().into(), format!("{error:#}"));
+                        }
                     }
                 }
-                Ok(_) => {}
             }
             self.edit(id, |j| j.done += 1);
             while tasks.len() < 2 {
@@ -827,6 +840,25 @@ impl JobManager {
             }
             while let Some(result) = tasks.try_join_next() {
                 self.rendered(id, result);
+            }
+        }
+        if let Some(collection_id) = collection_id {
+            let mut asset_ids = Vec::new();
+            for chunk in registered.chunks(400) {
+                let mut query = sqlx::QueryBuilder::new(
+                    "SELECT id FROM assets WHERE missing=0 AND deleted_ms IS NULL AND purged=0 AND path IN (",
+                );
+                let mut list = query.separated(",");
+                for path in chunk {
+                    list.push_bind(path.to_string_lossy().into_owned());
+                }
+                query.push(")");
+                asset_ids.extend(query.build_query_scalar::<String>().fetch_all(&self.catalog.db).await?);
+            }
+            if !asset_ids.is_empty() {
+                self.catalog
+                    .assign_collection(collection_id.clone(), asset_ids, false)
+                    .await?;
             }
         }
         self.edit(id, |j| j.state = JobState::Rendering);

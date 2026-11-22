@@ -483,7 +483,11 @@ async fn execute_operation(
     id: String,
 ) -> Result<OperationPlan, AppError> {
     let plan = cat.execute_operation(&id).await.map_err(command_error)?;
-    let paths = plan.items.iter().filter_map(|i| i.target.clone()).collect();
+    let paths = if plan.kind == "move" {
+        cat.move_change_paths(&id).await.map_err(command_error)?
+    } else {
+        plan.items.iter().filter_map(|i| i.target.clone()).collect()
+    };
     jobs.submit(JobRequest::Changes { paths })
         .map_err(command_error)?;
     Ok(plan)
@@ -1181,9 +1185,13 @@ async fn sources(cat: State<'_, SharedCatalog>) -> Result<Vec<Source>, AppError>
 async fn register_sources(
     jobs: State<'_, Arc<JobManager>>,
     paths: Vec<String>,
+    collection_id: Option<String>,
 ) -> Result<String, AppError> {
-    jobs.submit(JobRequest::Register { paths })
-        .map_err(command_error)
+    let request = match collection_id {
+        Some(collection_id) => JobRequest::RegisterToCollection { paths, collection_id },
+        None => JobRequest::Register { paths },
+    };
+    jobs.submit(request).map_err(command_error)
 }
 #[tauri::command]
 async fn source_removal(

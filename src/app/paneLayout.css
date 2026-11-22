@@ -172,7 +172,7 @@
 }
 
 .explorer-drop-zones:has([data-drop-target])::before,
-.explorer-slot:has(> .folder-view[data-drop-target])::after {
+.explorer-slot:has(> .folder-view[data-drop-target], > .folder-view[data-external-drop-target])::after {
   position: absolute;
   z-index: 3;
   inset: 0;

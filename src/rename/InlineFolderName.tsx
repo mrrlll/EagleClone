@@ -3,11 +3,13 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 export function InlineFolderName({
   name,
   art,
+  diskFolder,
   onSave,
   onClose,
 }: {
   name: string;
   art: ReactNode;
+  diskFolder?: string;
   onSave: (name: string) => Promise<void>;
   onClose: () => void;
 }) {
@@ -66,7 +68,10 @@ export function InlineFolderName({
   }
 
   return (
-    <div className="subfolder-card selected subfolder-card--editing">
+    <div
+      className="subfolder-card selected subfolder-card--editing"
+      data-disk-folder={diskFolder}
+    >
       {art}
       <input
         ref={field}

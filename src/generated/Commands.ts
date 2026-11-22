@@ -128,7 +128,7 @@ export type Commands = {
   read_text_file: { args: { id: string }; result: TextFile; error: AppError };
   recent_duplicates: { args: { id: string }; result: Array<Asset>; error: never };
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
-  register_sources: { args: { paths: Array<string> }; result: string; error: AppError };
+  register_sources: { args: { paths: Array<string>; collectionId?: string | null }; result: string; error: AppError };
   related_tags: { args: { tags: Array<string> }; result: Array<string>; error: AppError };
   reload_plugins: { args: Record<string, never>; result: PluginList; error: AppError };
   remove_plugin: { args: { id: string }; result: PluginList; error: AppError };

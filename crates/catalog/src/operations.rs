@@ -8,9 +8,15 @@ use std::{
 };
 use ts_rs::TS;
 
+mod external_move;
+
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OperationRequest {
+    MovePaths {
+        paths: Vec<String>,
+        directory: String,
+    },
     MoveSelection {
         selection: crate::selection::Selection,
         directory: String,
@@ -87,21 +93,38 @@ struct JournalItem {
     #[serde(default)]
     trash_confirmed: bool,
     merge_target: Option<Asset>,
+    #[serde(default)]
+    external: Option<ExternalMove>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ExternalMove {
+    directory: bool,
+    catalogued: bool,
+    destination_identity: Option<String>,
 }
 
 fn fingerprint(path: &Path) -> Result<Fingerprint> {
+    path_fingerprint(path, false)
+}
+
+fn path_fingerprint(path: &Path, directory: bool) -> Result<Fingerprint> {
     ensure!(
         !storage::is_recycle_path(path),
         "ごみ箱内のファイルは操作できません。先に復元してください"
     );
     let meta = std::fs::symlink_metadata(path)?;
     ensure!(
-        meta.is_file() && !meta.file_type().is_symlink(),
-        "通常のファイルのみ操作できます"
+        if directory {
+            crate::sources::plain_directory(path)
+        } else {
+            meta.is_file() && !meta.file_type().is_symlink()
+        },
+        "通常のファイルまたはフォルダのみ操作できます"
     );
     let identity = storage::identity(path);
     Ok(Fingerprint {
-        hash: if identity.is_none() {
+        hash: if identity.is_none() && !directory {
             Some(digest(path)?)
         } else {
             None
@@ -349,6 +372,22 @@ impl Catalog {
         }
         Ok(plans)
     }
+    pub async fn move_change_paths(&self, id: &str) -> Result<Vec<String>> {
+        // The dialog only fetches the first page of the operation. The scan
+        // also needs old paths to follow any registered directory that moved.
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT payload FROM operation_items WHERE operation_id=?")
+                .bind(id)
+                .fetch_all(&self.db)
+                .await?;
+        let mut paths = Vec::new();
+        for payload in rows {
+            let item: JournalItem = serde_json::from_str(&payload)?;
+            paths.push(item.public.source);
+            paths.extend(item.public.target);
+        }
+        Ok(paths)
+    }
     pub async fn cancel_operation(&self, id: &str) -> Result<()> {
         let _guard = self.mutation_gate.write().await;
         let plan = self.operation(id).await?;
@@ -379,7 +418,11 @@ impl Catalog {
     }
     pub async fn plan_operation(&self, request: OperationRequest) -> Result<OperationPlan> {
         let _guard = self.mutation_gate.read().await;
+        if let OperationRequest::MovePaths { paths, directory } = request {
+            return self.plan_move_paths(paths, directory).await;
+        }
         let (kind, ids, destination, filename) = match &request {
+            OperationRequest::MovePaths { .. } => unreachable!(),
             OperationRequest::MoveSelection {
                 selection,
                 directory,
@@ -543,8 +586,12 @@ impl Catalog {
                 staging_identity: None,
                 trash_confirmed: false,
                 merge_target,
+                external: None,
             });
         }
+        self.store_operation(kind, planned).await
+    }
+    async fn store_operation(&self, kind: &str, planned: Vec<JournalItem>) -> Result<OperationPlan> {
         let id = uuid::Uuid::new_v4().to_string();
         let mut tx = self.db.begin().await?;
         sqlx::query("INSERT INTO operations VALUES(?,?,?,?)")
@@ -597,7 +644,10 @@ impl Catalog {
                 continue;
             }
             let result = self.execute_item(id, ordinal, &plan.kind, &mut item).await;
-            if result.is_ok() && plan.kind == "move" {
+            if result.is_ok()
+                && plan.kind == "move"
+                && item.external.as_ref().is_none_or(|entry| entry.catalogued)
+            {
                 self.moved_out_of_inbox(&item.public.asset_id).await?;
             }
             if let Err(error) = result {
@@ -619,6 +669,9 @@ impl Catalog {
         kind: &str,
         item: &mut JournalItem,
     ) -> Result<()> {
+        if let Some(external) = item.external.clone() {
+            return self.execute_move_path(id, ordinal, item, external).await;
+        }
         let source = PathBuf::from(&item.public.source);
         let target = item.public.target.as_ref().map(PathBuf::from);
         let current = self.asset(&item.public.asset_id).await?;

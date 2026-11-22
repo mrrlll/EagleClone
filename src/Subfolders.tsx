@@ -74,6 +74,7 @@ export function Subfolders({
             <DropButton
               type="button"
               target={{ kind: "folder", value: folder.path }}
+              data-disk-folder={folder.path}
               className={
                 picked === folder.path
                   ? "subfolder-card selected"

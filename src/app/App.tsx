@@ -11,7 +11,6 @@ import {
   useCallback,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -81,6 +80,7 @@ import { useDismissMenus } from "./useDismissMenus";
 import { locationTitle } from "./useLibraryLocation";
 import { ExplorerPane } from "../explorer/ExplorerPane";
 import { useCreateExplorerFolder } from "../explorer/useCreateExplorerFolder";
+import { useExternalFileDrop } from "../explorer/useExternalFileDrop";
 import {
   useExplorerStore,
   type ExplorerPaneId,
@@ -567,10 +567,10 @@ export function App() {
     void qc.invalidateQueries({ queryKey: ["jobs"] });
     return jobId;
   };
-  async function register(paths: string[]) {
+  async function register(paths: string[], collectionId?: string) {
     setBusy(true);
     try {
-      await invoke("register_sources", { paths });
+      await invoke("register_sources", { paths, collectionId });
       await qc.invalidateQueries();
     } catch (e) {
       setError(String(e));
@@ -578,25 +578,30 @@ export function App() {
       setBusy(false);
     }
   }
-  useEffect(() => {
-    let cleanup: (() => void) | undefined;
-    let disposed = false;
-    getCurrentWebview()
-      .onDragDropEvent((e) => {
-        // Our own files dragged out and dropped back here are not new sources.
-        if (e.payload.type === "drop" && !outbound.current)
-          void register(e.payload.paths);
-      })
-      .then((u) => {
-        if (disposed) u();
-        else cleanup = u;
-      })
-      .catch((e) => setError(String(e)));
-    return () => {
-      disposed = true;
-      cleanup?.();
-    };
-  }, []);
+  const planningExternalDrop = useRef(false);
+  useExternalFileDrop(
+    () =>
+      outbound.current ||
+      busy ||
+      planningExternalDrop.current ||
+      !!document.querySelector('[role="dialog"]'),
+    async (paths, target) => {
+      if (!("directory" in target)) {
+        await register(paths, target.collectionId);
+        return;
+      }
+      planningExternalDrop.current = true;
+      try {
+        setDropPlan(
+          await invoke("plan_operation", {
+            request: { kind: "move_paths", paths, directory: target.directory },
+          }),
+        );
+      } finally {
+        planningExternalDrop.current = false;
+      }
+    },
+  );
   const previewItems = previewPane?.items ?? emptyAssets;
   useEffect(() => {
     function refresh(current: Asset | null) {

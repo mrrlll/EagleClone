@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { DropButton } from "../Dragging";
 import { collectionAncestors, FolderSymbol } from "../folderAppearance";
 import type { Collection } from "../generated/Collection";
 import { invoke } from "../ipc";
@@ -54,8 +55,9 @@ export function CollectionSubfolders({
         </summary>
         <div className="subfolder-grid">
           {children.map((collection) => (
-            <button
+            <DropButton
               type="button"
+              target={{ kind: "collection", value: collection.id }}
               key={collection.id}
               className={`subfolder-card${picked === collection.id ? " selected" : ""}`}
               aria-label={`${collection.name}を開く`}
@@ -78,7 +80,7 @@ export function CollectionSubfolders({
                 />
               </span>
               <strong>{collection.name}</strong>
-            </button>
+            </DropButton>
           ))}
         </div>
       </details>

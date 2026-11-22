@@ -4,9 +4,9 @@ import { useFolderAppearance } from "../folderAppearance";
 import { useFolderCovers } from "../folderCovers";
 import { useFolderSubfolders } from "../folderSubfolders";
 
-/** What 「名前を変更」 (F2) is renaming: a file or a real folder. */
 export type RenameRequest =
-  { kind: "file"; asset: Asset } | { kind: "folder"; path: string };
+  | { kind: "file"; asset: Asset }
+  | { kind: "folder"; path: string };
 
 export const useRename = create<{ request: RenameRequest | null }>(() => ({
   request: null,
@@ -53,6 +53,12 @@ export function followRenamedFolder(from: string, to: string) {
 
 /** The subfolder card picked with a single click (Explorer-like). */
 export const createFolderPick = () =>
-  create<{ path: string | null }>(() => ({
+  create<{
+    path: string | null;
+    collectionId: string | null;
+    editing: string | null;
+  }>(() => ({
     path: null,
+    collectionId: null,
+    editing: null,
   }));

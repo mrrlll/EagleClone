@@ -16,6 +16,11 @@ pub struct FolderEntry {
     pub previews: Vec<String>,
 }
 
+/// Keep the unsuffixed name first, then use Explorer's numbering.
+pub(crate) fn folder_name_candidates(name: &str) -> impl Iterator<Item = String> + '_ {
+    std::iter::once(name.to_owned()).chain((2..).map(move |n| format!("{name} ({n})")))
+}
+
 /// A plain (not linked) directory outside the app's own folder.
 fn plain_dir(path: &std::path::Path, directory: &std::path::Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
@@ -234,13 +239,40 @@ impl Catalog {
    let path=original.canonicalize()?;let roots=self.active_source_paths().await?;
    ensure!(path.is_dir() && roots.iter().any(|root|path.starts_with(root)) && !path.starts_with(&self.directory),"登録済みフォルダの中から選んでください");Ok(path)
  }
- pub async fn create_subfolder(&self,parent:String,name:String)->Result<FolderEntry>{
-   let _write=self.mutation_gate.write().await;
-   crate::operations::validate_filename(&name)?;
-   let parent=self.validated_folder(parent).await?;let target=parent.join(&name);
-   tokio::fs::create_dir(&target).await?;
-   Ok(FolderEntry{path:target.to_string_lossy().into(),name,has_children:false,subfolders:0,files:0,previews:vec![]})
- }
+    pub async fn create_subfolder(&self, parent: String, name: String) -> Result<FolderEntry> {
+        self.create_subfolder_with_numbering(parent, name, false).await
+    }
+
+    pub async fn create_subfolder_with_numbering(
+        &self,
+        parent: String,
+        name: String,
+        unique_name: bool,
+    ) -> Result<FolderEntry> {
+        let _write = self.mutation_gate.write().await;
+        let parent = self.validated_folder(parent).await?;
+        // create_dir reserves the name on disk, including when another program
+        // is creating folders at the same time.
+        for candidate in folder_name_candidates(&name) {
+            crate::operations::validate_filename(&candidate)?;
+            let target = parent.join(&candidate);
+            match tokio::fs::create_dir(&target).await {
+                Ok(()) => {
+                    return Ok(FolderEntry {
+                        path: target.to_string_lossy().into(),
+                        name: candidate,
+                        has_children: false,
+                        subfolders: 0,
+                        files: 0,
+                        previews: vec![],
+                    });
+                }
+                Err(error) if unique_name && error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        unreachable!("folder name candidates are unbounded")
+    }
  /// Renames a real folder inside a registered folder (or a registered folder
  /// itself) on disk. The library follows it the way it follows a folder
  /// renamed in Explorer: the caller hands both paths to a change job, which

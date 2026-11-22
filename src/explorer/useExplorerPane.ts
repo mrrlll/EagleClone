@@ -425,7 +425,7 @@ export function useExplorerPane(
   }
   // Picking a file drops the picked subfolder card, as in Explorer.
   useEffect(() => {
-    if (selected) useFolderPick.setState({ path: null });
+    if (selected) useFolderPick.setState({ path: null, collectionId: null });
   }, [selected]);
 
   return {

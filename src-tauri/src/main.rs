@@ -678,8 +678,9 @@ async fn create_subfolder(
     cat: State<'_, SharedCatalog>,
     parent: String,
     name: String,
+    unique_name: Option<bool>,
 ) -> Result<catalog::navigation::FolderEntry, AppError> {
-    cat.create_subfolder(parent, name)
+    cat.create_subfolder_with_numbering(parent, name, unique_name.unwrap_or(false))
         .await
         .map_err(command_error)
 }
@@ -1130,8 +1131,19 @@ async fn asset_collections(
 async fn save_collection(
     cat: State<'_, SharedCatalog>,
     collection: Collection,
+    unique_name: Option<bool>,
 ) -> Result<Collection, AppError> {
-    cat.save_collection(collection).await.map_err(command_error)
+    cat.save_collection_with_numbering(collection, unique_name.unwrap_or(false))
+        .await
+        .map_err(command_error)
+}
+#[tauri::command]
+async fn rename_collection(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    name: String,
+) -> Result<(), AppError> {
+    cat.rename_collection(id, name).await.map_err(command_error)
 }
 #[tauri::command]
 async fn assign_collection(
@@ -1574,6 +1586,7 @@ fn main() {
             count_assets,
             asset_collections,
             save_collection,
+            rename_collection,
             assign_collection,
             delete_collection,
             find_duplicates,

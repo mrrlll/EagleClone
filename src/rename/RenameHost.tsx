@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { NameDialog, stemEnd } from "../NameDialog";
 import type { Asset } from "../generated/Asset";
-import { followRenamedFolder, isUnder, useRename } from "./renameStore";
+import { useRename } from "./renameStore";
+import { renameDiskFolder } from "./renameDiskFolder";
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 const extension = (name: string) => name.slice(stemEnd(name)).toLowerCase();
@@ -81,22 +82,10 @@ export function RenameHost({
         title: "フォルダの名前を変更",
         value: fileName(path),
         action: "変更",
+        preserveWhitespace: true,
         description:
           "ディスク上のフォルダ名を変更します。中のファイルのタグ・メモ・評価・フォルダへの所属はそのまま残ります。",
-        submit: async (name) => {
-          const renamed = await invoke("rename_folder", { path, name });
-          if (renamed === path) return;
-          followRenamedFolder(path, renamed);
-          // Lists of the old path would only fail (and be retried): drop them.
-          qc.removeQueries({
-            predicate: (q) =>
-              q.queryKey.some(
-                (part) => typeof part === "string" && isUnder(part, path),
-              ),
-          });
-          onFolderRenamed(path, renamed);
-          void qc.invalidateQueries();
-        },
+        submit: (name) => renameDiskFolder(qc, path, name, onFolderRenamed),
       }}
     />
   );

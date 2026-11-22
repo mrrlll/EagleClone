@@ -18,6 +18,8 @@ import { ExplorerDropZones } from "./ExplorerDropZones";
 import type { ExplorerPaneModel } from "./useExplorerPane";
 import type { Asset } from "../generated/Asset";
 import type { FolderControls } from "../ContextActions";
+import type { Collection } from "../generated/Collection";
+import { CollectionSubfolders } from "./CollectionSubfolders";
 
 interface Props {
   paneId: ExplorerPaneId;
@@ -35,6 +37,10 @@ interface Props {
   onInspectDuplicate: (id: string) => Promise<void>;
   onChooseFolder: () => void;
   onOpenFolder: (path: string, recursive?: boolean) => void;
+  onFolderRenamed: (from: string, to: string) => void;
+  onOpenCollection: (collection: Collection) => void;
+  onCollectionContext: (event: React.MouseEvent, collection: Collection) => void;
+  onEmptyContext: (event: React.MouseEvent) => void;
   onFolderContext: (
     event: React.MouseEvent,
     path: string,
@@ -63,6 +69,10 @@ export function ExplorerPane({
   onInspectDuplicate,
   onChooseFolder,
   onOpenFolder,
+  onFolderRenamed,
+  onOpenCollection,
+  onCollectionContext,
+  onEmptyContext,
   onFolderContext,
   onFileContext,
   onPreview,
@@ -99,6 +109,10 @@ export function ExplorerPane({
   const { sort, descending } = pane;
   const title = locationTitle(library.location);
   const activate = () => useExplorerStore.getState().activate(paneId);
+  const clearAssetPick = () => {
+    selectionStore.getState().clear();
+    setSelected(null);
+  };
   const target: DropTarget | undefined =
     libraryView !== "all" || tag
       ? undefined
@@ -126,6 +140,21 @@ export function ExplorerPane({
       ref={root}
       onPointerDownCapture={activate}
       onFocusCapture={activate}
+      onContextMenu={(event) => {
+        const target = event.target;
+        if (
+          !event.defaultPrevented &&
+          target instanceof Element &&
+          target.closest(".folder-view, .tag-manager") &&
+          event.currentTarget.contains(target) &&
+          !target.closest(
+            "button, input, select, textarea, summary, a, label, .tile, .asset-list-header",
+          )
+        ) {
+          activate();
+          onEmptyContext(event);
+        }
+      }}
     >
       {split && (
         <header className="explorer-pane-header">
@@ -184,11 +213,18 @@ export function ExplorerPane({
             recursive={includeSubfolders}
             onRecursiveChange={(next) => onOpenFolder(source, next)}
             onOpen={(path) => onOpenFolder(path)}
-            onPick={() => {
-              selectionStore.getState().clear();
-              setSelected(null);
-            }}
+            onPick={clearAssetPick}
             onContextMenu={onFolderContext}
+            onRenamed={onFolderRenamed}
+          />
+        )}
+        {collection && !collection.filter && !tag && libraryView === "all" && (
+          <CollectionSubfolders
+            parentId={collection.id}
+            useFolderPick={useFolderPick}
+            onPick={clearAssetPick}
+            onOpen={onOpenCollection}
+            onContextMenu={onCollectionContext}
           />
         )}
         {source && (

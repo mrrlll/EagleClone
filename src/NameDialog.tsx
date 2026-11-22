@@ -9,6 +9,7 @@ export type NameRequest = {
   action?: string;
   /** Selects the name without its extension, as Explorer does for files. */
   selectStem?: boolean;
+  preserveWhitespace?: boolean;
   submit: (name: string) => Promise<void>;
 };
 
@@ -62,7 +63,7 @@ export function NameDialog({
               setBusy(true);
               setError("");
               void request
-                .submit(value.trim())
+                .submit(request.preserveWhitespace ? value : value.trim())
                 .then(onClose)
                 .catch((e) => setError(String(e?.message ?? e)))
                 .finally(() => setBusy(false));

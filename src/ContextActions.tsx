@@ -36,6 +36,7 @@ export type ContextTarget = (
   | FileTarget
   | { kind: "folder"; path: string; controls?: FolderControls }
   | { kind: "collection"; collection: Collection }
+  | { kind: "explorer"; title: string; action: MenuItem }
 ) & { x: number; y: number };
 export type FileAction = {
   asset: Asset;
@@ -148,7 +149,10 @@ export function ContextActions({
   };
   let title = "",
     groups: MenuItem[][] = [];
-  if (target?.kind === "file") {
+  if (target?.kind === "explorer") {
+    title = target.title;
+    groups = [[target.action]];
+  } else if (target?.kind === "file") {
     const { asset, selection, count } = target;
     const single = count === 1;
     const operation = (kind: FileAction["kind"]) =>

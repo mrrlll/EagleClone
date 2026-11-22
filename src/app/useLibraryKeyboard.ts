@@ -24,6 +24,8 @@ export function useLibraryKeyboard({
   rate,
   onSelectAll,
   getPickedFolder,
+  createFolder,
+  createFolderNeedsListFocus,
   paneElement,
   canvasElement,
   random,
@@ -58,6 +60,8 @@ export function useLibraryKeyboard({
   rate: (rating: number) => void;
   onSelectAll: () => void;
   getPickedFolder: () => string | null;
+  createFolder: () => void;
+  createFolderNeedsListFocus: boolean;
   paneElement: RefObject<HTMLElement | null>;
   canvasElement: () => HTMLDivElement | null;
   random: boolean;
@@ -179,6 +183,16 @@ export function useLibraryKeyboard({
       return;
     }
     if (editing) return;
+    if (matchesShortcut("newFolder", e)) {
+      if (
+        !createFolderNeedsListFocus ||
+        paneElement.current?.contains(element)
+      ) {
+        e.preventDefault();
+        createFolder();
+      }
+      return;
+    }
     if (selectedCount > 0 && canvasElement()?.contains(element)) {
       const field = matchesShortcut("inspectorTags", e)
         ? "tags"

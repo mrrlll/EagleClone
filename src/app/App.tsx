@@ -32,6 +32,7 @@ import { AudioPlayer } from "../AudioPlayer";
 import { useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
 import { matchesShortcut, menuAction } from "../actions";
+import { runMenuAction } from "../menuSearch";
 import { WindowControls } from "../WindowControls";
 import type { InspectorField } from "../inspector/sectionOrder";
 import type { AnnotationTarget } from "../inspector/InspectorExtras";
@@ -79,6 +80,7 @@ import { usePluginBridge } from "./usePluginBridge";
 import { useDismissMenus } from "./useDismissMenus";
 import { locationTitle } from "./useLibraryLocation";
 import { ExplorerPane } from "../explorer/ExplorerPane";
+import { useCreateExplorerFolder } from "../explorer/useCreateExplorerFolder";
 import {
   useExplorerStore,
   type ExplorerPaneId,
@@ -294,6 +296,7 @@ export function App() {
       : null;
   const inlinePreview = preview;
   const splitView = !!inlinePreview && paneLayout === "four";
+  const newFolderAction = useCreateExplorerFolder(!!inlinePreview && !splitView);
   function closePreviewForNavigation() {
     closeOverlay();
     if (!splitView) closePreview();
@@ -511,6 +514,18 @@ export function App() {
     controls?: FolderControls,
   ) {
     setContext({ kind: "folder", path, controls, ...menuPoint(event) });
+  }
+  function onFolderRenamed(from: string, to: string) {
+    const state = useExplorerStore.getState();
+    // The folder being shown (or one inside it) follows the new name.
+    for (const { id, location, folderPick } of state.panes) {
+      if (folderPick.getState().path === from)
+        folderPick.setState({ path: to });
+      if (location.source && isUnder(location.source, from))
+        state.updatePane(id, {
+          location: { ...location, source: movedPath(location.source, from, to) },
+        });
+    }
   }
   function previewAsset(asset: Asset, pane = explorer) {
     pane.setSelected(asset);
@@ -753,6 +768,8 @@ export function App() {
     rate,
     onSelectAll: () => selectionStore.getState().all(scope, request),
     getPickedFolder: () => useFolderPick.getState().path,
+    createFolder: () => runMenuAction(newFolderAction(explorer), setError),
+    createFolderNeedsListFocus: paneLayout === "four" || !!explorerSplit,
     paneElement: explorer.root,
     canvasElement: () => explorer.canvas.current?.element() ?? null,
     random,
@@ -1133,7 +1150,27 @@ export function App() {
                       closePreviewForNavigation();
                       pane.openFolder(path, recursive);
                     }}
+                    onOpenCollection={(collection) => {
+                      closePreviewForNavigation();
+                      pane.library.openCollection(collection);
+                    }}
+                    onCollectionContext={(event, collection) =>
+                      setContext({
+                        kind: "collection",
+                        collection,
+                        ...menuPoint(event),
+                      })
+                    }
+                    onEmptyContext={(event) =>
+                      setContext({
+                        kind: "explorer",
+                        title: locationTitle(pane.library.location),
+                        action: newFolderAction(pane),
+                        ...menuPoint(event),
+                      })
+                    }
                     onFolderContext={folderContext}
+                    onFolderRenamed={onFolderRenamed}
                     onFileContext={(event, asset, index) =>
                       fileContext(event, asset, index, pane)
                     }
@@ -1348,6 +1385,7 @@ export function App() {
                     : null,
                 actions: [
                   settingsAction,
+                  newFolderAction(explorer),
                   {
                     ...menuAction("search", () => {
                       requestAnimationFrame(focusSearch);
@@ -1478,15 +1516,7 @@ export function App() {
           if (preview?.id === asset.id) setPreview(asset);
           if (overlay?.id === asset.id) setOverlay(asset);
         }}
-        onFolderRenamed={(from, to) => {
-          // The folder being shown (or one inside it) follows the new name.
-          for (const { id } of panes) {
-            const { library } = explorers[id];
-            const { source } = library.location;
-            if (source && isUnder(source, from))
-              library.replaceSource(movedPath(source, from, to));
-          }
-        }}
+        onFolderRenamed={onFolderRenamed}
       />
       <ToastStack />
       {trashMenu && (

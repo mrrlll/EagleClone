@@ -37,6 +37,7 @@ interface Props {
   onInspectDuplicate: (id: string) => Promise<void>;
   onChooseFolder: () => void;
   onOpenFolder: (path: string, recursive?: boolean) => void;
+  onFolderRenamed: (from: string, to: string) => void;
   onOpenCollection: (collection: Collection) => void;
   onCollectionContext: (event: React.MouseEvent, collection: Collection) => void;
   onEmptyContext: (event: React.MouseEvent) => void;
@@ -68,6 +69,7 @@ export function ExplorerPane({
   onInspectDuplicate,
   onChooseFolder,
   onOpenFolder,
+  onFolderRenamed,
   onOpenCollection,
   onCollectionContext,
   onEmptyContext,
@@ -213,6 +215,7 @@ export function ExplorerPane({
             onOpen={(path) => onOpenFolder(path)}
             onPick={clearAssetPick}
             onContextMenu={onFolderContext}
+            onRenamed={onFolderRenamed}
           />
         )}
         {collection && !collection.filter && !tag && libraryView === "all" && (

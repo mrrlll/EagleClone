@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collectionAncestors, FolderSymbol } from "../folderAppearance";
 import type { Collection } from "../generated/Collection";
 import { invoke } from "../ipc";
 import type { createFolderPick } from "../rename/renameStore";
+import { InlineFolderName } from "../rename/InlineFolderName";
 
 export function CollectionSubfolders({
   parentId,
@@ -18,16 +19,18 @@ export function CollectionSubfolders({
   onOpen: (collection: Collection) => void;
   onContextMenu: (event: React.MouseEvent, collection: Collection) => void;
 }) {
+  const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ["collections"],
     queryFn: () => invoke("collections"),
   });
   const picked = useFolderPick((s) => s.collectionId);
+  const editing = useFolderPick((s) => s.editing);
   const section = useRef<HTMLDetailsElement>(null);
   const children = data?.filter((c) => c.parent_id === parentId && !c.filter);
   const hasPick = children?.some((child) => child.id === picked);
   useEffect(
-    () => () => useFolderPick.setState({ collectionId: null }),
+    () => () => useFolderPick.setState({ collectionId: null, editing: null }),
     [useFolderPick, parentId],
   );
   useEffect(() => {
@@ -53,23 +56,8 @@ export function CollectionSubfolders({
           サブフォルダー <small>({children.length})</small>
         </summary>
         <div className="subfolder-grid">
-          {children.map((collection) => (
-            <button
-              type="button"
-              key={collection.id}
-              className={`subfolder-card${picked === collection.id ? " selected" : ""}`}
-              aria-label={`${collection.name}を開く`}
-              aria-pressed={picked === collection.id}
-              onClick={(event) => {
-                if (event.detail === 0) onOpen(collection);
-                else pick(collection.id);
-              }}
-              onDoubleClick={() => onOpen(collection)}
-              onContextMenu={(event) => {
-                pick(collection.id);
-                onContextMenu(event, collection);
-              }}
-            >
+          {children.map((collection) => {
+            const art = (
               <span className="folder-art">
                 <FolderSymbol
                   id={`collection:${collection.id}`}
@@ -77,9 +65,46 @@ export function CollectionSubfolders({
                   fallback="collection"
                 />
               </span>
-              <strong>{collection.name}</strong>
-            </button>
-          ))}
+            );
+            if (editing === collection.id)
+              return (
+                <InlineFolderName
+                  key={collection.id}
+                  name={collection.name}
+                  art={art}
+                  onSave={async (name) => {
+                    await invoke("rename_collection", { id: collection.id, name });
+                    await qc.invalidateQueries({ queryKey: ["collections"] });
+                  }}
+                  onClose={() =>
+                    useFolderPick.setState((state) =>
+                      state.editing === collection.id ? { editing: null } : state,
+                    )
+                  }
+                />
+              );
+            return (
+              <button
+                type="button"
+                key={collection.id}
+                className={`subfolder-card${picked === collection.id ? " selected" : ""}`}
+                aria-label={`${collection.name}を開く`}
+                aria-pressed={picked === collection.id}
+                onClick={(event) => {
+                  if (event.detail === 0) onOpen(collection);
+                  else pick(collection.id);
+                }}
+                onDoubleClick={() => onOpen(collection)}
+                onContextMenu={(event) => {
+                  pick(collection.id);
+                  onContextMenu(event, collection);
+                }}
+              >
+                {art}
+                <strong>{collection.name}</strong>
+              </button>
+            );
+          })}
         </div>
       </details>
     </div>

@@ -133,6 +133,7 @@ export type Commands = {
   reload_plugins: { args: Record<string, never>; result: PluginList; error: AppError };
   remove_plugin: { args: { id: string }; result: PluginList; error: AppError };
   remove_source: { args: { path: string }; result: number; error: AppError };
+  rename_collection: { args: { id: string; name: string }; result: void; error: AppError };
   rename_folder: { args: { path: string; name: string }; result: string; error: AppError };
   rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
   reorder_tag_groups: { args: { ids: Array<string> }; result: void; error: AppError };

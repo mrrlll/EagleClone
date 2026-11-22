@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderSymbol } from "./folderAppearance";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useFolderCovers } from "./folderCovers";
 import { Icon } from "./Icon";
 import { renameFolder, type createFolderPick } from "./rename/renameStore";
+import { InlineFolderName } from "./rename/InlineFolderName";
+import { renameDiskFolder } from "./rename/renameDiskFolder";
+import type { FolderEntry } from "./generated/FolderEntry";
 export function Subfolders({
   path,
   recursive,
@@ -14,6 +17,7 @@ export function Subfolders({
   onOpen,
   onPick,
   onContextMenu,
+  onRenamed,
 }: {
   path: string;
   /** Files in the subfolders are listed too (saved per folder). */
@@ -24,17 +28,23 @@ export function Subfolders({
   /** A card was picked with a click: the file selection is cleared. */
   onPick?: () => void;
   onContextMenu?: (event: React.MouseEvent, path: string) => void;
+  onRenamed: (from: string, to: string) => void;
 }) {
+  const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["folders", path],
     queryFn: () => invoke("list_folders", { path }),
     staleTime: 30000,
   });
   const picked = useFolderPick((s) => s.path);
+  const editing = useFolderPick((s) => s.editing);
   const section = useRef<HTMLDetailsElement>(null);
   const hasPick = query.data?.some((folder) => folder.path === picked);
   // A pick belongs to the folder being shown.
-  useEffect(() => () => useFolderPick.setState({ path: null }), [path]);
+  useEffect(
+    () => () => useFolderPick.setState({ path: null, editing: null }),
+    [path, useFolderPick],
+  );
   useEffect(() => {
     if (!hasPick || !section.current) return;
     section.current.open = true;
@@ -69,45 +79,73 @@ export function Subfolders({
           サブフォルダー <small>({query.data.length})</small>
         </summary>
         <div className="subfolder-grid">
-          {query.data.map((folder) => (
-            <button
-              className={
-                picked === folder.path
-                  ? "subfolder-card selected"
-                  : "subfolder-card"
-              }
-              key={folder.path}
-              aria-label={`${folder.name}を開く`}
-              aria-pressed={picked === folder.path}
-              title={`${folder.path}\nダブルクリックまたは Enter で開く、F2 で名前を変更`}
-              onDoubleClick={() => onOpen(folder.path)}
-              onContextMenu={(event) => {
-                pick(folder.path);
-                onContextMenu?.(event, folder.path);
-              }}
-              // Enter (a click without a pointer) opens; a click picks.
-              onClick={(event) => {
-                if (event.detail === 0) onOpen(folder.path);
-                else pick(folder.path);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "F2") {
-                  event.preventDefault();
-                  pick(folder.path);
-                  renameFolder(folder.path);
-                }
-              }}
-            >
+          {query.data.map((folder) => {
+            const art = (
               <span className="folder-art">
                 <FolderCover path={folder.path} previews={folder.previews} />
               </span>
-              <strong>{folder.name}</strong>
-              <small>
-                {folder.files} 項目
-                {folder.subfolders > 0 && `、${folder.subfolders} サブフォルダー`}
-              </small>
-            </button>
-          ))}
+            );
+            if (editing === folder.path)
+              return (
+                <InlineFolderName
+                  key={folder.path}
+                  name={folder.name}
+                  art={art}
+                  onSave={(name) =>
+                    renameDiskFolder(qc, folder.path, name, (from, to) => {
+                      onRenamed(from, to);
+                      qc.setQueryData<FolderEntry[]>(["folders", path], (items) =>
+                        items?.map((item) =>
+                          item.path === from ? { ...item, path: to, name } : item,
+                        ),
+                      );
+                    })
+                  }
+                  onClose={() =>
+                    useFolderPick.setState((state) =>
+                      state.editing === folder.path ? { editing: null } : state,
+                    )
+                  }
+                />
+              );
+            return (
+              <button
+                className={
+                  picked === folder.path
+                    ? "subfolder-card selected"
+                    : "subfolder-card"
+                }
+                key={folder.path}
+                aria-label={`${folder.name}を開く`}
+                aria-pressed={picked === folder.path}
+                title={`${folder.path}\nダブルクリックまたは Enter で開く、F2 で名前を変更`}
+                onDoubleClick={() => onOpen(folder.path)}
+                onContextMenu={(event) => {
+                  pick(folder.path);
+                  onContextMenu?.(event, folder.path);
+                }}
+                // Enter (a click without a pointer) opens; a click picks.
+                onClick={(event) => {
+                  if (event.detail === 0) onOpen(folder.path);
+                  else pick(folder.path);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "F2") {
+                    event.preventDefault();
+                    pick(folder.path);
+                    renameFolder(folder.path);
+                  }
+                }}
+              >
+                {art}
+                <strong>{folder.name}</strong>
+                <small>
+                  {folder.files} 項目
+                  {folder.subfolders > 0 && `、${folder.subfolders} サブフォルダー`}
+                </small>
+              </button>
+            );
+          })}
         </div>
       </details>
     </div>

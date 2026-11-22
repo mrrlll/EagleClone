@@ -1,24 +1,20 @@
 import { create } from "zustand";
 import type { Asset } from "../generated/Asset";
-import type { Collection } from "../generated/Collection";
 import { useFolderAppearance } from "../folderAppearance";
 import { useFolderCovers } from "../folderCovers";
 import { useFolderSubfolders } from "../folderSubfolders";
 
 export type RenameRequest =
   | { kind: "file"; asset: Asset }
-  | { kind: "folder"; path: string; afterCreate?: { restoreFocus: () => void } }
-  | { kind: "collection"; collection: Collection; restoreFocus: () => void };
+  | { kind: "folder"; path: string };
 
 export const useRename = create<{ request: RenameRequest | null }>(() => ({
   request: null,
 }));
 export const renameAsset = (asset: Asset) =>
   useRename.setState({ request: { kind: "file", asset } });
-export const renameFolder = (
-  path: string,
-  afterCreate?: { restoreFocus: () => void },
-) => useRename.setState({ request: { kind: "folder", path, afterCreate } });
+export const renameFolder = (path: string) =>
+  useRename.setState({ request: { kind: "folder", path } });
 
 const trimmed = (path: string) => path.replace(/[\\/]+$/, "");
 
@@ -57,7 +53,12 @@ export function followRenamedFolder(from: string, to: string) {
 
 /** The subfolder card picked with a single click (Explorer-like). */
 export const createFolderPick = () =>
-  create<{ path: string | null; collectionId: string | null }>(() => ({
+  create<{
+    path: string | null;
+    collectionId: string | null;
+    editing: string | null;
+  }>(() => ({
     path: null,
     collectionId: null,
+    editing: null,
   }));

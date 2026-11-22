@@ -10,8 +10,6 @@ export type NameRequest = {
   /** Selects the name without its extension, as Explorer does for files. */
   selectStem?: boolean;
   preserveWhitespace?: boolean;
-  onCloseAutoFocus?: () => void;
-  onError?: (message: string) => void;
   submit: (name: string) => Promise<void>;
 };
 
@@ -56,11 +54,6 @@ export function NameDialog({
                 : request.value.length,
             );
           }}
-          onCloseAutoFocus={(e) => {
-            if (!request.onCloseAutoFocus) return;
-            e.preventDefault();
-            request.onCloseAutoFocus();
-          }}
         >
           <Dialog.Title>{request.title}</Dialog.Title>
           <Dialog.Description>{request.description}</Dialog.Description>
@@ -72,11 +65,7 @@ export function NameDialog({
               void request
                 .submit(request.preserveWhitespace ? value : value.trim())
                 .then(onClose)
-                .catch((e) => {
-                  const message = String(e?.message ?? e);
-                  setError(message);
-                  request.onError?.(message);
-                })
+                .catch((e) => setError(String(e?.message ?? e)))
                 .finally(() => setBusy(false));
             }}
           >

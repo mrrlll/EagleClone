@@ -15,12 +15,12 @@ await withApp(
     await browser.setWindowSize(1440, 900);
     const context = () => browser.$(".catalog-context-menu");
     const createItem = () => context().$('button[role="menuitem"]');
-    const dialog = () => browser.$(".context-name-dialog");
-    const nameField = () => dialog().$('input[aria-label="名前"]');
-    const nameError = () => dialog().$('[role="alert"]');
     const tree = () => browser.$('[aria-label="参照フォルダ"]');
     const row = (name) => tree().$("button*=" + name);
     const pane = (id) => browser.$(`[data-explorer-pane="${id}"]`);
+    const editor = (id = "primary") => pane(id).$(".subfolder-card--editing");
+    const nameField = (id = "primary") => editor(id).$('input[aria-label="フォルダ名"]');
+    const nameError = () => editor().$('[role="alert"]');
     const canvas = (id = "primary") => pane(id).$(".canvas");
     const card = (name, id = "primary") =>
       pane(id).$(`.subfolder-card[aria-label="${name}を開く"]`);
@@ -43,26 +43,27 @@ await withApp(
     }
 
     async function expectEditor(name, id = "primary") {
-      await dialog().waitForDisplayed();
-      assert.equal(await nameField().getValue(), name);
-      await card(name, id).waitForDisplayed();
-      assert.equal(await card(name, id).getAttribute("aria-pressed"), "true");
+      await editor(id).waitForDisplayed();
+      assert.equal(await nameField(id).getValue(), name);
+      assert.match(await editor(id).getAttribute("class"), /\bselected\b/);
+      assert.equal(await browser.$(".context-name-dialog").isExisting(), false);
       assert.deepEqual(
-        await browser.execute(() => {
-          const field = document.activeElement;
-          return [field.selectionStart, field.selectionEnd];
-        }),
-        [0, name.length],
+        await browser.execute((input) => [
+          document.activeElement === input,
+          input.selectionStart,
+          input.selectionEnd,
+        ], await nameField(id)),
+        [true, 0, name.length],
       );
     }
 
-    async function typeName(name) {
+    async function typeName(name, commit = true) {
       const field = await nameField();
       await field.click();
       await browser.keys(["Control", "a"]);
       await browser.keys("Backspace");
-      await field.addValue(name);
-      await browser.keys("Enter");
+      if (name) await field.addValue(name);
+      if (commit) await browser.keys("Enter");
     }
 
     async function expectFolder(name) {
@@ -72,11 +73,12 @@ await withApp(
       await row(name).waitForDisplayed();
     }
 
-    const collection = async (name, filter) =>
+    const collection = async (name, filter, parentId = null) =>
       ipc("save_collection", {
-        collection: { id: "", name, parent_id: null, filter },
+        collection: { id: "", name, parent_id: parentId, filter },
       });
     const parent = await collection("制作フォルダ", null);
+    await collection("既存の子フォルダ", null, parent.id);
     await collection("対象外スマートフォルダ", {
       kind: "text",
       value: "unmatched",
@@ -89,15 +91,17 @@ await withApp(
     assert.match(await createItem().getText(), /^新しいフォルダ/);
     await createItem().click();
     await expectEditor(defaultName);
-    await save("disk-folder-editor.png");
+    await save("disk-inline-editor.png");
+    await typeName("");
+    await nameError().waitForDisplayed();
+    assert.match(await nameError().getText(), /フォルダ名を入力/);
     await typeName("使えない:名前");
     await nameError().waitForDisplayed();
     assert.match(await nameError().getText(), /使えない文字/);
-    await browser.$(".toast[data-kind=error]").waitForDisplayed();
+    await save("disk-inline-error.png");
     await typeName("撮影資料");
-    await dialog().waitForExist({ reverse: true });
+    await editor().waitForExist({ reverse: true });
     await expectFolder("撮影資料");
-    await browser.$(".toast button").click();
     await save("disk-folder-created.png");
     check("空白の右クリックから実フォルダを作り、名前変更後も一覧と参照元ツリーに出る");
 
@@ -105,7 +109,7 @@ await withApp(
     await shortcut();
     await expectEditor(defaultName);
     await browser.keys("Escape");
-    await dialog().waitForExist({ reverse: true });
+    await editor().waitForExist({ reverse: true });
     await expectFolder(defaultName);
     await wait(
       () =>
@@ -120,9 +124,8 @@ await withApp(
     await nameError().waitForDisplayed();
     assert.match(await nameError().getText(), /同じ名前/);
     await browser.keys("Escape");
-    await dialog().waitForExist({ reverse: true });
+    await editor().waitForExist({ reverse: true });
     await expectFolder(`${defaultName} (2)`);
-    await browser.$(".toast button").click();
     await save("disk-numbered-folders.png");
     check("Ctrl+Shift+N の連続作成で連番を付け、Esc でも作成済みのフォルダを残す");
 
@@ -133,8 +136,19 @@ await withApp(
     assert.match(await command().getText(), /^新しいフォルダ/);
     await command().click();
     await expectEditor(defaultName);
-    await typeName("子フォルダ");
-    await dialog().waitForExist({ reverse: true });
+    await save("collection-inline-editor.png");
+    await typeName("既存の子フォルダ", false);
+    await blankClick("left");
+    await nameError().waitForDisplayed();
+    assert.match(await nameError().getText(), /同じ名前/);
+    await wait(
+      async () =>
+        browser.execute((field) => field === document.activeElement, await nameField()),
+      "入力欄を離れた後のエラーでも編集に戻れる",
+    );
+    await typeName("子フォルダ", false);
+    await blankClick("left");
+    await editor().waitForExist({ reverse: true });
     await card("子フォルダ").waitForDisplayed();
     assert.equal(await card("子フォルダ").getAttribute("aria-pressed"), "true");
     assert.ok(
@@ -143,7 +157,7 @@ await withApp(
       ),
     );
     await save("collection-child.png");
-    check("コマンドパレットでコレクションの子フォルダを作り、一覧に表示する");
+    check("子コレクションのカードで重複エラーを出し、入力欄の外をクリックして名前を確定する");
 
     await browser.$(".smart-folders").$("button*=対象外スマートフォルダ").click();
     await blankClick("right");
@@ -153,7 +167,7 @@ await withApp(
     await browser.keys("Escape");
     await blankClick("left");
     await shortcut();
-    assert.equal(await dialog().isExisting(), false);
+    assert.equal(await editor().isExisting(), false);
     await browser.keys(["Control", "k"]);
     await palette().$('input[role="combobox"]').setValue("新しいフォルダ");
     await palette().$('[role="listbox"][aria-busy="false"]').waitForDisplayed();
@@ -184,12 +198,13 @@ await withApp(
     await row("Studio Studies").waitForDisplayed();
     await browser.execute((button) => button.focus(), await row("Studio Studies"));
     await shortcut();
-    assert.equal(await dialog().isExisting(), false);
+    assert.equal(await browser.$(".subfolder-card--editing").isExisting(), false);
     await blankClick("left", "secondary");
     await shortcut();
     await expectEditor(defaultName, "secondary");
+    await save("split-inline-editor.png");
     await browser.keys("Escape");
-    await dialog().waitForExist({ reverse: true });
+    await editor("secondary").waitForExist({ reverse: true });
     assert.ok((await stat(join(originals, second.name, defaultName))).isDirectory());
     await assert.rejects(stat(join(originals, `${defaultName} (3)`)), {
       code: "ENOENT",

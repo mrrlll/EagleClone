@@ -26,6 +26,7 @@ await withApp(
     };
     await file(join("Incoming Folder", "Contents.txt"));
     const direct = await file("Incoming.txt");
+    const throughEditor = await file("ThroughEditor.txt");
     const inbox = await file("Inbox.txt");
     const assigned = await file("Collection.txt");
     const collection = await ipc("save_collection", {
@@ -90,6 +91,17 @@ await withApp(
       false,
     );
     check("参照元の一覧にドロップすると確認を経て実ファイルを移動する");
+
+    await browser.execute((area) => area.focus(), await canvas());
+    await browser.keys(["Control", "Shift", "n"]);
+    const editingCard = pane("primary").$(".subfolder-card--editing");
+    await editingCard.waitForDisplayed();
+    await emit("drop", await editingCard, [throughEditor]);
+    await expectMove(
+      throughEditor,
+      join(originals, "新しいフォルダー", "ThroughEditor.txt"),
+    );
+    check("名前の編集中も外部ドロップはカードのフォルダを移動先にする");
 
     const folder = join(external, "Incoming Folder");
     await emit("enter", await canvas(), [folder]);

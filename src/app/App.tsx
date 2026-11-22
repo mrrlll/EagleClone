@@ -515,6 +515,18 @@ export function App() {
   ) {
     setContext({ kind: "folder", path, controls, ...menuPoint(event) });
   }
+  function onFolderRenamed(from: string, to: string) {
+    const state = useExplorerStore.getState();
+    // The folder being shown (or one inside it) follows the new name.
+    for (const { id, location, folderPick } of state.panes) {
+      if (folderPick.getState().path === from)
+        folderPick.setState({ path: to });
+      if (location.source && isUnder(location.source, from))
+        state.updatePane(id, {
+          location: { ...location, source: movedPath(location.source, from, to) },
+        });
+    }
+  }
   function previewAsset(asset: Asset, pane = explorer) {
     pane.setSelected(asset);
     showPreview(asset, undefined, pane);
@@ -1163,6 +1175,7 @@ export function App() {
                       })
                     }
                     onFolderContext={folderContext}
+                    onFolderRenamed={onFolderRenamed}
                     onFileContext={(event, asset, index) =>
                       fileContext(event, asset, index, pane)
                     }
@@ -1508,17 +1521,7 @@ export function App() {
           if (preview?.id === asset.id) setPreview(asset);
           if (overlay?.id === asset.id) setOverlay(asset);
         }}
-        onFolderRenamed={(from, to) => {
-          // The folder being shown (or one inside it) follows the new name.
-          for (const { id } of panes) {
-            const { library, useFolderPick } = explorers[id];
-            const { source } = library.location;
-            if (useFolderPick.getState().path === from)
-              useFolderPick.setState({ path: to });
-            if (source && isUnder(source, from))
-              library.replaceSource(movedPath(source, from, to));
-          }
-        }}
+        onFolderRenamed={onFolderRenamed}
       />
       <ToastStack />
       {trashMenu && (

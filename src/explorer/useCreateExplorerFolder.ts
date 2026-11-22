@@ -4,7 +4,7 @@ import { menuAction } from "../actions";
 import { locationKey, type LibraryLocation } from "../app/useLibraryLocation";
 import type { MenuItem } from "../ContextMenu";
 import { invoke } from "../ipc";
-import { renameFolder, useRename } from "../rename/renameStore";
+import { useRename } from "../rename/renameStore";
 import { useExplorerStore } from "./explorerStore";
 import type { ExplorerPaneModel } from "./useExplorerPane";
 
@@ -36,14 +36,6 @@ export function useCreateExplorerFolder(explorerHidden: boolean) {
         pane.root.current?.hidden === false
       );
     };
-    const restoreFocus = () => {
-      if (!isCurrent()) return;
-      const picked = pane.root.current?.querySelector<HTMLButtonElement>(
-        '.subfolder-card[aria-pressed="true"]',
-      );
-      if (picked) picked.focus({ preventScroll: true });
-      else pane.focusList({ preventScroll: true });
-    };
     const clearAssetPick = () => {
       pane.selectionStore.getState().clear();
       pane.setSelected(null);
@@ -53,6 +45,7 @@ export function useCreateExplorerFolder(explorerHidden: boolean) {
         !folder ||
         !isCurrent() ||
         creating.current ||
+        pane.useFolderPick.getState().editing ||
         useRename.getState().request
       )
         return;
@@ -67,8 +60,10 @@ export function useCreateExplorerFolder(explorerHidden: boolean) {
           void qc.invalidateQueries({ queryKey: ["folders"] });
           if (!isCurrent() || useRename.getState().request) return;
           clearAssetPick();
-          pane.useFolderPick.setState({ path: created.path });
-          renameFolder(created.path, { restoreFocus });
+          pane.useFolderPick.setState({
+            path: created.path,
+            editing: created.path,
+          });
         } else {
           const collection = await invoke("save_collection", {
             collection: {
@@ -82,9 +77,9 @@ export function useCreateExplorerFolder(explorerHidden: boolean) {
           void qc.invalidateQueries({ queryKey: ["collections"] });
           if (!isCurrent() || useRename.getState().request) return;
           clearAssetPick();
-          pane.useFolderPick.setState({ collectionId: collection.id });
-          useRename.setState({
-            request: { kind: "collection", collection, restoreFocus },
+          pane.useFolderPick.setState({
+            collectionId: collection.id,
+            editing: collection.id,
           });
         }
       } finally {

@@ -1142,6 +1142,14 @@ async fn save_collection(
         .map_err(command_error)
 }
 #[tauri::command]
+async fn rename_collection(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    name: String,
+) -> Result<(), AppError> {
+    cat.rename_collection(id, name).await.map_err(command_error)
+}
+#[tauri::command]
 async fn assign_collection(
     cat: State<'_, SharedCatalog>,
     id: String,
@@ -1586,6 +1594,7 @@ fn main() {
             count_assets,
             asset_collections,
             save_collection,
+            rename_collection,
             assign_collection,
             delete_collection,
             find_duplicates,

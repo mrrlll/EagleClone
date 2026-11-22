@@ -22,6 +22,29 @@ pub struct CollectionCount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn numbered_collections_only_consider_siblings() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cat = Catalog::open(dir.path()).await?;
+        let folder = |name: &str, parent_id| Collection {
+            id: String::new(),
+            name: name.into(),
+            parent_id,
+            filter: None,
+        };
+        let name = "新しいフォルダー";
+        let parent = cat.save_collection(folder(name, None)).await?;
+        let create = || {
+            cat.save_collection_with_numbering(folder(name, Some(parent.id.clone())), true)
+        };
+        let (a, b) = tokio::try_join!(create(), create())?;
+        let mut actual = [a.name, b.name];
+        actual.sort();
+        assert_eq!(actual, [name.to_owned(), format!("{name} (2)")]);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn membership_survives_rename_reparent_and_collection_deletion_keeps_original(
     ) -> Result<()> {
@@ -141,7 +164,15 @@ impl Catalog {
         }
         Ok(counts)
     }
-    pub async fn save_collection(&self, mut collection: Collection) -> Result<Collection> {
+    pub async fn save_collection(&self, collection: Collection) -> Result<Collection> {
+        self.save_collection_with_numbering(collection, false).await
+    }
+
+    pub async fn save_collection_with_numbering(
+        &self,
+        mut collection: Collection,
+        unique_name: bool,
+    ) -> Result<Collection> {
         let _guard = self.mutation_gate.write().await;
         ensure!(
             !collection.name.trim().is_empty(),
@@ -149,6 +180,20 @@ impl Catalog {
         );
         collection.name = collection.name.trim().to_string();
         if collection.id.is_empty() {
+            if unique_name {
+                let siblings: Vec<String> = sqlx::query_scalar(
+                    "SELECT name FROM collections WHERE parent_id IS ?",
+                )
+                .bind(&collection.parent_id)
+                .fetch_all(&self.db)
+                .await?;
+                let names: std::collections::HashSet<_> =
+                    siblings.iter().map(String::as_str).collect();
+                let name = crate::navigation::folder_name_candidates(&collection.name)
+                    .find(|candidate| !names.contains(candidate.as_str()))
+                    .expect("a finite set of siblings cannot use every name");
+                collection.name = name;
+            }
             collection.id = uuid::Uuid::new_v4().to_string();
         }
         if let Some(parent) = &collection.parent_id {

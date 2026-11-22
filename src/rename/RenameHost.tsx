@@ -72,7 +72,30 @@ export function RenameHost({
       />
     );
   }
-  const { path } = request;
+  if (request.kind === "collection") {
+    const { collection, restoreFocus } = request;
+    return (
+      <NameDialog
+        key={collection.id}
+        onClose={close}
+        request={{
+          title: "フォルダの名前を変更",
+          value: collection.name,
+          action: "変更",
+          description: "ライブラリのフォルダ名を変更します。",
+          onCloseAutoFocus: restoreFocus,
+          submit: async (name) => {
+            if (name === collection.name) return;
+            await invoke("save_collection", {
+              collection: { ...collection, name },
+            });
+            await qc.invalidateQueries({ queryKey: ["collections"] });
+          },
+        }}
+      />
+    );
+  }
+  const { path, afterCreate } = request;
   return (
     <NameDialog
       key={path}
@@ -81,6 +104,12 @@ export function RenameHost({
         title: "フォルダの名前を変更",
         value: fileName(path),
         action: "変更",
+        preserveWhitespace: true,
+        onCloseAutoFocus: afterCreate?.restoreFocus,
+        onError: afterCreate
+          ? (message) =>
+              notifyError(message, "フォルダの名前を変更できませんでした")
+          : undefined,
         description:
           "ディスク上のフォルダ名を変更します。中のファイルのタグ・メモ・評価・フォルダへの所属はそのまま残ります。",
         submit: async (name) => {

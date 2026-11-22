@@ -75,7 +75,7 @@ export type Commands = {
   collector_folder: { args: Record<string, never>; result: string | null; error: AppError };
   count_assets: { args: { filter: Filter }; result: number; error: AppError };
   create_plugin_template: { args: { parent: string; id: string; name: string; kinds: Array<string> }; result: string; error: AppError };
-  create_subfolder: { args: { parent: string; name: string }; result: FolderEntry; error: AppError };
+  create_subfolder: { args: { parent: string; name: string; uniqueName?: boolean | null }; result: FolderEntry; error: AppError };
   delete_annotation_layer: { args: { assetId: string; id: string; revision: number }; result: void; error: AppError };
   delete_collection: { args: { id: string }; result: void; error: AppError };
   delete_tag: { args: { name: string }; result: number; error: AppError };
@@ -149,7 +149,7 @@ export type Commands = {
   run_plugin: { args: { id: string; menu?: string | null; selection?: Selection | null }; result: void; error: AppError };
   save_annotation_layer: { args: { layer: AnnotationLayer; acceptSourceChange: boolean }; result: AnnotationLayer; error: AppError };
   save_clipboard_capture: { args: { id: string; path: string }; result: SavedCapture; error: AppError };
-  save_collection: { args: { collection: Collection }; result: Collection; error: AppError };
+  save_collection: { args: { collection: Collection; uniqueName?: boolean | null }; result: Collection; error: AppError };
   save_preferences: { args: { preferences: DisplayPreferences }; result: void; error: AppError };
   save_screen_capture: { args: { id: string; rect: CaptureRect; path: string }; result: SavedCapture; error: AppError };
   save_settings: { args: { settings: AppSettings }; result: AppSettings; error: AppError };

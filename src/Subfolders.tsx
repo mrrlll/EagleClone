@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FolderSymbol } from "./folderAppearance";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "./ipc";
@@ -31,8 +31,17 @@ export function Subfolders({
     staleTime: 30000,
   });
   const picked = useFolderPick((s) => s.path);
+  const section = useRef<HTMLDetailsElement>(null);
+  const hasPick = query.data?.some((folder) => folder.path === picked);
   // A pick belongs to the folder being shown.
   useEffect(() => () => useFolderPick.setState({ path: null }), [path]);
+  useEffect(() => {
+    if (!hasPick || !section.current) return;
+    section.current.open = true;
+    section.current
+      .querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [hasPick, picked]);
   const pick = (folder: string) => {
     useFolderPick.setState({ path: folder });
     onPick?.();
@@ -55,7 +64,7 @@ export function Subfolders({
         />
         サブフォルダの内容を表示
       </label>
-      <details className="subfolder-section" open key={path}>
+      <details className="subfolder-section" open key={path} ref={section}>
         <summary>
           サブフォルダー <small>({query.data.length})</small>
         </summary>

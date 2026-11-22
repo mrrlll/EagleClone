@@ -99,6 +99,19 @@ export const actions = {
     shortcut: "F2",
     when: (e: KeyEvent) => e.key === "F2" && !e.shiftKey,
   },
+  newFolder: {
+    description: "新しいフォルダ",
+    label: "新しいフォルダ",
+    id: "new-folder",
+    shortcut: "Ctrl + Shift + N",
+    when: (e: KeyEvent) =>
+      e.ctrlKey &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.repeat &&
+      e.key.toLowerCase() === "n",
+  },
   inspector: {
     description: "情報パネルを切り替え",
     label: "情報パネルを切り替え",
@@ -162,6 +175,7 @@ export function matchesShortcut(action: keyof typeof actions, event: KeyEvent) {
 export function menuAction(
   action:
     | "rename"
+    | "newFolder"
     | "trash"
     | "settings"
     | "search"
@@ -211,6 +225,7 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
       ],
       shortcutRow("up"),
       shortcutRow("rename"),
+      shortcutRow("newFolder"),
       shortcutRow("inspectorTags"),
       shortcutRow("inspectorNote"),
       shortcutRow("inspectorName"),

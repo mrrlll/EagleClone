@@ -1,20 +1,24 @@
 import { create } from "zustand";
 import type { Asset } from "../generated/Asset";
+import type { Collection } from "../generated/Collection";
 import { useFolderAppearance } from "../folderAppearance";
 import { useFolderCovers } from "../folderCovers";
 import { useFolderSubfolders } from "../folderSubfolders";
 
-/** What 「名前を変更」 (F2) is renaming: a file or a real folder. */
 export type RenameRequest =
-  { kind: "file"; asset: Asset } | { kind: "folder"; path: string };
+  | { kind: "file"; asset: Asset }
+  | { kind: "folder"; path: string; afterCreate?: { restoreFocus: () => void } }
+  | { kind: "collection"; collection: Collection; restoreFocus: () => void };
 
 export const useRename = create<{ request: RenameRequest | null }>(() => ({
   request: null,
 }));
 export const renameAsset = (asset: Asset) =>
   useRename.setState({ request: { kind: "file", asset } });
-export const renameFolder = (path: string) =>
-  useRename.setState({ request: { kind: "folder", path } });
+export const renameFolder = (
+  path: string,
+  afterCreate?: { restoreFocus: () => void },
+) => useRename.setState({ request: { kind: "folder", path, afterCreate } });
 
 const trimmed = (path: string) => path.replace(/[\\/]+$/, "");
 
@@ -53,6 +57,7 @@ export function followRenamedFolder(from: string, to: string) {
 
 /** The subfolder card picked with a single click (Explorer-like). */
 export const createFolderPick = () =>
-  create<{ path: string | null }>(() => ({
+  create<{ path: string | null; collectionId: string | null }>(() => ({
     path: null,
+    collectionId: null,
   }));

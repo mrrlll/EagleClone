@@ -764,6 +764,27 @@ summary {
   margin: 0;
   color: var(--fg-muted);
 }
+
+.subfolder-card--editing input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-control);
+  color: var(--fg);
+  text-align: center;
+}
+.subfolder-card--editing input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.subfolder-card--editing [role="alert"] {
+  color: var(--danger);
+  font-size: 11px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .folder-content-heading {
   padding: 12px 17px 2px;
   font-size: 11px;

@@ -168,6 +168,35 @@ impl Catalog {
         self.save_collection_with_numbering(collection, false).await
     }
 
+    pub async fn rename_collection(&self, id: String, name: String) -> Result<()> {
+        let _guard = self.mutation_gate.write().await;
+        ensure!(!name.trim().is_empty(), "フォルダ名を入力してください");
+        crate::operations::validate_filename(&name)?;
+        let (current, parent): (String, Option<String>) =
+            sqlx::query_as("SELECT name,parent_id FROM collections WHERE id=? AND filter IS NULL")
+                .bind(&id)
+                .fetch_one(&self.db)
+                .await?;
+        if name == current {
+            return Ok(());
+        }
+        let duplicate: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM collections WHERE parent_id IS ? AND id<>? AND name=? COLLATE NOCASE)",
+        )
+        .bind(parent)
+        .bind(&id)
+        .bind(&name)
+        .fetch_one(&self.db)
+        .await?;
+        ensure!(!duplicate, "同じ名前のフォルダがあります");
+        sqlx::query("UPDATE collections SET name=? WHERE id=?")
+            .bind(name)
+            .bind(id)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+
     pub async fn save_collection_with_numbering(
         &self,
         mut collection: Collection,

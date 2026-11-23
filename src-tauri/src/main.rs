@@ -483,7 +483,7 @@ async fn execute_operation(
     id: String,
 ) -> Result<OperationPlan, AppError> {
     let plan = cat.execute_operation(&id).await.map_err(command_error)?;
-    let paths = if plan.kind == "move" {
+    let paths = if plan.kind == "move" || plan.kind == "copy" {
         cat.move_change_paths(&id).await.map_err(command_error)?
     } else {
         plan.items.iter().filter_map(|i| i.target.clone()).collect()
@@ -730,6 +730,74 @@ async fn selection_paths(
     selection: Selection,
 ) -> Result<String, AppError> {
     cat.selection_paths(selection).await.map_err(command_error)
+}
+#[tauri::command]
+async fn write_file_clipboard(
+    window: tauri::WebviewWindow,
+    cat: State<'_, SharedCatalog>,
+    selection: Option<Selection>,
+    folder: Option<String>,
+    cut: bool,
+) -> Result<catalog::file_clipboard::FileClipboard, AppError> {
+    let paths = if let Some(folder) = folder {
+        let folder = cat.validated_folder(folder).await.map_err(command_error)?;
+        vec![folder.to_string_lossy().into_owned()]
+    } else if let Some(selection) = selection {
+        cat.selection_paths(selection).await.map_err(command_error)?
+            .lines().filter(|path| !path.is_empty()).map(str::to_owned).collect()
+    } else {
+        Vec::new()
+    };
+    let shell: Vec<_> = paths.iter().map(|path| shell_path(path)).collect();
+    let owner = window.hwnd().map_err(command_error)?.0 as usize;
+    let sequence = tokio::task::spawn_blocking(move || catalog::file_clipboard::write(owner, &shell, cut))
+        .await.map_err(command_error)?.map_err(command_error)?;
+    Ok(catalog::file_clipboard::FileClipboard { paths, cut, image: false, sequence })
+}
+#[tauri::command]
+async fn read_file_clipboard() -> Result<catalog::file_clipboard::FileClipboard, AppError> {
+    tokio::task::spawn_blocking(catalog::file_clipboard::read)
+        .await.map_err(command_error)?.map_err(command_error)
+}
+#[tauri::command]
+fn file_clipboard_sequence() -> u32 {
+    catalog::file_clipboard::sequence()
+}
+#[tauri::command]
+async fn clear_file_cut(window: tauri::WebviewWindow, sequence: u32) -> Result<(), AppError> {
+    let owner = window.hwnd().map_err(command_error)?.0 as usize;
+    tokio::task::spawn_blocking(move || catalog::file_clipboard::clear_cut(owner, sequence))
+        .await.map_err(command_error)?.map_err(command_error)
+}
+#[tauri::command]
+async fn undo_file_paste(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+) -> Result<(), AppError> {
+    let paths = cat.undo_paste(&id).await.map_err(command_error)?;
+    jobs.submit(JobRequest::Changes { paths }).map_err(command_error)?;
+    Ok(())
+}
+#[tauri::command]
+async fn paste_registered_files(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    paths: Vec<String>,
+    collection_id: Option<String>,
+) -> Result<(), AppError> {
+    let (asset_ids, paths) = cat.clipboard_membership(paths).await.map_err(command_error)?;
+    if let Some(id) = collection_id.as_ref().filter(|_| !asset_ids.is_empty()) {
+        cat.assign_collection(id.clone(), asset_ids, false).await.map_err(command_error)?;
+    }
+    if !paths.is_empty() {
+        let request = match collection_id {
+            Some(collection_id) => JobRequest::RegisterToCollection { paths, collection_id },
+            None => JobRequest::Register { paths },
+        };
+        jobs.submit(request).map_err(command_error)?;
+    }
+    Ok(())
 }
 /// Paths as Explorer and other apps expect them (no `\?\` prefix).
 fn shell_path(path: &str) -> std::path::PathBuf {
@@ -1681,6 +1749,12 @@ fn main() {
             create_subfolder,
             rename_folder,
             selection_paths,
+            write_file_clipboard,
+            read_file_clipboard,
+            file_clipboard_sequence,
+            clear_file_cut,
+            undo_file_paste,
+            paste_registered_files,
             start_file_drag,
             open_folder,
             font_info,

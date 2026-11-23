@@ -6,6 +6,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { useFolderCovers } from "./folderCovers";
 import { Icon } from "./Icon";
 import { DropButton } from "./Dragging";
+import { isCutPath, useCutPaths } from "./explorer/useFileClipboard";
 import { renameFolder, type createFolderPick } from "./rename/renameStore";
 import { InlineFolderName } from "./rename/InlineFolderName";
 import { renameDiskFolder } from "./rename/renameDiskFolder";
@@ -32,6 +33,7 @@ export function Subfolders({
   onRenamed: (from: string, to: string) => void;
 }) {
   const qc = useQueryClient();
+  const cutPaths = useCutPaths();
   const query = useQuery({
     queryKey: ["folders", path],
     queryFn: () => invoke("list_folders", { path }),
@@ -115,6 +117,7 @@ export function Subfolders({
                 type="button"
                 target={{ kind: "folder", value: folder.path }}
                 data-disk-folder={folder.path}
+                data-cut={isCutPath(cutPaths, folder.path) || undefined}
                 className={
                   picked === folder.path
                     ? "subfolder-card selected"

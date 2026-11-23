@@ -131,6 +131,7 @@ export function Inspector({
   selectedCount,
   contentKey,
   dropPlan,
+  onOperationCompleted,
   onPreview,
   onAssetChanged,
   onOpenCollection,
@@ -157,6 +158,7 @@ export function Inspector({
   contentKey: string;
   /** A move plan produced by dropping files onto a real folder. */
   dropPlan: OperationPlan | null;
+  onOperationCompleted: (plan: OperationPlan) => void;
   onPreview: (asset: Asset) => void;
   onAssetChanged: (asset: Asset | null) => void;
   onOpenCollection: (collection: Collection) => void;
@@ -466,6 +468,7 @@ export function Inspector({
         <summary>元ファイルの操作</summary>
         <FileOperations
           externalPlan={dropPlan}
+          onCompleted={onOperationCompleted}
           asset={asset}
           selection={selection}
           count={selectedCount}

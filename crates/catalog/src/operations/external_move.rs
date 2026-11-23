@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::HashSet;
 
-fn move_path_snapshot(path: &Path, directory: bool) -> Result<Fingerprint> {
+pub(super) fn move_path_snapshot(path: &Path, directory: bool) -> Result<Fingerprint> {
     ensure!(path.canonicalize()? == path, "元の場所が変更されています");
     let snapshot = path_fingerprint(path, directory)?;
     if directory {
@@ -17,7 +17,7 @@ fn move_path_snapshot(path: &Path, directory: bool) -> Result<Fingerprint> {
     Ok(snapshot)
 }
 
-fn ensure_target_absent(target: &Path) -> Result<()> {
+pub(super) fn ensure_target_absent(target: &Path) -> Result<()> {
     match std::fs::symlink_metadata(target) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
@@ -30,10 +30,12 @@ fn ensure_target_absent(target: &Path) -> Result<()> {
 }
 
 impl Catalog {
-    pub(super) async fn plan_move_paths(
+    pub(super) async fn plan_transfer(
         &self,
         paths: Vec<String>,
         directory: String,
+        paste: bool,
+        cut: bool,
     ) -> Result<OperationPlan> {
         ensure!(
             !paths.is_empty(),
@@ -80,7 +82,15 @@ impl Catalog {
                 !destination.starts_with(&source),
                 "フォルダを自身の中に移動できません"
             );
-            let target = destination.join(source.file_name().context("ファイル名がありません")?);
+            let target = if paste {
+                if cut && source.parent() == Some(destination.as_path()) {
+                    continue;
+                }
+                self.paste_target(&source, &destination, directory, &targets)
+                    .await?
+            } else {
+                destination.join(source.file_name().context("ファイル名がありません")?)
+            };
             ensure!(source != target, "元の場所と移動先が同じです");
             let target_text = target.to_string_lossy().into_owned();
             ensure!(
@@ -89,9 +99,14 @@ impl Catalog {
             );
             ensure_target_absent(&target)?;
             let source_path = source.clone();
-            let snapshot =
-                tokio::task::spawn_blocking(move || move_path_snapshot(&source_path, directory))
-                    .await??;
+            let (snapshot, result_signature) = tokio::task::spawn_blocking(move || {
+                let snapshot = move_path_snapshot(&source_path, directory)?;
+                let signature = (paste && cut)
+                    .then(|| super::paste::signature(&source_path))
+                    .transpose()?;
+                Ok::<_, anyhow::Error>((snapshot, signature))
+            })
+            .await??;
             let source_text = source.to_string_lossy().into_owned();
             let asset = if directory {
                 None
@@ -131,6 +146,15 @@ impl Catalog {
                     directory,
                     catalogued,
                     destination_identity: destination_identity.clone(),
+                    paste,
+                    original_parent_identity: if paste && cut {
+                        source.parent().and_then(storage::identity)
+                    } else {
+                        None
+                    },
+                    undo: false,
+                    result_signature,
+                    copy_undo_assets: None,
                 }),
             });
         }
@@ -141,7 +165,9 @@ impl Catalog {
                 .any(|parent| sources.contains(parent))),
             "同じフォルダとその中身を一緒に移動できません"
         );
-        self.store_operation("move", planned).await
+        ensure!(!planned.is_empty(), "元の場所と移動先が同じです");
+        self.store_operation(if cut { "move" } else { "copy" }, planned)
+            .await
     }
 
     pub(super) async fn execute_move_path(
@@ -156,10 +182,13 @@ impl Catalog {
         let parent = target.parent().context("移動先がありません")?;
         let _destination = storage::hold_location(parent)?;
         ensure!(
-            self.validated_folder(parent.to_string_lossy().into_owned())
-                .await?
-                == parent
-                && storage::identity(parent) == external.destination_identity,
+            (if external.undo {
+                parent.canonicalize()? == parent && crate::sources::plain_directory(parent)
+            } else {
+                self.validated_folder(parent.to_string_lossy().into_owned())
+                    .await?
+                    == parent
+            }) && storage::identity(parent) == external.destination_identity,
             "移動先フォルダが変更されています"
         );
         let expected = item
@@ -184,6 +213,13 @@ impl Catalog {
                     move_path_snapshot(&original, external.directory)? == snapshot,
                     "確認後に移動元が変更されました。操作内容を作り直してください"
                 );
+                if external.paste {
+                    let actual = super::paste::signature(&original)?;
+                    ensure!(
+                        Some(&actual) == external.result_signature.as_ref(),
+                        "移動後に内容が変わっています"
+                    );
+                }
                 Ok::<_, anyhow::Error>(())
             })
             .await??;

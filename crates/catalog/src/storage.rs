@@ -516,6 +516,13 @@ pub(crate) fn is_recycle_path(path: &Path) -> bool {
     }
 }
 
+pub(crate) fn is_paste_staging(path: &Path) -> bool {
+    path.components().any(|part| {
+        let name = part.as_os_str().to_string_lossy();
+        name.starts_with(".eagleclone-paste-") && name.ends_with(".partial")
+    })
+}
+
 pub(crate) fn hold_location(path: &Path) -> std::io::Result<std::fs::File> {
     #[cfg(windows)]
     {

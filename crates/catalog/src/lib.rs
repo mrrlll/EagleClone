@@ -22,6 +22,8 @@ pub mod links;
 mod media;
 pub mod navigation;
 pub mod operations;
+#[cfg(windows)]
+pub mod file_clipboard;
 pub mod preferences;
 pub mod preview;
 mod recovery;

@@ -52,6 +52,7 @@ export type BulkEditRequest = {
 };
 export function ContextActions({
   target: context,
+  clipboardActions,
   palette,
   onClose,
   onPreview,
@@ -71,6 +72,7 @@ export function ContextActions({
   onBulkEdit,
 }: {
   target: ContextTarget | null;
+  clipboardActions: (target: ContextTarget) => MenuItem[];
   palette: {
     file: FileTarget | null;
     actions: PaletteItem[];
@@ -664,7 +666,7 @@ export function ContextActions({
           x={context.x}
           y={context.y}
           title={title}
-          groups={groups}
+          groups={[...groups, clipboardActions(context)]}
           onClose={onClose}
           onError={onError}
         />

@@ -23,6 +23,9 @@ pub(crate) fn folder_name_candidates(name: &str) -> impl Iterator<Item = String>
 
 /// A plain (not linked) directory outside the app's own folder.
 fn plain_dir(path: &std::path::Path, directory: &std::path::Path) -> bool {
+    if crate::storage::is_paste_staging(path) {
+        return false;
+    }
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
@@ -76,6 +79,44 @@ pub struct TagEntry {
     pub count: u32,
 }
 impl Catalog {
+    /// Separate clipboard paths already covered by the catalogue from paths that need importing.
+    pub async fn clipboard_membership(&self, paths: Vec<String>) -> Result<(Vec<String>, Vec<String>)> {
+        let roots = self.active_source_paths().await?;
+        let mut ids = std::collections::HashSet::new();
+        let mut external = Vec::new();
+        for raw in paths {
+            let Ok(path) = tokio::fs::canonicalize(&raw).await else {
+                external.push(raw);
+                continue;
+            };
+            let text = path.to_string_lossy();
+            if path.is_dir() && roots.iter().any(|root| path.starts_with(root)) {
+                let prefix = format!("{}\\", text.trim_end_matches(['\\', '/']));
+                let matched: Vec<String> = sqlx::query_scalar(
+                    "SELECT id FROM assets WHERE path>=? AND path<? AND missing=0 AND deleted_ms IS NULL AND purged=0",
+                )
+                .bind(&prefix)
+                .bind(format!("{}]", prefix.trim_end_matches('\\')))
+                .fetch_all(&self.db)
+                .await?;
+                ids.extend(matched);
+            } else {
+                let id: Option<String> = sqlx::query_scalar(
+                    "SELECT id FROM assets WHERE path=? AND missing=0 AND deleted_ms IS NULL AND purged=0",
+                )
+                .bind(text.as_ref())
+                .fetch_optional(&self.db)
+                .await?;
+                if let Some(id) = id {
+                    ids.insert(id);
+                } else {
+                    external.push(raw);
+                }
+            }
+        }
+        Ok((ids.into_iter().collect(), external))
+    }
+
     /// A lightweight list of registered directories, including empty ones.
     pub async fn navigation_folders(&self) -> Result<Vec<String>> {
         let roots = self.active_source_paths().await?;

@@ -737,6 +737,7 @@ impl JobManager {
                     .filter_entry(|e| {
                         !e.path().starts_with(&directory)
                             && !crate::storage::is_recycle_path(e.path())
+                            && !crate::storage::is_paste_staging(e.path())
                     })
                 {
                     if scan_cancel.load(Ordering::Relaxed) {
@@ -759,7 +760,7 @@ impl JobManager {
             }
             let mut files: Vec<_> = files
                 .into_iter()
-                .filter(|p| catalog.supports(p))
+                .filter(|p| !crate::storage::is_paste_staging(p) && catalog.supports(p))
                 .collect();
             files.sort();
             (files, errors)

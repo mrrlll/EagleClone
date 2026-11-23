@@ -82,9 +82,13 @@ await withApp("file-clipboard", {
   await open("B");
   await paste("copy", path("B", first.name), "copy-confirmation.png");
   await access(original);
-  await paste("copy", path("B", "01 Studio 1 (2).svg"));
+  const duplicate = path("B", "01 Studio 1 (2).svg");
+  await paste("copy", duplicate);
+  await wait(async () => (await ipc("search_assets", { request: {} })).items
+    .some((item) => item.path.endsWith(duplicate)));
   await key("z");
-  await wait(async () => access(path("B", "01 Studio 1 (2).svg")).then(() => false, () => true));
+  await wait(async () => access(duplicate).then(() => false, () => true));
+  await paste("copy", duplicate);
   await open("A");
   await paste("copy", path("A", "01 Studio 1 - コピー.svg"));
   await paste("copy", path("A", "01 Studio 1 - コピー (2).svg"));

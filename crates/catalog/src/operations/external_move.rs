@@ -154,6 +154,7 @@ impl Catalog {
                     },
                     undo: false,
                     result_signature,
+                    copy_undo_assets: None,
                 }),
             });
         }

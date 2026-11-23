@@ -289,7 +289,13 @@ impl Catalog {
                             .as_ref()
                             .context("貼り付け先がありません")?,
                     );
-                    let to = PathBuf::from(&entry.public.source);
+                    if plan.kind == "copy"
+                        && metadata.copy_undo_assets.is_some()
+                        && !from.try_exists()?
+                    {
+                        copies.push((ordinal as i64, from, entry, false));
+                        continue;
+                    }
                     let current = from.clone();
                     let expected = metadata
                         .result_signature
@@ -306,9 +312,12 @@ impl Catalog {
                                 == storage::identity(&from).as_deref(),
                             "貼り付けたファイルが変更されています"
                         );
-                        copies.push((ordinal as i64, from, entry));
+                        metadata.copy_undo_assets =
+                            Some(self.copied_assets(&from, metadata.directory).await?);
+                        copies.push((ordinal as i64, from, entry, true));
                         continue;
                     }
+                    let to = PathBuf::from(&entry.public.source);
                     ensure_target_absent(&to)?;
                     ensure!(
                         to.parent().and_then(storage::identity)
@@ -328,10 +337,12 @@ impl Catalog {
                     undo.push(entry);
                 }
                 if plan.kind == "copy" {
-                    for (ordinal, target, mut entry) in copies {
-                        tokio::task::spawn_blocking(move || trash::delete(target)).await??;
-                        entry.public.state = OperationState::Cancelled;
-                        self.save_item(id, ordinal, &entry).await?;
+                    for (ordinal, target, entry, recycle) in copies {
+                        if recycle {
+                            self.save_item(id, ordinal, &entry).await?;
+                            tokio::task::spawn_blocking(move || trash::delete(target)).await??;
+                        }
+                        self.finish_copy_undo(id, ordinal, entry).await?;
                     }
                     self.operation_state(id, OperationState::Cancelled).await?;
                     return Ok(paths);
@@ -351,6 +362,66 @@ impl Catalog {
         );
         self.operation_state(id, OperationState::Cancelled).await?;
         Ok(paths)
+    }
+
+    async fn copied_assets(&self, path: &Path, directory: bool) -> Result<Vec<(String, String)>> {
+        let mut query = sqlx::QueryBuilder::new(
+            "SELECT id,path,identity FROM assets WHERE deleted_ms IS NULL AND purged=0 AND ",
+        );
+        if directory {
+            crate::recovery::ReferenceScope::new([path.to_path_buf()]).sql(&mut query);
+        } else {
+            query
+                .push("path=")
+                .push_bind(path.to_string_lossy().into_owned());
+        }
+        let rows: Vec<(String, String, Option<String>)> =
+            query.build_query_as().fetch_all(&self.db).await?;
+        Ok(rows
+            .into_iter()
+            .filter(|(_, path, identity)| {
+                identity.is_some() && *identity == storage::identity(Path::new(path))
+            })
+            .map(|(id, path, _)| (id, path))
+            .collect())
+    }
+
+    async fn finish_copy_undo(&self, id: &str, ordinal: i64, mut entry: JournalItem) -> Result<()> {
+        let mut tx = self.db.begin().await?;
+        let mut thumbnails = Vec::<String>::new();
+        let assets = entry
+            .external
+            .as_mut()
+            .and_then(|data| data.copy_undo_assets.take());
+        for (asset, path) in assets.into_iter().flatten() {
+            let deleted = sqlx::query("DELETE FROM assets WHERE id=? AND path=?")
+                .bind(&asset)
+                .bind(path)
+                .execute(&mut *tx)
+                .await?;
+            if deleted.rows_affected() > 0 {
+                thumbnails.extend(
+                    sqlx::query_scalar::<_, String>(
+                        "DELETE FROM cache_files WHERE asset_id=? RETURNING path",
+                    )
+                    .bind(asset)
+                    .fetch_all(&mut *tx)
+                    .await?,
+                );
+            }
+        }
+        entry.public.state = OperationState::Cancelled;
+        sqlx::query("UPDATE operation_items SET payload=? WHERE operation_id=? AND ordinal=?")
+            .bind(serde_json::to_string(&entry)?)
+            .bind(id)
+            .bind(ordinal)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        for thumbnail in thumbnails {
+            let _ = tokio::fs::remove_file(thumbnail).await;
+        }
+        Ok(())
     }
 }
 

@@ -116,6 +116,8 @@ struct ExternalMove {
     undo: bool,
     #[serde(default)]
     result_signature: Option<String>,
+    #[serde(default)]
+    copy_undo_assets: Option<Vec<(String, String)>>,
 }
 
 fn fingerprint(path: &Path) -> Result<Fingerprint> {

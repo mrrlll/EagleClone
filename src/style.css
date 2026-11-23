@@ -73,6 +73,10 @@
   background: var(--bg-control-hover) !important;
 }
 
+[data-cut="true"] {
+  opacity: 0.48;
+}
+
 .organizer-drag-overlay {
   background: var(--bg-control-hover);
   color: var(--fg);

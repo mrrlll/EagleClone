@@ -36,6 +36,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::jobs::JobInfo::export_all(&cfg)?;
     catalog::operations::OperationPlan::export_all(&cfg)?;
     catalog::operations::OperationRequest::export_all(&cfg)?;
+    #[cfg(windows)]
+    catalog::file_clipboard::FileClipboard::export_all(&cfg)?;
     catalog::preview::PreviewInfo::export_all(&cfg)?;
     catalog::cache::CacheStats::export_all(&cfg)?;
     catalog::selection::SelectionSummary::export_all(&cfg)?;

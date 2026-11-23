@@ -13,6 +13,7 @@ import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
 import type { ViewMode } from "./masonry";
 import type { ExplorerPaneId } from "../explorer/explorerStore";
+import { useCutPath } from "../explorer/useFileClipboard";
 import "./grid.css";
 
 /** Everyday formats are not labelled, so the badge marks only the unusual ones. */
@@ -104,6 +105,7 @@ export const AssetTile = memo(function AssetTile({
       setSubmitting(false);
     }
   }
+  const cut = useCutPath(asset.path);
   const format = asset.path
     .split(/[\\/]/)
     .at(-1)
@@ -123,6 +125,7 @@ export const AssetTile = memo(function AssetTile({
         aria-posinset={view === "masonry" ? index + 1 : undefined}
         aria-setsize={view === "masonry" ? total : undefined}
         data-asset-id={asset.id}
+        data-cut={cut || undefined}
         data-missing={asset.missing || undefined}
         onClick={(event) =>
           onSelect(asset, index, {

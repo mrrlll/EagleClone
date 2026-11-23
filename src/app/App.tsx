@@ -81,6 +81,7 @@ import { locationTitle } from "./useLibraryLocation";
 import { ExplorerPane } from "../explorer/ExplorerPane";
 import { useCreateExplorerFolder } from "../explorer/useCreateExplorerFolder";
 import { useExternalFileDrop } from "../explorer/useExternalFileDrop";
+import { useFileClipboard, type ClipboardSource } from "../explorer/useFileClipboard";
 import {
   useExplorerStore,
   type ExplorerPaneId,
@@ -415,6 +416,12 @@ export function App() {
     return () => clearTimeout(timer);
   }, [dropMessage]);
   const [dropPlan, setDropPlan] = useState<OperationPlan | null>(null);
+  const fileClipboard = useFileClipboard(setDropPlan, () => clipboardCapture.current?.());
+  function clipboardSelection(pane: ExplorerPaneModel): ClipboardSource | null {
+    const folder = pane.useFolderPick.getState().path;
+    if (folder) return { folder };
+    return pane.hasSelection && !pane.pendingSelection ? { selection: pane.selection } : null;
+  }
   const dragSelection = useRef<Selection | null>(null);
   // Leaving the window during a tile drag hands the files to the OS, so they
   // can be dropped into Explorer or another app.
@@ -774,6 +781,9 @@ export function App() {
     onSelectAll: () => selectionStore.getState().all(scope, request),
     getPickedFolder: () => useFolderPick.getState().path,
     createFolder: () => runMenuAction(newFolderAction(explorer), setError),
+    fileClipboard: (action) =>
+      void fileClipboard.run(action, clipboardSelection(explorer), library.location)
+        .catch((error) => setError(String(error))),
     createFolderNeedsListFocus: paneLayout === "four" || !!explorerSplit,
     paneElement: explorer.root,
     canvasElement: () => explorer.canvas.current?.element() ?? null,
@@ -1330,6 +1340,7 @@ export function App() {
           }}
           onSearchText={setText}
           dropPlan={dropPlan}
+          onOperationCompleted={fileClipboard.completed}
           onPreview={previewAsset}
           onAssetChanged={setSelected}
           onRate={rate}
@@ -1372,6 +1383,18 @@ export function App() {
         />
       </div>
       <ContextActions
+        clipboardActions={(target) =>
+          fileClipboard.menu(
+            target.kind === "file"
+              ? { selection: target.selection }
+              : target.kind === "folder"
+                ? { folder: target.path }
+                : target.kind === "explorer"
+                  ? clipboardSelection(explorer)
+                  : null,
+            library.location,
+          )
+        }
         target={context}
         onRate={rate}
         bulk={bulkEdit}

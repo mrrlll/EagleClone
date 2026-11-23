@@ -8,6 +8,7 @@ import type { FolderEntry } from "./generated/FolderEntry";
 import { DropButton } from "./Dragging";
 import { showsSubfolders } from "./folderSubfolders";
 import { home } from "./app/useLibraryLocation";
+import { isCutPath, useCutPaths } from "./explorer/useFileClipboard";
 
 export function FolderTree({
   roots,
@@ -24,6 +25,7 @@ export function FolderTree({
     controls: import("./ContextActions").FolderControls,
   ) => void;
 }) {
+  const cutPaths = useCutPaths();
   const [expanded, setExpanded] = useState<string[]>([]);
   useEffect(() => {
     if (!active) return;
@@ -170,6 +172,7 @@ export function FolderTree({
                       includeSubfolders: showsSubfolders(entry.path),
                     }}
                     title={entry.path}
+                    data-cut={isCutPath(cutPaths, entry.path) || undefined}
                     className={
                       active === entry.path
                         ? "active folder-name"

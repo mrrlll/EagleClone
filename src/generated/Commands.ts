@@ -19,6 +19,7 @@ import type { DocumentBackup } from "./DocumentBackup";
 import type { DocumentRef } from "./DocumentRef";
 import type { DuplicateGroup } from "./DuplicateGroup";
 import type { DuplicatePage } from "./DuplicatePage";
+import type { FileClipboard } from "./FileClipboard";
 import type { Filter } from "./Filter";
 import type { FolderEntry } from "./FolderEntry";
 import type { FontInfo } from "./FontInfo";
@@ -68,6 +69,7 @@ export type Commands = {
   cancel_operation: { args: { id: string }; result: void; error: AppError };
   choose_capture_destination: { args: { filename: string }; result: string | null; error: AppError };
   clear_cache: { args: Record<string, never>; result: CacheStats; error: AppError };
+  clear_file_cut: { args: { sequence: number }; result: void; error: AppError };
   clear_preferences: { args: Record<string, never>; result: void; error: AppError };
   collection_counts: { args: Record<string, never>; result: Array<CollectionCount>; error: AppError };
   collections: { args: Record<string, never>; result: Array<Collection>; error: AppError };
@@ -87,6 +89,7 @@ export type Commands = {
   duplicate_result: { args: { id: string }; result: Array<DuplicateGroup>; error: AppError };
   empty_trash: { args: Record<string, never>; result: number; error: AppError };
   execute_operation: { args: { id: string }; result: OperationPlan; error: AppError };
+  file_clipboard_sequence: { args: Record<string, never>; result: number; error: never };
   find_duplicates: { args: Record<string, never>; result: string; error: AppError };
   font_info: { args: { id: string }; result: FontInfo; error: AppError };
   forget_capture_record: { args: { key: string }; result: void; error: AppError };
@@ -111,6 +114,7 @@ export type Commands = {
   open_link: { args: { url: string }; result: void; error: AppError };
   open_plugin_devtools: { args: { id: string }; result: void; error: AppError };
   open_viewer_window: { args: { assetId: string }; result: void; error: AppError };
+  paste_registered_files: { args: { paths: Array<string>; collectionId?: string | null }; result: void; error: AppError };
   pending_capture_records: { args: Record<string, never>; result: Array<PendingCapture>; error: AppError };
   pending_operations: { args: Record<string, never>; result: Array<OperationPlan>; error: AppError };
   plan_operation: { args: { request: OperationRequest }; result: OperationPlan; error: AppError };
@@ -125,6 +129,7 @@ export type Commands = {
   query_assets: { args: { text: string; offset: number; source?: string | null }; result: Page; error: AppError };
   quit_app: { args: Record<string, never>; result: void; error: never };
   rate_selection: { args: { selection: Selection; rating: number }; result: Array<Array<string>>; error: AppError };
+  read_file_clipboard: { args: Record<string, never>; result: FileClipboard; error: AppError };
   read_text_file: { args: { id: string }; result: TextFile; error: AppError };
   recent_duplicates: { args: { id: string }; result: Array<Asset>; error: never };
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
@@ -185,9 +190,11 @@ export type Commands = {
   thumbnail_updates: { args: { ids: Array<string> }; result: Array<ThumbnailUpdate>; error: AppError };
   trash_selection: { args: { selection: Selection }; result: Array<string>; error: AppError };
   ui_state: { args: { key: string }; result: string | null; error: AppError };
+  undo_file_paste: { args: { id: string }; result: void; error: AppError };
   undo_rating: { args: { expected: number; previous: Array<Array<string>> }; result: number; error: AppError };
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };
   update_selection: { args: { selection: Selection; patch: MetadataPatch }; result: number; error: AppError };
+  write_file_clipboard: { args: { selection?: Selection | null; folder?: string | null; cut: boolean }; result: FileClipboard; error: AppError };
   write_text_file: { args: { id: string; text: string; revision?: string | null }; result: string; error: AppError };
 };
 export type CommandName = keyof Commands;

@@ -9,10 +9,16 @@ use std::{
 use ts_rs::TS;
 
 mod external_move;
+mod paste;
 
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OperationRequest {
+    PastePaths {
+        paths: Vec<String>,
+        directory: String,
+        cut: bool,
+    },
     MovePaths {
         paths: Vec<String>,
         directory: String,
@@ -102,6 +108,14 @@ struct ExternalMove {
     directory: bool,
     catalogued: bool,
     destination_identity: Option<String>,
+    #[serde(default)]
+    paste: bool,
+    #[serde(default)]
+    original_parent_identity: Option<String>,
+    #[serde(default)]
+    undo: bool,
+    #[serde(default)]
+    result_signature: Option<String>,
 }
 
 fn fingerprint(path: &Path) -> Result<Fingerprint> {
@@ -414,15 +428,22 @@ impl Catalog {
                 );
             }
         }
+        if plan.kind == "copy" {
+            self.cancel_paste_staging(id).await?;
+        }
         self.operation_state(id, OperationState::Cancelled).await
     }
     pub async fn plan_operation(&self, request: OperationRequest) -> Result<OperationPlan> {
         let _guard = self.mutation_gate.read().await;
-        if let OperationRequest::MovePaths { paths, directory } = request {
-            return self.plan_move_paths(paths, directory).await;
-        }
+        let request = match request {
+            OperationRequest::MovePaths { paths, directory } =>
+                return self.plan_transfer(paths, directory, false, true).await,
+            OperationRequest::PastePaths { paths, directory, cut } =>
+                return self.plan_transfer(paths, directory, true, cut).await,
+            other => other,
+        };
         let (kind, ids, destination, filename) = match &request {
-            OperationRequest::MovePaths { .. } => unreachable!(),
+            OperationRequest::MovePaths { .. } | OperationRequest::PastePaths { .. } => unreachable!(),
             OperationRequest::MoveSelection {
                 selection,
                 directory,
@@ -593,9 +614,12 @@ impl Catalog {
     }
     async fn store_operation(&self, kind: &str, planned: Vec<JournalItem>) -> Result<OperationPlan> {
         let id = uuid::Uuid::new_v4().to_string();
+        self.store_operation_as(&id, kind, planned).await
+    }
+    async fn store_operation_as(&self, id: &str, kind: &str, planned: Vec<JournalItem>) -> Result<OperationPlan> {
         let mut tx = self.db.begin().await?;
         sqlx::query("INSERT INTO operations VALUES(?,?,?,?)")
-            .bind(&id)
+            .bind(id)
             .bind(kind)
             .bind("planned")
             .bind(
@@ -608,14 +632,14 @@ impl Catalog {
             .await?;
         for (ordinal, item) in planned.into_iter().enumerate() {
             sqlx::query("INSERT INTO operation_items VALUES(?,?,?)")
-                .bind(&id)
+                .bind(id)
                 .bind(ordinal as i64)
                 .bind(serde_json::to_string(&item)?)
                 .execute(&mut *tx)
                 .await?;
         }
         tx.commit().await?;
-        self.operation(&id).await
+        self.operation(id).await
     }
     pub async fn execute_operation(&self, id: &str) -> Result<OperationPlan> {
         let _guard = self.mutation_gate.write().await;
@@ -670,6 +694,9 @@ impl Catalog {
         item: &mut JournalItem,
     ) -> Result<()> {
         if let Some(external) = item.external.clone() {
+            if kind == "copy" {
+                return self.execute_copy_path(id, ordinal, item, external).await;
+            }
             return self.execute_move_path(id, ordinal, item, external).await;
         }
         let source = PathBuf::from(&item.public.source);

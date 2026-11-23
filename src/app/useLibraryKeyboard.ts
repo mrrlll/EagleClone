@@ -5,6 +5,13 @@ import { useSettings } from "../settings/settingsStore";
 import type { Asset } from "../generated/Asset";
 import type { Selection } from "../generated/Selection";
 import type { InspectorField } from "../inspector/sectionOrder";
+import type { ClipboardAction } from "../explorer/useFileClipboard";
+
+const clipboardKeys: Record<string, ClipboardAction | undefined> = {
+  c: "copy",
+  x: "cut",
+  v: "paste",
+};
 
 export function useLibraryKeyboard({
   go,
@@ -25,6 +32,7 @@ export function useLibraryKeyboard({
   onSelectAll,
   getPickedFolder,
   createFolder,
+  fileClipboard,
   createFolderNeedsListFocus,
   paneElement,
   canvasElement,
@@ -61,6 +69,7 @@ export function useLibraryKeyboard({
   onSelectAll: () => void;
   getPickedFolder: () => string | null;
   createFolder: () => void;
+  fileClipboard: (action: ClipboardAction) => void;
   createFolderNeedsListFocus: boolean;
   paneElement: RefObject<HTMLElement | null>;
   canvasElement: () => HTMLDivElement | null;
@@ -183,6 +192,14 @@ export function useLibraryKeyboard({
       return;
     }
     if (editing) return;
+    if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && paneElement.current?.contains(element)) {
+      const action = clipboardKeys[e.key.toLowerCase()];
+      if (action) {
+        e.preventDefault();
+        if (!e.repeat) fileClipboard(action);
+        return;
+      }
+    }
     if (matchesShortcut("newFolder", e)) {
       if (
         !createFolderNeedsListFocus ||

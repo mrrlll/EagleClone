@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { notify, notifyError } from "./useNotifications";
 
 type UndoAction = {
-  kind: "trash" | "rating" | "tag";
+  kind: "trash" | "rating" | "tag" | "paste";
   run: () => Promise<void>;
 };
 export const useLibraryUndo = create<{ actions: UndoAction[]; busy: boolean }>(

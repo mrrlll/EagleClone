@@ -12,6 +12,7 @@ import { renameAsset } from "./rename/renameStore";
 const names: Record<string, string> = {
   rename: "実ファイル名の変更",
   move: "元ファイルの移動",
+  copy: "ファイルのコピー",
   trash: "Windows のごみ箱へ移動",
   relink: "リンク先の再指定",
 };
@@ -33,6 +34,7 @@ export function FileOperations({
   onError,
   externalPlan,
   externalAction,
+  onCompleted,
 }: {
   asset: Asset | null;
   selection: Selection;
@@ -41,6 +43,7 @@ export function FileOperations({
   onError: (message: string) => void;
   externalPlan?: OperationPlan | null;
   externalAction?: "rename" | "move" | "trash" | "relink";
+  onCompleted?: (plan: OperationPlan) => void;
 }) {
   const qc = useQueryClient();
   const [visible, setVisible] = useState(false);
@@ -181,6 +184,7 @@ export function FileOperations({
         id: plan.id,
       });
       setPlan(result);
+      if (result.state === "completed") onCompleted?.(result);
       await qc.invalidateQueries({ queryKey: ["assets"] });
       await qc.invalidateQueries({ queryKey: ["operations"] });
       if (asset) {
@@ -267,7 +271,9 @@ export function FileOperations({
                   ? "元ファイルを Windows のごみ箱に移します。タグやメモは保持します。"
                   : plan?.kind === "relink"
                     ? "選択した画像を元の項目へ結び直します。原本は移動しません。"
-                    : "元ファイルの場所が変わります。内容を確認してから実行してください。"}
+                    : plan?.kind === "copy"
+                      ? "移動先にコピーを作ります。内容を確認してから実行してください。"
+                      : "元ファイルの場所が変わります。内容を確認してから実行してください。"}
             </Dialog.Description>
             {error && (
               <p className="error" role="alert">

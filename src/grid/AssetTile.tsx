@@ -14,6 +14,7 @@ import { recordRender } from "../measurement";
 import type { ViewMode } from "./masonry";
 import type { ExplorerPaneId } from "../explorer/explorerStore";
 import { useCutPath } from "../explorer/useFileClipboard";
+import { useAudio } from "../audio/audioStore";
 import "./grid.css";
 
 /** Everyday formats are not labelled, so the badge marks only the unusual ones. */
@@ -106,6 +107,13 @@ export const AssetTile = memo(function AssetTile({
     }
   }
   const cut = useCutPath(asset.path);
+  const sounding = useAudio((state) =>
+    state.current?.id === asset.id
+      ? state.current.playing
+        ? "playing"
+        : "paused"
+      : null,
+  );
   const format = asset.path
     .split(/[\\/]/)
     .at(-1)
@@ -127,6 +135,7 @@ export const AssetTile = memo(function AssetTile({
         data-asset-id={asset.id}
         data-cut={cut || undefined}
         data-missing={asset.missing || undefined}
+        data-audio={sounding ?? undefined}
         onClick={(event) =>
           onSelect(asset, index, {
             toggle: event.ctrlKey || event.metaKey,
@@ -198,6 +207,18 @@ export const AssetTile = memo(function AssetTile({
           )}
           {hoverSession && (
             <HoverAnimation asset={asset} session={hoverSession} />
+          )}
+          {sounding && (
+            <span
+              className="audio-now"
+              data-state={sounding}
+              role="img"
+              aria-label={sounding === "playing" ? "再生中" : "一時停止中"}
+            >
+              <i />
+              <i />
+              <i />
+            </span>
           )}
         </div>
         <span className="asset-title">

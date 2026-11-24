@@ -140,6 +140,68 @@
   pointer-events: none;
 }
 
+/* The sound in the player: bars that move while it plays. */
+.audio-now {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 22px;
+  height: 22px;
+  padding: 5px;
+  border-radius: var(--radius-s);
+  background: #000b;
+  pointer-events: none;
+}
+.audio-now i {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--accent-hover);
+  transform-origin: bottom;
+  animation: audio-now 0.9s ease-in-out infinite alternate;
+}
+.audio-now i:nth-child(2) {
+  animation-delay: -0.45s;
+}
+.audio-now i:nth-child(3) {
+  animation-delay: -0.2s;
+}
+.audio-now[data-state="paused"] i {
+  background: var(--fg-muted);
+  animation: none;
+  transform: scaleY(0.35);
+}
+.audio-now[data-state="paused"] i:nth-child(2) {
+  transform: scaleY(0.6);
+}
+@keyframes audio-now {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .audio-now i {
+    animation: none;
+    transform: scaleY(0.7);
+  }
+}
+.asset-list .audio-now {
+  right: 0;
+  bottom: 50%;
+  width: 18px;
+  height: 18px;
+  padding: 4px;
+  transform: translateY(50%);
+}
+
 /* List view: 40px striped rows under a sticky header. */
 .canvas.list-canvas {
   padding: 0 var(--space-1) var(--space-2);

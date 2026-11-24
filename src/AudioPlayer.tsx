@@ -1,35 +1,56 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
 import { Icon } from "./Icon";
 import type { Asset } from "./generated/Asset";
-let lastVolume = 0.8;
-function time(seconds: number) {
-  if (!Number.isFinite(seconds)) return "0:00";
-  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-}
+import {
+  advances,
+  clock,
+  nextRepeat,
+  setAudioPrefs,
+  spoken,
+  useAudio,
+  type Repeat,
+} from "./audio/audioStore";
+import { actions } from "./actions";
+import "./audio/audio-player.css";
+
+const repeatLabel: Record<Repeat, string> = {
+  off: "リピート：オフ",
+  all: "リピート：すべて",
+  one: "リピート：1曲",
+};
+const pageStep = 10;
+const hint = (label: string, key: keyof typeof actions) =>
+  `${label}（${actions[key].shortcut}）`;
+
 export function AudioPlayer({
   asset,
   canPrevious,
   canNext,
   onPrevious,
   onNext,
+  onLocate,
   onClose,
 }: {
   asset: Asset;
   canPrevious: boolean;
   canNext: boolean;
   onPrevious: () => void;
-  onNext: () => void;
+  /** `wrap`: from the last file back to the first (リピート：すべて). */
+  onNext: (wrap?: boolean) => void;
+  /** Selects the file in the list it was started from. */
+  onLocate: () => void;
   onClose: () => void;
 }) {
   const player = useRef<HTMLAudioElement>(null);
+  const prefs = useAudio((state) => state.prefs);
   const [playing, setPlaying] = useState(false),
     [position, setPosition] = useState(0),
     [duration, setDuration] = useState(0),
-    [volume, setVolume] = useState(lastVolume),
-    [loop, setLoop] = useState(false),
+    [scrubbing, setScrubbing] = useState(false),
+    [remaining, setRemaining] = useState(false),
     [error, setError] = useState("");
   const query = useQuery({
     queryKey: ["audio-player", asset.id],
@@ -46,6 +67,13 @@ export function AudioPlayer({
   const url = query.data
     ? `${convertFileSrc(asset.id, "media")}?v=${query.data.preview.version}`
     : "";
+  const details = query.data?.info;
+  const length =
+    duration || (details?.duration_ms ?? asset.duration_ms ?? 0) / 1000;
+  const continuous = advances(
+    prefs,
+    duration ? duration * 1000 : (details?.duration_ms ?? asset.duration_ms),
+  );
   useEffect(() => {
     const audio = player.current;
     if (audio && url) {
@@ -62,137 +90,267 @@ export function AudioPlayer({
     };
   }, [url]);
   useEffect(() => {
-    lastVolume = volume;
-    if (player.current) player.current.volume = volume;
-  }, [volume, url]);
-  const details = query.data?.info;
+    if (!player.current) return;
+    player.current.volume = prefs.volume;
+    player.current.muted = prefs.muted;
+  }, [prefs.volume, prefs.muted, url]);
+
+  function toggle() {
+    const audio = player.current;
+    if (!audio || !url) return;
+    if (audio.paused) void audio.play().catch((e) => setError(String(e)));
+    else audio.pause();
+  }
+  function seekTo(seconds: number) {
+    const audio = player.current;
+    if (!audio || !duration) return;
+    const to = Math.max(0, Math.min(duration, seconds));
+    audio.currentTime = to;
+    setPosition(to);
+  }
+  function toggleMute() {
+    const { muted, volume } = useAudio.getState().prefs;
+    // Unmuting at zero volume would stay silent.
+    if (muted || volume === 0)
+      setAudioPrefs({ muted: false, volume: volume || 0.5 });
+    else setAudioPrefs({ muted: true });
+  }
+  // Keys pressed in the list reach the player through the store.
+  const latest = useRef({ toggle, seekTo, toggleMute, onPrevious, onNext });
+  latest.current = { toggle, seekTo, toggleMute, onPrevious, onNext };
+  const can = useRef({ canPrevious, canNext });
+  can.current = { canPrevious, canNext };
+  useEffect(() => {
+    const controls = {
+      toggle: () => latest.current.toggle(),
+      seekBy: (seconds: number) =>
+        latest.current.seekTo((player.current?.currentTime ?? 0) + seconds),
+      toggleMute: () => latest.current.toggleMute(),
+      previous: () => can.current.canPrevious && latest.current.onPrevious(),
+      next: () => can.current.canNext && latest.current.onNext(),
+      pause: () => player.current?.pause(),
+    };
+    useAudio.setState({
+      controls,
+      current: { id: asset.id, playing: false },
+    });
+    return () => {
+      if (useAudio.getState().controls === controls)
+        useAudio.setState({ controls: null, current: null });
+    };
+  }, [asset.id]);
+  useEffect(() => {
+    useAudio.setState((state) =>
+      state.current?.id === asset.id
+        ? { current: { id: asset.id, playing } }
+        : {},
+    );
+  }, [asset.id, playing]);
+
+  const progress = length ? Math.min(1, position / length) : 0;
+  const quiet = prefs.muted || prefs.volume === 0;
+  const title = details?.title || asset.name;
+  const subtitle =
+    details?.artist ||
+    details?.album ||
+    (query.isPending ? "音声を準備しています…" : details?.codec?.toUpperCase());
   return (
-    <section className="audio-player" aria-label="音声プレイヤー">
-      <div className="audio-track">
-        {asset.thumbnail ? (
-          <img src={convertFileSrc(asset.thumbnail)} alt="アートワーク" />
-        ) : (
-          <Icon name="music" />
-        )}
-        <div>
-          <strong>{details?.title || asset.name}</strong>
-          <small>
-            {details?.artist ||
-              details?.album ||
-              (query.isPending
-                ? "音声を準備しています…"
-                : details?.codec?.toUpperCase())}
-          </small>
+    <section
+      className="audio-player"
+      aria-label="音声プレイヤー"
+      data-playing={playing || undefined}
+    >
+      <div className="audio-bar">
+        <div className="audio-track">
+          <button
+            className="audio-art"
+            tabIndex={-1}
+            aria-hidden="true"
+            title="一覧で表示"
+            onClick={onLocate}
+          >
+            {asset.thumbnail ? (
+              <img src={convertFileSrc(asset.thumbnail)} alt="" />
+            ) : (
+              <Icon name="music" />
+            )}
+          </button>
+          <div className="audio-meta">
+            <button
+              className="audio-title"
+              aria-label={`${title}（一覧で表示）`}
+              title={`${title}\n一覧で表示`}
+              onClick={onLocate}
+            >
+              {title}
+            </button>
+            <small>{subtitle}</small>
+          </div>
         </div>
-      </div>
-      <div className="audio-transport">
-        <button
-          aria-label="前の音声"
-          title="前の音声"
-          disabled={!canPrevious}
-          onClick={onPrevious}
-        >
-          <Icon name="previous" />
-        </button>
-        <button
-          className="audio-play"
-          aria-label={playing ? "一時停止" : "再生"}
-          title={playing ? "一時停止" : "再生"}
-          disabled={!url || !!query.error}
-          onClick={() => {
-            const audio = player.current;
-            if (!audio) return;
-            if (audio.paused)
-              void audio.play().catch((e) => setError(String(e)));
-            else audio.pause();
-          }}
-        >
-          <Icon name={playing ? "pause" : "play"} />
-        </button>
-        <button
-          aria-label="次の音声"
-          title="次の音声"
-          disabled={!canNext}
-          onClick={onNext}
-        >
-          <Icon name="next" />
-        </button>
-      </div>
-      <div className="audio-progress">
-        <span>{time(position)}</span>
-        <input
-          aria-label="音声の再生位置"
-          type="range"
-          min="0"
-          max={duration || 1}
-          step="0.1"
-          value={Math.min(position, duration || 1)}
-          disabled={!duration}
-          onChange={(e) => {
-            if (player.current) {
-              player.current.currentTime = Number(e.target.value);
-              setPosition(Number(e.target.value));
+        <div className="audio-center">
+          <div className="audio-transport">
+            <button
+              className="audio-mode"
+              aria-label="リピート"
+              title={repeatLabel[prefs.repeat]}
+              aria-pressed={prefs.repeat !== "off"}
+              data-repeat={prefs.repeat}
+              onClick={() =>
+                setAudioPrefs({ repeat: nextRepeat[prefs.repeat] })
+              }
+            >
+              <Icon name={prefs.repeat === "one" ? "repeatOne" : "repeat"} />
+            </button>
+            <button
+              aria-label="前の音声"
+              title={hint("前の音声", "audioPrevious")}
+              disabled={!canPrevious}
+              onClick={onPrevious}
+            >
+              <Icon name="previous" />
+            </button>
+            <button
+              className="audio-play"
+              aria-label={playing ? "一時停止" : "再生"}
+              title={hint(playing ? "一時停止" : "再生", "audioToggle")}
+              disabled={!url || !!query.error}
+              onClick={toggle}
+            >
+              <Icon name={playing ? "pause" : "play"} />
+            </button>
+            <button
+              aria-label="次の音声"
+              title={hint("次の音声", "audioNext")}
+              disabled={!canNext}
+              onClick={() => onNext()}
+            >
+              <Icon name="next" />
+            </button>
+            <button
+              className="audio-mode"
+              aria-label="連続再生"
+              title={
+                prefs.autoAdvance == null
+                  ? `連続再生：自動（${continuous ? "オン" : "30秒未満はオフ"}）`
+                  : `連続再生：${continuous ? "オン" : "オフ"}`
+              }
+              aria-pressed={continuous}
+              disabled={prefs.repeat === "all"}
+              onClick={() => setAudioPrefs({ autoAdvance: !continuous })}
+            >
+              <Icon name="autoplay" />
+            </button>
+          </div>
+          <div className="audio-progress">
+            <span className="audio-time">{clock(position)}</span>
+            <input
+              aria-label="音声の再生位置"
+              aria-valuetext={`${spoken(position)} / ${spoken(length)}`}
+              type="range"
+              min="0"
+              max={duration || 1}
+              step="1"
+              value={Math.min(position, duration || 1)}
+              disabled={!duration}
+              style={{ "--p": progress } as CSSProperties}
+              onPointerDown={() => setScrubbing(true)}
+              onPointerUp={() => setScrubbing(false)}
+              onLostPointerCapture={() => setScrubbing(false)}
+              onKeyDown={(e) => {
+                const delta =
+                  e.key === "PageUp"
+                    ? pageStep
+                    : e.key === "PageDown"
+                      ? -pageStep
+                      : 0;
+                if (!delta) return;
+                e.preventDefault();
+                seekTo(position + delta);
+              }}
+              onChange={(e) => seekTo(Number(e.target.value))}
+            />
+            <button
+              className="audio-time"
+              aria-label={remaining ? "残り時間" : "長さ"}
+              title={remaining ? "長さを表示" : "残り時間を表示"}
+              onClick={() => setRemaining(!remaining)}
+            >
+              {remaining ? `-${clock(length - position)}` : clock(length)}
+            </button>
+          </div>
+        </div>
+        <div className="audio-options">
+          <button
+            aria-label={quiet ? "ミュートを解除" : "ミュート"}
+            title={hint(quiet ? "ミュートを解除" : "ミュート", "audioMute")}
+            aria-pressed={prefs.muted}
+            onClick={toggleMute}
+          >
+            <Icon
+              name={
+                quiet
+                  ? "volumeMute"
+                  : prefs.volume < 0.5
+                    ? "volumeLow"
+                    : "volume"
+              }
+            />
+          </button>
+          <input
+            className="audio-volume"
+            aria-label="音声の音量"
+            aria-valuetext={`${Math.round((prefs.muted ? 0 : prefs.volume) * 100)}%`}
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={prefs.muted ? 0 : prefs.volume}
+            style={{ "--p": prefs.muted ? 0 : prefs.volume } as CSSProperties}
+            onChange={(e) =>
+              setAudioPrefs({ volume: Number(e.target.value), muted: false })
             }
-          }}
-        />
-        <span>{time(duration || (details?.duration_ms ?? 0) / 1000)}</span>
+          />
+          <span className="audio-divider" aria-hidden="true" />
+          <button
+            aria-label="音声を外部アプリで開く"
+            title="外部アプリで開く"
+            onClick={() =>
+              void invoke("open_asset", { id: asset.id, reveal: false }).catch(
+                (e) => setError(String(e)),
+              )
+            }
+          >
+            <Icon name="popout" />
+          </button>
+          <button
+            aria-label="プレイヤーを閉じる"
+            title="閉じる"
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        {(error || query.error) && (
+          <p role="alert" className="audio-error">
+            {error || String(query.error)}
+          </p>
+        )}
       </div>
-      <div className="audio-options">
-        <button
-          aria-label="リピート"
-          title="リピート"
-          aria-pressed={loop}
-          onClick={() => setLoop(!loop)}
-        >
-          <Icon name="refresh" />
-        </button>
-        <Icon name="volume" />
-        <input
-          aria-label="音声の音量"
-          type="range"
-          min="0"
-          max="1"
-          step="0.01"
-          value={volume}
-          onChange={(e) => setVolume(Number(e.target.value))}
-        />
-        <button
-          aria-label="音声を外部アプリで開く"
-          title="外部アプリで開く"
-          onClick={() =>
-            void invoke("open_asset", { id: asset.id, reveal: false }).catch(
-              (e) => setError(String(e)),
-            )
-          }
-        >
-          ↗
-        </button>
-        <button
-          aria-label="プレイヤーを閉じる"
-          title="閉じる"
-          onClick={onClose}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
-      {(error || query.error) && (
-        <p role="alert" className="audio-error">
-          {error || String(query.error)}
-        </p>
-      )}
       <audio
         ref={player}
         key={url}
         src={url || undefined}
         autoPlay
-        loop={loop}
+        loop={prefs.repeat === "one"}
         preload="metadata"
         onPlay={() => {
           setPlaying(true);
           setError("");
         }}
         onPause={() => setPlaying(false)}
-        onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
+        onTimeUpdate={(e) => {
+          if (!scrubbing) setPosition(e.currentTarget.currentTime);
+        }}
         onLoadedMetadata={(e) => {
           setDuration(
             Number.isFinite(e.currentTarget.duration)
@@ -202,7 +360,9 @@ export function AudioPlayer({
         }}
         onEnded={() => {
           setPlaying(false);
-          if (canNext && !loop) onNext();
+          if (!continuous) return;
+          if (canNext) onNext();
+          else if (prefs.repeat === "all") onNext(true);
         }}
         onError={() => {
           if (url)

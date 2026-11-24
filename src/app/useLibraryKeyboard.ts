@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
-import { matchesShortcut } from "../actions";
+import { actions, matchesShortcut } from "../actions";
 import { renameAsset, renameFolder } from "../rename/renameStore";
 import { useSettings } from "../settings/settingsStore";
+import { seekStep, useAudio } from "../audio/audioStore";
 import type { Asset } from "../generated/Asset";
 import type { Selection } from "../generated/Selection";
 import type { InspectorField } from "../inspector/sectionOrder";
@@ -164,14 +165,18 @@ export function useLibraryKeyboard({
   }, [viewerOpen, splitView]);
   const keyboard = useEffectEvent((e: KeyboardEvent) => {
     const explorerFocused = explorerHasFocus(e.target);
+    const inPlayer =
+      e.target instanceof Element && !!e.target.closest(".audio-player");
     if (
-      (readerOpen && !explorerFocused) ||
+      (readerOpen && !explorerFocused && !inPlayer) ||
       e.isComposing ||
       dragActive.current ||
       e.defaultPrevented ||
       document.querySelector('[role="dialog"]')
     )
       return;
+    if (audioKeys(e)) return;
+    if (inPlayer && readerOpen && !explorerFocused) return;
     if (matchesShortcut("palette", e)) {
       e.preventDefault();
       openPalette();
@@ -303,4 +308,38 @@ export function useLibraryKeyboard({
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
   });
+}
+
+/**
+ * The audio player's keys (only while it is open). Text fields keep their
+ * letters; the player's own sliders do not need them.
+ */
+function audioKeys(e: KeyboardEvent) {
+  const { controls, keyed, current } = useAudio.getState();
+  if (!controls) return false;
+  const element = e.target as HTMLElement;
+  if (
+    element.closest(
+      "textarea,select,[contenteditable=true],input:not([type=range])",
+    )
+  )
+    return false;
+  if (e.key === "Escape") {
+    // A sound started with Space stops with Escape, as a quick listen does.
+    if (keyed && current?.playing) controls.pause();
+    return false;
+  }
+  const run: [keyof typeof actions, () => void][] = [
+    ["audioToggle", controls.toggle],
+    ["audioBack", () => controls.seekBy(-seekStep)],
+    ["audioForward", () => controls.seekBy(seekStep)],
+    ["audioMute", controls.toggleMute],
+    ["audioPrevious", controls.previous],
+    ["audioNext", controls.next],
+  ];
+  const hit = run.find(([action]) => matchesShortcut(action, e));
+  if (!hit) return false;
+  e.preventDefault();
+  hit[1]();
+  return true;
 }

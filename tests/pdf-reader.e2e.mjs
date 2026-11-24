@@ -580,6 +580,39 @@ await withApp(
       await browser.execute(() => window.pdfCopied),
       "First document page",
     );
+    // Selection across two lines carries a line break; the joined copy drops it.
+    await browser.execute(() => {
+      const spans = [
+        ...document.querySelectorAll(".pdfViewer .textLayer span"),
+      ];
+      const range = document.createRange();
+      range.setStartBefore(spans[0]);
+      range.setEndAfter(spans.find((s) => s.textContent.includes("Internal")));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    assert.ok(
+      (await browser.execute(() => window.getSelection().toString())).includes(
+        "\n",
+      ),
+    );
+    await annotations().click({ button: "right" });
+    await context().$("button=改行なしでコピー").click();
+    const joined = await browser.execute(() => window.pdfCopied);
+    assert.ok(joined.includes("First") && joined.includes("Internal"));
+    assert.doesNotMatch(joined, /[\r\n]/);
+    await annotations().click({ button: "right" });
+    await browser.saveScreenshot(join(run, "pdf-reader-copy-joined-menu.png"));
+    await browser.keys("Escape");
+    await browser.execute(() => window.getSelection().removeAllRanges());
+    await annotations().click({ button: "right" });
+    assert.equal(
+      await context().$("button=改行なしでコピー").isExisting(),
+      false,
+    );
+    assert.equal(await context().$("button=コピー").isExisting(), false);
+    await browser.keys("Escape");
     await selectFirstPageText();
     await annotations().click({ button: "right" });
     await context().$("button=この語で文書内を検索").click();

@@ -19,6 +19,7 @@ import { PdfOutline, type OutlineEntry } from "./PdfOutline";
 import { PdfThumbnails } from "./PdfThumbnails";
 import { ColumnResizer } from "./ColumnResizer";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { joinWrappedLines } from "./joinWrappedLines";
 import {
   readPdfPanel,
   savePdfPanel,
@@ -778,6 +779,13 @@ export default function PdfReader({
                 label: "コピー",
                 icon: "copy",
                 run: () => navigator.clipboard.writeText(context.text),
+              },
+              {
+                id: "copy-text-joined",
+                label: "改行なしでコピー",
+                icon: "copy",
+                run: () =>
+                  navigator.clipboard.writeText(joinWrappedLines(context.text)),
               },
               {
                 id: "find-text",

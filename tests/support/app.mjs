@@ -42,7 +42,7 @@ export function twoPagePdf() {
 /** The same outline and an optional third page for page restoration checks. */
 export function outlinedPdf(
   withThirdPage = false,
-  { outline = true, labels = false } = {},
+  { outline = true, labels = false, links = false } = {},
 ) {
   const stream = (text) =>
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
@@ -51,10 +51,13 @@ export function outlinedPdf(
     withThirdPage
       ? "<< /Type /Pages /Kids [3 0 R 4 0 R 11 0 R] /Count 3 >>"
       : "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 120] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R${links ? (withThirdPage ? " /Annots [13 0 R 14 0 R 15 0 R]" : " /Annots [11 0 R 12 0 R 13 0 R]") : ""} >>`,
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
     stream(
-      "0.9 0.8 0.7 rg 0 0 160 120 re f BT /F1 12 Tf 0 0 0 rg 15 65 Td (First document page) Tj ET",
+      "0.9 0.8 0.7 rg 0 0 160 120 re f BT /F1 12 Tf 0 0 0 rg 15 65 Td (First document page) Tj ET" +
+        (links
+          ? " BT /F1 9 Tf 0 0.2 0.6 rg 15 50 Td (Internal) Tj 0 -15 Td (External) Tj 0 -15 Td (Unsupported) Tj ET"
+          : ""),
     ),
     stream(
       "0.7 0.8 0.9 rg 0 0 100 200 re f BT /F1 10 Tf 0 0 0 rg 10 160 Td (Second page) Tj ET",
@@ -68,6 +71,12 @@ export function outlinedPdf(
     objects.push(
       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 700] /Resources << /Font << /F1 7 0 R >> >> /Contents 12 0 R >>",
       stream("BT /F1 12 Tf 0 0 0 rg 15 650 Td (Third page) Tj ET"),
+    );
+  if (links)
+    objects.push(
+      `<< /Type /Annot /Subtype /Link /Rect [14 47 80 61] /Border [0 0 0] /Dest [${withThirdPage ? 11 : 4} 0 R /Fit] >>`,
+      "<< /Type /Annot /Subtype /Link /Rect [14 32 80 46] /Border [0 0 0] /A << /S /URI /URI (https://example.com/pdf) >> >>",
+      "<< /Type /Annot /Subtype /Link /Rect [14 17 80 31] /Border [0 0 0] /A << /S /URI /URI (ftp://example.com/file) >> >>",
     );
   let text = "%PDF-1.4\n";
   const offsets = [];

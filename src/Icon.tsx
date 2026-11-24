@@ -19,6 +19,7 @@ const paths = {
   tag: "M2 3h7l7 7-6 6-8-8z M5 6h.01",
   missing: "M6 5H3v8h4 M12 5h3v8h-3 M8 3l2 12",
   refresh: "M15 7a6 6 0 1 0 0 5 M15 2v5h-5",
+  rotateLeft: "M3 7a6 6 0 1 1 0 5 M3 2v5h5",
   folder: "M2 5V3h5l2 2h7v10H2z",
   collection: "M3 4h12v12H3z M6 1h9 M6 8h6 M6 12h4",
   search: "M11.5 11.5 16 16 M13 7.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0",

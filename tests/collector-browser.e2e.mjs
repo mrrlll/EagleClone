@@ -8,6 +8,7 @@ import { runFolder } from "./support/run-folder.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
 import {
@@ -116,6 +117,17 @@ test(
       join(extension, "manifest.json"),
       JSON.stringify(manifest, null, 2),
     );
+    // Use a registry name unique to this run. Uninstalling it must make the
+    // host unreachable even when the user already has the collector installed.
+    const hostName = `local.eagleclone.collector_test_${randomUUID().replaceAll("-", "")}`;
+    const backgroundFile = join(extension, manifest.background.service_worker);
+    const background = await readFile(backgroundFile, "utf8");
+    const packagedHost = '"local.eagleclone.collector"';
+    assert.equal(background.split(packagedHost).length, 2, "Packaged host name");
+    await writeFile(
+      backgroundFile,
+      background.replace(packagedHost, JSON.stringify(hostName)),
+    );
     const script = join(root, "scripts", "install-collector.ps1");
     const setupArgs = [
       "-NoProfile",
@@ -130,6 +142,8 @@ test(
       join(run, "native-registration"),
       "-ExtensionOrigin",
       origin,
+      "-HostName",
+      hostName,
     ];
     let installed = false;
     let browser, desktop, driver, tauri;
@@ -335,13 +349,16 @@ test(
       await browser.switchToWindow(popupWindow);
       await browser.url(origin + "popup.html");
       await browser.$("#image-url").waitForDisplayed({ timeout: 15_000 });
-      const status = await browser.executeAsync((done) => {
-        chrome.runtime.sendNativeMessage(
-          "local.eagleclone.collector",
-          { command: "status" },
-          (reply) => done({ reply, error: chrome.runtime.lastError?.message }),
-        );
-      });
+      const status = await browser.executeAsync(
+        (hostName, done) => {
+          chrome.runtime.sendNativeMessage(
+            hostName,
+            { command: "status" },
+            (reply) => done({ reply, error: chrome.runtime.lastError?.message }),
+          );
+        },
+        hostName,
+      );
       assert.equal(status.error, undefined, JSON.stringify(status));
       assert.equal(status.reply?.ok, true, JSON.stringify(status));
       assert.equal(
@@ -392,13 +409,14 @@ test(
       await browser.saveScreenshot(join(run, "extension.png"));
       // The same request twice is one capture.
       const repeat = await browser.executeAsync(
-        (request, done) =>
+        (hostName, request, done) =>
           chrome.runtime.sendNativeMessage(
-            "local.eagleclone.collector",
+            hostName,
             { command: "collect", request },
             (reply) =>
               done({ reply, error: chrome.runtime.lastError?.message }),
           ),
+        hostName,
         envelope.request,
       );
       assert.equal(repeat.reply?.ok, true, JSON.stringify(repeat));

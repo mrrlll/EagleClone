@@ -1,0 +1,372 @@
+/*
+ * The bottom audio player. It spans the whole window under the panes, so its
+ * layout follows its own width (container queries), not the window's.
+ */
+.audio-player {
+  --audio-rail: #3b3c40;
+  --audio-fill: var(--fg-secondary);
+  --audio-thumb: 12px;
+  container: audio-player / inline-size;
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
+  background: var(--bg-sidebar);
+  border-top: 1px solid var(--border);
+}
+
+.audio-bar {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) minmax(240px, 2fr) minmax(
+      max-content,
+      1fr
+    );
+  grid-template-areas: "track center options";
+  align-items: center;
+  column-gap: var(--space-5);
+  min-height: 72px;
+  padding: var(--space-2) var(--space-4);
+}
+
+/* Buttons: 32px targets, quiet until hovered. */
+.audio-player button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--fg-muted);
+  transition:
+    color 0.12s,
+    background-color 0.12s;
+}
+.audio-player button:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--bg-control-hover);
+}
+.audio-player button:active:not(:disabled) {
+  background: var(--bg-control);
+}
+.audio-player button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.audio-player button:disabled {
+  opacity: 0.35;
+}
+.audio-player button .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* On/off modes (repeat, continuous play) light up with a dot underneath. */
+.audio-player .audio-mode {
+  position: relative;
+}
+.audio-player .audio-mode[aria-pressed="true"] {
+  color: var(--accent-hover);
+}
+.audio-player .audio-mode[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Track: artwork and title; both lead back to the file in the list. */
+.audio-track {
+  grid-area: track;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.audio-player .audio-art {
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--bg-control);
+  color: var(--fg-faint);
+}
+.audio-player .audio-art:hover:not(:disabled) {
+  background: var(--bg-control);
+  filter: brightness(1.15);
+}
+.audio-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.audio-player .audio-art .icon {
+  width: 24px;
+  height: 24px;
+}
+.audio-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.audio-player .audio-title {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: var(--text-m);
+  font-weight: var(--weight-label);
+  line-height: 16px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.audio-player .audio-title:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.audio-meta small {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+  line-height: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Center: transport above the seek bar. */
+.audio-center {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  justify-self: center;
+  width: min(100%, 640px);
+  min-width: 0;
+}
+.audio-transport {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+}
+.audio-player .audio-play {
+  width: 36px;
+  height: 36px;
+  margin: 0 var(--space-1);
+  border-radius: 50%;
+  background: var(--fg);
+  color: var(--bg-app);
+}
+.audio-player .audio-play:hover:not(:disabled) {
+  background: #fff;
+  color: var(--bg-app);
+  transform: scale(1.05);
+}
+.audio-player .audio-play:active:not(:disabled) {
+  background: var(--fg-secondary);
+  transform: scale(0.97);
+}
+.audio-player .audio-play:focus-visible {
+  outline-offset: 2px;
+}
+.audio-player .audio-play .icon {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+  stroke-width: 1.6;
+}
+.audio-player
+  button:is([aria-label="前の音声"], [aria-label="次の音声"])
+  .icon {
+  fill: currentColor;
+}
+
+.audio-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.audio-progress input {
+  flex: 1;
+}
+.audio-player .audio-time {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 40px;
+  height: 20px;
+  padding: 0 2px;
+  color: var(--fg-muted);
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  text-align: right;
+}
+.audio-player button.audio-time {
+  display: block;
+  text-align: left;
+}
+.audio-player button.audio-time:hover {
+  background: transparent;
+}
+
+/*
+ * Sliders. The rail is drawn by the track and the played part by a gradient
+ * that ends under the middle of the thumb; the thumb is opaque so nothing
+ * shows through it, and it appears while the bar is pointed at or used.
+ */
+.audio-player input[type="range"] {
+  --p: 0;
+  height: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  outline: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+.audio-player input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--audio-fill)
+      calc(var(--audio-thumb) / 2 + (100% - var(--audio-thumb)) * var(--p)),
+    var(--audio-rail) 0
+  );
+}
+.audio-player input[type="range"]::-webkit-slider-thumb {
+  width: var(--audio-thumb);
+  height: var(--audio-thumb);
+  margin-top: calc((4px - var(--audio-thumb)) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
+  box-shadow: 0 1px 4px #0009;
+  appearance: none;
+  transform: scale(0);
+  transition: transform 0.12s;
+}
+.audio-player input[type="range"]:is(:hover, :focus-visible, :active) {
+  --audio-fill: var(--accent-hover);
+}
+.audio-player
+  input[type="range"]:is(
+    :hover,
+    :focus-visible,
+    :active
+  )::-webkit-slider-thumb {
+  transform: scale(1);
+}
+.audio-player input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.audio-player input[type="range"]:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.audio-player input[type="range"]:disabled::-webkit-slider-thumb {
+  transform: scale(0);
+}
+
+/* Options: mute and volume, then the file actions. */
+.audio-options {
+  grid-area: options;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.audio-options .audio-volume {
+  flex: 0 0 auto;
+  width: 96px;
+  margin-right: var(--space-1);
+}
+.audio-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1);
+  background: var(--border-strong);
+}
+
+.audio-player .audio-error {
+  grid-column: 1 / -1;
+  margin: var(--space-1) 0 0;
+  color: #e5ad9c;
+  font-size: var(--text-s);
+}
+
+/* Narrower: smaller artwork and a shorter volume slider. */
+@container audio-player (max-width: 900px) {
+  .audio-bar {
+    grid-template-columns: minmax(130px, 1fr) minmax(220px, 2fr) max-content;
+    column-gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
+  .audio-player .audio-art {
+    width: 40px;
+    height: 40px;
+  }
+  .audio-options .audio-volume {
+    width: 64px;
+  }
+}
+
+/* Narrow: the track and its actions above, the transport and bar below. */
+@container audio-player (max-width: 620px) {
+  .audio-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "track options"
+      "center center";
+    row-gap: var(--space-1);
+    min-height: 0;
+  }
+  .audio-center {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .audio-transport {
+    gap: 2px;
+  }
+  .audio-progress {
+    flex: 1;
+  }
+  .audio-player .audio-art {
+    width: 32px;
+    height: 32px;
+  }
+  .audio-options .audio-volume,
+  .audio-divider {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .audio-player button,
+  .audio-player input[type="range"]::-webkit-slider-thumb {
+    transition: none;
+  }
+}

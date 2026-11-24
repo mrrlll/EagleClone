@@ -15,6 +15,8 @@ const bare = (key: string) => (e: KeyEvent) =>
   !e.shiftKey &&
   !e.altKey &&
   !e.repeat;
+const shifted = (key: string) => (e: KeyEvent) =>
+  e.key.toLowerCase() === key && e.shiftKey && !primary(e) && !e.altKey;
 
 export const actions = {
   search: {
@@ -153,6 +155,39 @@ export const actions = {
     shortcut: "Ctrl + ,",
     when: (e: KeyEvent) => primary(e) && !e.shiftKey && e.key === ",",
   },
+  // The audio player's keys work only while it is open.
+  audioToggle: {
+    description: "再生／一時停止",
+    shortcut: "K",
+    when: bare("k"),
+  },
+  audioBack: {
+    description: "5 秒戻る",
+    shortcut: "J",
+    when: (e: KeyEvent) =>
+      e.key.toLowerCase() === "j" && !primary(e) && !e.shiftKey && !e.altKey,
+  },
+  audioForward: {
+    description: "5 秒進む",
+    shortcut: "L",
+    when: (e: KeyEvent) =>
+      e.key.toLowerCase() === "l" && !primary(e) && !e.shiftKey && !e.altKey,
+  },
+  audioMute: {
+    description: "ミュート／解除",
+    shortcut: "Shift + M",
+    when: (e: KeyEvent) => shifted("m")(e) && !e.repeat,
+  },
+  audioPrevious: {
+    description: "前の音声",
+    shortcut: "Shift + J",
+    when: (e: KeyEvent) => shifted("j")(e) && !e.repeat,
+  },
+  audioNext: {
+    description: "次の音声",
+    shortcut: "Shift + L",
+    when: (e: KeyEvent) => shifted("l")(e) && !e.repeat,
+  },
   palette: {
     description: "コマンドパレット",
     shortcut: "Ctrl + K",
@@ -245,6 +280,27 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
       ["PDF のページ番号を入力", "Ctrl+G"],
       ["PDF の前／次の検索結果", "Shift+F3 / F3"],
       ["閉じる", "Space / Esc"],
+    ],
+  },
+  {
+    title: "音声（プレイヤーが出ているとき）",
+    items: [
+      [
+        actions.audioToggle.description,
+        actions.audioToggle.shortcut + " / Space（再生中のファイルで）",
+      ],
+      [
+        "5 秒戻る／進む",
+        actions.audioBack.shortcut + " / " + actions.audioForward.shortcut,
+      ],
+      [
+        "前／次の音声",
+        actions.audioPrevious.shortcut + " / " + actions.audioNext.shortcut,
+      ],
+      shortcutRow("audioMute"),
+      ["Space で始めた再生を止める", "Esc"],
+      ["シークバーで 1 秒／10 秒", "← → / PageUp PageDown"],
+      ["シークバーで最初／最後へ", "Home / End"],
     ],
   },
   {

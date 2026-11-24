@@ -28,6 +28,7 @@ import {
   type FolderControls,
 } from "../ContextActions";
 import { AudioPlayer } from "../AudioPlayer";
+import { useAudio } from "../audio/audioStore";
 import { useFolderSubfolders } from "../folderSubfolders";
 import { FilterBar } from "../filters/FilterBar";
 import { matchesShortcut, menuAction } from "../actions";
@@ -286,6 +287,8 @@ export function App() {
   const [playingAudio, setPlayingAudio] = useState<{
     asset: Asset;
     serial: number;
+    /** The list it was started from (「一覧で表示」). */
+    paneId: ExplorerPaneId;
   } | null>(null);
   const audioQueue = useRef<Asset[]>([]);
   const audioSerial = useRef(0);
@@ -547,11 +550,21 @@ export function App() {
     markOpened(asset, pane);
     if (asset.kind === "audio") {
       closeOverlay();
+      const audio = useAudio.getState();
+      if (playingAudio?.asset.id === asset.id && audio.controls) {
+        // The same file again goes on from where it is, not from the start.
+        if (!audio.current?.playing) audio.controls.toggle();
+        return;
+      }
       const queue = pane.items.filter((item) => item.kind === "audio");
       audioQueue.current = queue.some((item) => item.id === asset.id)
         ? queue
         : [asset];
-      setPlayingAudio({ asset, serial: ++audioSerial.current });
+      setPlayingAudio({
+        asset,
+        serial: ++audioSerial.current,
+        paneId: pane.id,
+      });
       return;
     }
     setPreviewOwner({ id: pane.id, selectionStore: pane.selectionStore });
@@ -639,13 +652,43 @@ export function App() {
     if (fresh && JSON.stringify(fresh) !== JSON.stringify(playingAudio.asset))
       setPlayingAudio({ ...playingAudio, asset: fresh });
   }, [items, playingAudio]);
-  function navigateAudio(delta: number) {
+  function navigateAudio(delta: number, wrap = false) {
     if (!playingAudio) return;
-    const index = audioQueue.current.findIndex(
+    const queue = audioQueue.current;
+    const index = queue.findIndex((item) => item.id === playingAudio.asset.id);
+    const next = queue[wrap ? (index + delta + queue.length) % queue.length : index + delta];
+    if (next)
+      setPlayingAudio({
+        ...playingAudio,
+        asset: next,
+        serial: ++audioSerial.current,
+      });
+  }
+  /** Space and Enter: the sounding file pauses and resumes. */
+  function keyPreview(asset: Asset) {
+    const audio = useAudio.getState();
+    if (asset.kind === "audio") {
+      useAudio.setState({ keyed: true });
+      if (playingAudio?.asset.id === asset.id && audio.controls) {
+        audio.controls.toggle();
+        return;
+      }
+    } else useAudio.setState({ keyed: false });
+    showPreview(asset);
+  }
+  function locateAudio() {
+    if (!playingAudio) return;
+    const pane = explorers[playingAudio.paneId];
+    const index = pane.items.findIndex(
       (item) => item.id === playingAudio.asset.id,
     );
-    const next = audioQueue.current[index + delta];
-    if (next) setPlayingAudio({ asset: next, serial: ++audioSerial.current });
+    if (index < 0) {
+      notify("いまの一覧には、再生中のファイルがありません");
+      return;
+    }
+    useExplorerStore.getState().activate(pane.id);
+    pane.selectAsset(playingAudio.asset, index);
+    pane.canvas.current?.focusItem(index, playingAudio.asset.id);
   }
   const audioIndex = playingAudio
     ? audioQueue.current.findIndex((item) => item.id === playingAudio.asset.id)
@@ -771,7 +814,7 @@ export function App() {
     splitView,
     viewerOpen: !!viewer && !overlay,
     selected,
-    showPreview,
+    showPreview: keyPreview,
     closeReader,
     dragActive,
     openPalette,
@@ -1302,7 +1345,8 @@ export function App() {
                 audioIndex >= 0 && audioIndex < audioQueue.current.length - 1
               }
               onPrevious={() => navigateAudio(-1)}
-              onNext={() => navigateAudio(1)}
+              onNext={(wrap) => navigateAudio(1, wrap)}
+              onLocate={locateAudio}
               onClose={() => setPlayingAudio(null)}
             />
           )}

@@ -10,13 +10,17 @@ import { initializePreferences } from "./store";
 import { initializeExplorers } from "./explorer/explorerStore";
 import { loadSettings } from "./settings/settingsStore";
 import { ViewerWindow } from "./viewer/ViewerWindow";
+import { loadAudioPrefs } from "./audio/audioStore";
 
 const client = new QueryClient();
 
 async function start() {
   const viewer = new URLSearchParams(location.search).get("viewer");
   if (viewer) loadSettings();
-  else await initializeExplorers(await initializePreferences());
+  else {
+    void loadAudioPrefs();
+    await initializeExplorers(await initializePreferences());
+  }
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <QueryClientProvider client={client}>

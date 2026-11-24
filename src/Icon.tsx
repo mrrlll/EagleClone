@@ -12,6 +12,13 @@ const paths = {
   previous: "M3 3v12 M14 3 5 9l9 6z",
   next: "M15 3v12 M4 3l9 6-9 6z",
   volume: "M2 7h3l4-4v12l-4-4H2z M12 6a5 5 0 0 1 0 6 M14 3a8 8 0 0 1 0 12",
+  volumeLow: "M2 7h3l4-4v12l-4-4H2z M12 6a5 5 0 0 1 0 6",
+  volumeMute: "M2 7h3l4-4v12l-4-4H2z M12 7l4 4 M16 7l-4 4",
+  repeat:
+    "M3 9V7.5A2.5 2.5 0 0 1 5.5 5H15 M12.5 2.5 15 5l-2.5 2.5 M15 9v1.5a2.5 2.5 0 0 1-2.5 2.5H3 M5.5 15.5 3 13l2.5-2.5",
+  repeatOne:
+    "M3 9V7.5A2.5 2.5 0 0 1 5.5 5H15 M12.5 2.5 15 5l-2.5 2.5 M15 9v1.5a2.5 2.5 0 0 1-2.5 2.5H3 M5.5 15.5 3 13l2.5-2.5 M8.2 8.4 9.3 7.6v3.6",
+  autoplay: "M2 4h11 M2 8.5h11 M2 13h5 M10 11v5l4-2.5z",
   copy: "M6 2h10v10 M2 6h10v10H2z",
   edit: "m3 12 8-8 3 3-8 8-4 1z M10 5l3 3",
   trash: "M2 4h14 M6 4V2h6v2 M4 4l1 12h8l1-12 M7 7v6 M11 7v6",

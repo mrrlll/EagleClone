@@ -473,6 +473,27 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         ).execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(db).await?;
+    if version < 23 {
+        // Sounds without artwork now show their waveform: forget the audio
+        // thumbnails so the list draws them again (the old files leave with
+        // the next cache upkeep). Sources and metadata stay as they are.
+        let formats = crate::audio::EXTENSIONS
+            .iter()
+            .map(|e| format!("'{e}'"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut tx = db.begin().await?;
+        sqlx::raw_sql(&format!(
+            "DELETE FROM cache_files WHERE kind='thumbnail' AND path IN
+                (SELECT thumbnail FROM assets WHERE format IN ({formats}) AND thumbnail IS NOT NULL);
+             UPDATE assets SET thumbnail=NULL WHERE format IN ({formats});
+             PRAGMA user_version=23;"
+        ))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

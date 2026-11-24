@@ -15,13 +15,22 @@ import {
 } from "./audio/audioStore";
 import { actions } from "./actions";
 import "./audio/audio-player.css";
+import { Waveform } from "./audio/Waveform";
 
 const repeatLabel: Record<Repeat, string> = {
   off: "リピート：オフ",
   all: "リピート：すべて",
   one: "リピート：1曲",
 };
-const pageStep = 10;
+/** Seconds per key on the seek bar (Home and End are the browser's). */
+const seekKeys: Record<string, number | undefined> = {
+  ArrowLeft: -1,
+  ArrowDown: -1,
+  ArrowRight: 1,
+  ArrowUp: 1,
+  PageDown: -10,
+  PageUp: 10,
+};
 const hint = (label: string, key: keyof typeof actions) =>
   `${label}（${actions[key].shortcut}）`;
 
@@ -51,6 +60,7 @@ export function AudioPlayer({
     [duration, setDuration] = useState(0),
     [scrubbing, setScrubbing] = useState(false),
     [remaining, setRemaining] = useState(false),
+    [hover, setHover] = useState<{ x: number; seconds: number } | null>(null),
     [error, setError] = useState("");
   const query = useQuery({
     queryKey: ["audio-player", asset.id],
@@ -68,6 +78,15 @@ export function AudioPlayer({
     ? `${convertFileSrc(asset.id, "media")}?v=${query.data.preview.version}`
     : "";
   const details = query.data?.info;
+  // The waveform comes after the sound starts; until then, a plain bar.
+  const peaks = useQuery({
+    queryKey: ["audio-waveform", asset.id],
+    queryFn: () => invoke("audio_waveform", { id: asset.id }),
+    enabled: !!query.data,
+    select: (peaks) => (peaks.length ? peaks : null),
+    staleTime: Infinity,
+    retry: false,
+  }).data;
   const length =
     duration || (details?.duration_ms ?? asset.duration_ms ?? 0) / 1000;
   const continuous = advances(
@@ -243,32 +262,52 @@ export function AudioPlayer({
           </div>
           <div className="audio-progress">
             <span className="audio-time">{clock(position)}</span>
-            <input
-              aria-label="音声の再生位置"
-              aria-valuetext={`${spoken(position)} / ${spoken(length)}`}
-              type="range"
-              min="0"
-              max={duration || 1}
-              step="1"
-              value={Math.min(position, duration || 1)}
-              disabled={!duration}
+            <div
+              className="audio-seek"
+              data-waveform={peaks ? "" : undefined}
               style={{ "--p": progress } as CSSProperties}
-              onPointerDown={() => setScrubbing(true)}
-              onPointerUp={() => setScrubbing(false)}
-              onLostPointerCapture={() => setScrubbing(false)}
-              onKeyDown={(e) => {
-                const delta =
-                  e.key === "PageUp"
-                    ? pageStep
-                    : e.key === "PageDown"
-                      ? -pageStep
-                      : 0;
-                if (!delta) return;
-                e.preventDefault();
-                seekTo(position + delta);
+              onPointerMove={(e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(
+                  box.width,
+                  Math.max(0, e.clientX - box.left),
+                );
+                setHover({ x, seconds: (x / box.width) * length });
               }}
-              onChange={(e) => seekTo(Number(e.target.value))}
-            />
+              onPointerLeave={() => setHover(null)}
+            >
+              {peaks && <Waveform peaks={peaks} />}
+              <input
+                aria-label="音声の再生位置"
+                aria-valuetext={`${spoken(position)} / ${spoken(length)}`}
+                type="range"
+                min="0"
+                max={duration || 1}
+                // Any point under the pointer; the keys move by whole seconds.
+                step="any"
+                value={Math.min(position, duration || 1)}
+                disabled={!duration}
+                onPointerDown={() => setScrubbing(true)}
+                onPointerUp={() => setScrubbing(false)}
+                onLostPointerCapture={() => setScrubbing(false)}
+                onKeyDown={(e) => {
+                  const delta = seekKeys[e.key];
+                  if (!delta) return;
+                  e.preventDefault();
+                  seekTo(position + delta);
+                }}
+                onChange={(e) => seekTo(Number(e.target.value))}
+              />
+              {hover && duration > 0 && (
+                <span
+                  className="audio-hover"
+                  style={{ left: hover.x }}
+                  aria-hidden="true"
+                >
+                  {clock(hover.seconds)}
+                </span>
+              )}
+            </div>
             <button
               className="audio-time"
               aria-label={remaining ? "残り時間" : "長さ"}

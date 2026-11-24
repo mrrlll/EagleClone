@@ -95,11 +95,18 @@ impl Catalog {
                 }
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().to_string();
-                if !(name.ends_with(".png") || name.ends_with(".audio.wav") || name.ends_with(".audio.partial.wav")) {
+                if !(name.ends_with(".png")
+                    || name.ends_with(".audio.wav")
+                    || name.ends_with(".audio.partial.wav")
+                    || name.ends_with(".waveform"))
+                {
                     continue;
                 }
                 let meta = entry.metadata()?;
-                if name.ends_with(".partial.png") || name.ends_with(".audio.partial.wav") {
+                if name.ends_with(".partial.png")
+                    || name.ends_with(".audio.partial.wav")
+                    || name.ends_with(".partial.waveform")
+                {
                     if clock - meta.modified()?.duration_since(UNIX_EPOCH)?.as_secs_f64() > 86400.0
                     {
                         std::fs::remove_file(path)?;

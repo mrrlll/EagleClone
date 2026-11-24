@@ -595,10 +595,19 @@ test(
       }
       // Tags are no longer listed in the sidebar (see すべてのタグ), so there
       // is no tag drop target; folders and real folders still accept drops.
-      const collection = await ipc("save_collection", {
-        collection: { id: "", name: "D&D分類", parent_id: null, filter: null },
-      });
-      await browser.$("button*=D&D分類").waitForDisplayed();
+      const create = browser.$(".collection-create");
+      await create.$("summary").click();
+      await create.$('[aria-label="フォルダ名"]').setValue("D&D分類");
+      await create.$("button=作成").click();
+      await browser.waitUntil(
+        async () =>
+          (await browser.$(".location-title strong").getText()) === "D&D分類",
+      );
+      const collection = (await ipc("collections")).find(
+        (entry) => entry.name === "D&D分類",
+      );
+      await browser.$(".sidebar-views .nav-row").click();
+      await browser.$(".tile").waitForDisplayed();
       await dragTo(
         (await browser.$$(".tile"))[4],
         await browser.$("button*=D&D分類"),

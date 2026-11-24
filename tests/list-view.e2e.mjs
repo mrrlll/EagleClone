@@ -97,7 +97,10 @@ try {
   const dimensions=await browser.execute(()=>[...document.querySelectorAll('.asset-list')].map(row=>row.getBoundingClientRect().height));
   assert.ok(dimensions.every(height=>height===40));
   assert.equal(await browser.$('.list-extension').getText(),'svg');
-  assert.ok((await browser.$('.list-size').getText()).includes('KB'));
+  assert.deepEqual(
+    await browser.$$(".list-size").map((size) => size.getText()),
+    [...originals.values()].map((bytes) => `${bytes.length} バイト`),
+  );
   assert.ok((await browser.$('.list-added').getText()).includes('/'));
   await browser.$('.asset-list').click();
   await browser.saveScreenshot(join(run,'list-view.png'));

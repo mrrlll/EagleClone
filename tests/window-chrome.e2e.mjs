@@ -119,16 +119,25 @@ try {
     assert.equal(visible, true, name);
   }
   await browser.$('[aria-label="検索欄を開く"]').click();
-  assert.ok(
-    await browser.execute(
-      () =>
-        document
-          .querySelector('[aria-label="画像を検索"]')
-          .getBoundingClientRect().width >= 200,
-    ),
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const input = document.querySelector('[aria-label="画像を検索"]');
+        const rect = input.getBoundingClientRect();
+        return (
+          document.activeElement === input &&
+          input.selectionStart === 0 &&
+          input.selectionEnd === input.value.length &&
+          rect.width > 0 &&
+          rect.left >= 0 &&
+          rect.right <= innerWidth
+        );
+      }),
+    {
+      timeoutMsg: "The search button did not focus and select the visible input",
+    },
   );
-  await browser.keys(["Control", "a", "Null", "Backspace"]);
-  await browser.$('[aria-label="画像を検索"]').addValue("zzzz-no-hit");
+  await browser.keys("zzzz-no-hit");
   await browser.waitUntil(async () =>
     (await browser.$(".empty").getText()).includes(
       "「zzzz-no-hit」に一致するファイルはありません",

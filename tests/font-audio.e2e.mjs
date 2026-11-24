@@ -206,12 +206,25 @@ try {
   await browser.waitUntil(async () => (await browser.$$(".tile")).length === 4);
   await browser.setWindowSize(1440, 900);
   const inspect = async (id, expected) => {
-    await browser.$('[data-asset-id="' + id + '"]').click();
-    await browser.$(".inspector-format-details summary").click();
-    await browser.waitUntil(async () => {
-      const info = await browser.$(".inspector-format-details").getText();
-      return expected.every((value) => info.includes(value));
-    });
+    const tile = await browser.$(`[data-asset-id="${id}"]`);
+    await tile.click();
+    await browser.waitUntil(
+      async () => (await tile.getAttribute("aria-selected")) === "true",
+    );
+    const details = browser.$(".inspector-format-details");
+    await details.waitForDisplayed();
+    // The inspector keeps the section open when the selected file changes.
+    if ((await details.getAttribute("open")) === null)
+      await details.$("summary").click();
+    await browser.waitUntil(
+      async () => {
+        const info = await details.getText();
+        return expected.every((value) => info.includes(value));
+      },
+      {
+        timeoutMsg: `Inspector did not show ${expected.join(", ")} for ${id}`,
+      },
+    );
     assert.match(await browser.$(".metadata-editor").getText(), /更新日/);
     assert.equal(await browser.$(".inspector-palette").isExisting(), false);
   };

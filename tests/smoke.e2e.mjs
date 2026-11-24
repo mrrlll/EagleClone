@@ -133,11 +133,18 @@ test(
       const tiles = await browser.$$(".tile");
       assert.ok(tiles.length > 2);
       await tiles[0].click();
-      await browser.waitUntil(async () =>
-        (await browser.$(".selection-toolbar").getText()).includes(
-          "1 件を選択",
-        ),
+      await browser.waitUntil(
+        async () => (await browser.$$('.tile[aria-selected="true"]')).length === 1,
       );
+      async function expectMultiSelection(count) {
+        await browser.$(".multi-inspector h2").waitForDisplayed();
+        await browser.waitUntil(
+          async () =>
+            (await browser.$(".multi-inspector h2").getText()) ===
+            `${count} 件を選択中`,
+          { timeoutMsg: `The inspector did not show ${count} selected files` },
+        );
+      }
       async function pressGridKey(key, shift = false) {
         await browser.performActions([
           {
@@ -206,11 +213,7 @@ test(
       );
       console.log(`Verified Rust range-response delay: ${responseMs}ms`);
       await pressGridKey("\uE014", true);
-      await browser.waitUntil(async () =>
-        (await browser.$(".selection-toolbar").getText()).includes(
-          "2 件を選択",
-        ),
-      );
+      await expectMultiSelection(2);
       await expectGridFocus(gridOrder[1]);
       await pressGridKey("\uE011");
       await expectGridFocus(gridOrder[0]);
@@ -223,12 +226,8 @@ test(
       ]);
       await tiles[2].click();
       await browser.releaseActions();
-      await browser.waitUntil(async () =>
-        (await browser.$(".selection-toolbar").getText()).includes(
-          "3 件を選択",
-        ),
-      );
-      await browser.$("button=一括編集").click();
+      await expectMultiSelection(3);
+      await browser.$(".multi-bulk-edit").click();
       const dialog = await browser.$('[role="dialog"]');
       await dialog.waitForDisplayed();
       await dialog.$("label*=タグを変更").click();
@@ -237,27 +236,28 @@ test(
       await dialog.waitForDisplayed({ reverse: true });
       const tags = await ipc("list_tags");
       assert.equal(tags.find((t) => t.name === "日本語タグ")?.count, 3);
-      await browser.$(".selection-toolbar").$("button=検索結果を全選択").click();
-      await browser.waitUntil(async () =>
-        (await browser.$(".selection-toolbar").getText()).includes(
-          "30 件を選択",
-        ),
-      );
+      await browser.$('[aria-label="ライブラリの操作"]').click();
+      await browser.$(".library-menu").$("button=検索結果を全選択").click();
+      await expectMultiSelection(30);
       await browser.$('[aria-label="表示と並べ替え"]').click();
       await browser.$('[aria-label="リスト"]').click();
       await browser.$('[aria-label="表示と並べ替え"]').click();
       await browser.$(".asset-list").waitForDisplayed();
-      await browser.$("button=選択解除").click();
+      await browser.$(".tile").click();
+      await pressGridKey("\uE00C"); // Escape clears the selection in the list.
+      await browser.waitUntil(
+        async () => (await browser.$$('.tile[aria-selected="true"]')).length === 0,
+      );
       await browser.$(".tile").click();
       await pressGridKey("\uE015");
       await expectGridFocus(gridOrder[1]);
       await browser.$(".tile").doubleClick();
-      const preview = await browser.$('[role="dialog"]');
+      const preview = await browser.$(".image-popup");
       await preview.waitForDisplayed();
       await browser.waitUntil(
         async () =>
           browser.execute(() =>
-            [...document.querySelectorAll('[role="dialog"] img')].some(
+            [...document.querySelectorAll(".image-popup .full-image")].some(
               (img) => img.complete && img.naturalWidth === 320,
             ),
           ),
@@ -266,10 +266,23 @@ test(
           timeoutMsg: "Full-resolution media protocol did not render",
         },
       );
-      await browser.$('[aria-label="拡大"]').click();
+      const stage = preview.$(".image-popup-stage");
+      const imageMenu = preview.$(".image-context-menu");
+      await stage.click({ button: "right" });
+      const scale = Number(await stage.getAttribute("data-scale"));
+      await imageMenu.$("button*=拡大").click();
+      await browser.waitUntil(
+        async () => Number(await stage.getAttribute("data-scale")) > scale,
+      );
+      async function openAnnotations() {
+        await stage.click({ button: "right" });
+        const item = imageMenu.$("button=画像に注釈");
+        await item.waitForEnabled();
+        await item.click();
+      }
       const annotationOriginal = join(originals, "素材00.svg");
       const annotationBytes = await readFile(annotationOriginal);
-      await preview.$("button=注釈").click();
+      await openAnnotations();
       const annotations = await browser.$(".annotation-dialog");
       await annotations.waitForDisplayed();
       await annotations.$(".annotation-overlay").waitForDisplayed();
@@ -355,7 +368,7 @@ test(
       assert.deepEqual(await readFile(annotationOriginal), annotationBytes);
       await annotations.$('[aria-label="注釈を閉じる"]').click();
       await annotations.waitForDisplayed({ reverse: true });
-      await preview.$("button=注釈").click();
+      await openAnnotations();
       await annotations.waitForDisplayed();
       await browser.waitUntil(
         async () => (await annotations.$$(".annotation-shape")).length === 2,
@@ -420,7 +433,7 @@ test(
         annotationBytes.toString().replace("#d5e4f0", "#445566"),
       );
       const annotationChangedBytes = await readFile(annotationOriginal);
-      await preview.$("button=注釈").click();
+      await openAnnotations();
       await annotations.$(".annotation-warning").waitForDisplayed();
       await annotations.$('.annotation-warning input[type="checkbox"]').click();
       await annotations.$("button=保存").click();
@@ -481,7 +494,8 @@ test(
       );
       await annotations.$('[aria-label="注釈を閉じる"]').click();
       await annotations.waitForDisplayed({ reverse: true });
-      await browser.$('[aria-label="プレビューを閉じる"]').click();
+      await stage.click();
+      await preview.waitForDisplayed({ reverse: true });
       await browser
         .$('[aria-label="参照フォルダ"] button[aria-expanded]')
         .click();
@@ -595,10 +609,19 @@ test(
       }
       // Tags are no longer listed in the sidebar (see すべてのタグ), so there
       // is no tag drop target; folders and real folders still accept drops.
-      const collection = await ipc("save_collection", {
-        collection: { id: "", name: "D&D分類", parent_id: null, filter: null },
-      });
-      await browser.$("button*=D&D分類").waitForDisplayed();
+      const create = browser.$(".collection-create");
+      await create.$("summary").click();
+      await create.$('[aria-label="フォルダ名"]').setValue("D&D分類");
+      await create.$("button=作成").click();
+      await browser.waitUntil(
+        async () =>
+          (await browser.$(".location-title strong").getText()) === "D&D分類",
+      );
+      const collection = (await ipc("collections")).find(
+        (entry) => entry.name === "D&D分類",
+      );
+      await browser.$(".sidebar-views .nav-row").click();
+      await browser.$(".tile").waitForDisplayed();
       await dragTo(
         (await browser.$$(".tile"))[4],
         await browser.$("button*=D&D分類"),
@@ -793,6 +816,7 @@ test(
             "Recursive native watch did not continue after root rename",
         },
       );
+      await browser.$(".navigation-scroll").$("button=子フォルダ").click();
       await browser
         .$(
           "//span[contains(@class,'filename') and text()='移動後にも自動登録.svg']",
@@ -818,6 +842,12 @@ test(
           timeout: 20_000,
           timeoutMsg: "The post-rename image thumbnail did not decode",
         },
+      );
+      await rootButton.click();
+      await browser.waitUntil(
+        async () =>
+          (await browser.$(".location-title strong").getText()) ===
+          "改名後の登録フォルダ",
       );
       const trackedAfter = await ipc("get_asset", { id: tracked.id });
       assert.ok(trackedAfter.path.includes("改名後の登録フォルダ"));

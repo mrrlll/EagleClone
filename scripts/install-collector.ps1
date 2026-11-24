@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$HostExecutable,
     [Parameter(Mandatory=$true)][string]$ManifestDirectory,
     [Parameter(Mandatory=$true)][string]$ExtensionOrigin,
+    [ValidatePattern('^local\.eagleclone\.collector(_test_[0-9a-f]{32})?$')][string]$HostName = 'local.eagleclone.collector',
     [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
@@ -9,7 +10,7 @@ if ($ExtensionOrigin -notmatch '^chrome-extension://[a-p]{32}/$') { throw 'Inval
 $manifestFolder = [IO.Path]::GetFullPath($ManifestDirectory)
 $manifestFile = Join-Path $manifestFolder 'host.json'
 $backupFile = Join-Path $manifestFolder 'registry-before.json'
-$keys = @('HKCU:\Software\Google\Chrome\NativeMessagingHosts\local.eagleclone.collector', 'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\local.eagleclone.collector')
+$keys = @("HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName", "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$HostName")
 function Read-State([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return [PSCustomObject]@{path=$Path;existed=$false;hasDefault=$false;value=$null;kind=$null} }
     $key = Get-Item -LiteralPath $Path
@@ -60,7 +61,7 @@ $before = @($keys | ForEach-Object { Read-State $_ })
 if (-not (Test-Path -LiteralPath $backupFile)) {
     [IO.File]::WriteAllText($backupFile, (ConvertTo-Json -InputObject $before), (New-Object Text.UTF8Encoding($false)))
 }
-$manifest = @{name='local.eagleclone.collector';description='EagleClone browser image collector';path=$executable;type='stdio';allowed_origins=@($ExtensionOrigin)}
+$manifest = @{name=$HostName;description='EagleClone browser image collector';path=$executable;type='stdio';allowed_origins=@($ExtensionOrigin)}
 [IO.File]::WriteAllText($manifestFile, (ConvertTo-Json -InputObject $manifest), (New-Object Text.UTF8Encoding($false)))
 try { foreach ($key in $keys) { Set-Default $key $manifestFile } }
 catch {

@@ -569,7 +569,6 @@ summary {
   background-color: #69727e;
 }
 @media (max-width: 1000px) {
-  
   .toolbar-status {
     max-width: 40px;
   }
@@ -656,7 +655,10 @@ summary {
    many files and subfolders it holds directly. */
 .subfolder-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--subfolder-size, 150px)), 1fr)
+  );
   gap: 14px 16px;
   max-height: 40vh;
   overflow: auto;
@@ -681,8 +683,8 @@ summary {
   place-items: center;
   width: 100%;
   aspect-ratio: 160 / 118;
-  margin-bottom: 8px;
-  padding: 6px;
+  margin-bottom: clamp(4px, calc(var(--subfolder-size, 150px) * 0.05), 12px);
+  padding: clamp(4px, calc(var(--subfolder-size, 150px) * 0.04), 10px);
   overflow: visible;
   background: linear-gradient(180deg, #2c2d31, #212225);
   border: 1px solid #ffffff17;
@@ -741,8 +743,8 @@ summary {
   border-radius: 3px;
 }
 .folder-art .icon {
-  width: 52px;
-  height: 44px;
+  width: clamp(34px, calc(var(--subfolder-size, 150px) * 0.35), 90px);
+  height: clamp(29px, calc(var(--subfolder-size, 150px) * 0.3), 76px);
   stroke-width: 0.8;
   fill: var(--fg-faint);
   opacity: 0.6;
@@ -752,7 +754,7 @@ summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: clamp(11px, calc(var(--subfolder-size, 150px) * 0.08), 16px);
   font-weight: 600;
   color: var(--fg);
 }
@@ -761,7 +763,7 @@ summary {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: clamp(10px, calc(var(--subfolder-size, 150px) * 0.07), 13px);
   font-weight: 600;
   margin: 0;
   color: var(--fg-muted);
@@ -777,6 +779,7 @@ summary {
   background: var(--bg-control);
   color: var(--fg);
   text-align: center;
+  font-size: clamp(11px, calc(var(--subfolder-size, 150px) * 0.08), 16px);
 }
 .subfolder-card--editing input[aria-invalid="true"] {
   border-color: var(--danger);

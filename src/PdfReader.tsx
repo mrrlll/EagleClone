@@ -3,6 +3,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type KeyboardEvent,
   type Ref,
 } from "react";
 
@@ -13,6 +14,7 @@ import { installPdfViewerStyles } from "./pdfViewerStyles";
 import "./pdf-reader.css";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
 import { Icon } from "./Icon";
+import { notifyError } from "./app/useNotifications";
 import type { Asset } from "./generated/Asset";
 import type { ReaderHandle } from "./viewer/ReaderHandle";
 import { readPdfPosition, savePdfPosition } from "./viewer/pdfPosition";
@@ -24,6 +26,38 @@ import type {
 
 installPdfViewerStyles();
 
+const zoomPresets = {
+  "page-width": "幅に合わせる",
+  "page-fit": "ページ全体",
+  "page-actual": "実際のサイズ",
+  auto: "自動",
+  "page-height": "高さに合わせる",
+};
+const zoomSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].map(String);
+const fitScales = ["page-width", "page-fit", "auto", "page-height"];
+
+type FindCount = { current: number; total: number };
+type FindResult = FindCount & { missing?: boolean; wrapped?: string };
+
+function loadError(error: unknown) {
+  const name = error instanceof Error ? error.name : "";
+  switch (name) {
+    case "InvalidPDFException":
+      return "PDFが破損しているか、PDFの形式が正しくありません。";
+    case "MissingPDFException":
+    case "ResponseException":
+      return "PDFが見つからないか、参照先を読み取れません。";
+    case "PasswordException":
+      return "PDFのパスワードを確認できませんでした。";
+    default:
+      return error instanceof PdfReadError
+        ? error.message
+        : "PDFを読み込めませんでした。参照先を確認してください。";
+  }
+}
+
+class PdfReadError extends Error {}
+
 export default function PdfReader({
   asset,
   onClose,
@@ -34,21 +68,14 @@ export default function PdfReader({
   ref?: Ref<ReaderHandle>;
 }) {
   const root = useRef<HTMLElement>(null);
-  useEffect(() => {
-    root.current?.focus({ preventScroll: true });
-  }, []);
-  useEffect(() => {
-    if (!onClose) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [onClose]);
   const container = useRef<HTMLDivElement>(null);
+  const pageInput = useRef<HTMLInputElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchQuery = useRef("");
+  const searchOptions = useRef({ caseSensitive: false, entireWord: false });
+  useEffect(() => {
+    container.current?.focus({ preventScroll: true });
+  }, [asset.id]);
   const pages = useRef<HTMLDivElement>(null);
   const engine = useRef<{
     viewer: PDFViewer;
@@ -68,16 +95,27 @@ export default function PdfReader({
     [],
   );
   const [page, setPage] = useState(1),
-    [scale, setScale] = useState("page-width"),
+    [zoom, setZoom] = useState({ value: "page-width", percent: 100 }),
     [count, setCount] = useState(0),
+    [labels, setLabels] = useState<string[] | null>(null),
+    [pageDraft, setPageDraft] = useState<string | null>(null),
+    [invalidPage, setInvalidPage] = useState(false),
     [query, setQuery] = useState(""),
-    [matches, setMatches] = useState(""),
+    [result, setResult] = useState<FindResult | null>(null),
+    [options, setOptions] = useState(searchOptions.current),
     [error, setError] = useState(""),
+    [attempt, retry] = useState(0),
     [ready, setReady] = useState(false),
     [outline, setOutline] = useState<OutlineEntry[]>([]),
     [showOutline, setShowOutline] = useState(false),
     [password, setPassword] = useState(""),
-    [needsPassword, setNeedsPassword] = useState(false);
+    [needsPassword, setNeedsPassword] = useState(false),
+    [wrongPassword, setWrongPassword] = useState(false);
+  useEffect(() => {
+    if (!invalidPage) return;
+    const timer = setTimeout(() => setInvalidPage(false), 1500);
+    return () => clearTimeout(timer);
+  }, [invalidPage]);
   useEffect(() => {
     let disposed = false;
     const controller = new AbortController();
@@ -85,7 +123,27 @@ export default function PdfReader({
     let positionTimer: ReturnType<typeof setTimeout> | undefined;
     let savePending = () => {};
     let restoreObserver: ResizeObserver | undefined;
+    let fitObserver: ResizeObserver | undefined;
+    let fitFrame = 0;
     let restoringPage: number | undefined;
+    setReady(false);
+    setError("");
+    setNeedsPassword(false);
+    setWrongPassword(false);
+    setCount(0);
+    setPage(1);
+    setLabels(null);
+    setPageDraft(null);
+    setOutline([]);
+    setShowOutline(false);
+    setResult(null);
+    passwordCallback.current = null;
+    const fail = (error: unknown) => {
+      if (disposed) return;
+      setReady(false);
+      setNeedsPassword(false);
+      setError(loadError(error));
+    };
     flush.current = () => savePending();
     const flushOnHide = () => {
       if (document.hidden) savePending();
@@ -94,8 +152,13 @@ export default function PdfReader({
     async function load() {
       const pdfjs = await import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-      const { PDFViewer, PDFLinkService, PDFFindController, EventBus } =
-        await import("pdfjs-dist/web/pdf_viewer.mjs");
+      const {
+        PDFViewer,
+        PDFLinkService,
+        PDFFindController,
+        EventBus,
+        FindState,
+      } = await import("pdfjs-dist/web/pdf_viewer.mjs");
       if (disposed) return;
       const bus = new EventBus();
       const links = new PDFLinkService({ eventBus: bus });
@@ -110,6 +173,19 @@ export default function PdfReader({
         textLayerMode: 1,
         annotationMode: 1,
       });
+      fitObserver = new ResizeObserver(() => {
+        cancelAnimationFrame(fitFrame);
+        fitFrame = requestAnimationFrame(() => {
+          const scale = viewer.currentScaleValue;
+          if (!initialized || disposed || !scale || !fitScales.includes(scale))
+            return;
+          const page = restoringPage ?? viewer.currentPageNumber;
+          viewer.currentScaleValue = scale;
+          if (viewer.currentPageNumber !== page)
+            viewer.currentPageNumber = page;
+        });
+      });
+      fitObserver.observe(container.current!);
       links.setViewer(viewer);
       engine.current = { viewer, links, bus };
       let initialized = false;
@@ -163,18 +239,49 @@ export default function PdfReader({
         scheduleSave();
       });
       bus.on("scalechanging", () => {
-        if (!disposed) setScale(viewer.currentScaleValue ?? "page-width");
+        if (!disposed)
+          setZoom({
+            value: viewer.currentScaleValue ?? "page-width",
+            percent: Math.round(viewer.currentScale * 100),
+          });
         scheduleSave();
       });
       bus.on(
         "updatefindmatchescount",
+        ({ matchesCount }: { matchesCount: FindCount }) => {
+          const active = find.state as { query: string } | null;
+          if (!disposed && active?.query === searchQuery.current)
+            setResult((previous) => ({ ...previous, ...matchesCount }));
+        },
+      );
+      bus.on(
+        "updatefindcontrolstate",
         ({
+          state,
+          previous,
+          rawQuery,
           matchesCount,
         }: {
-          matchesCount: { current: number; total: number };
+          state: number;
+          previous: boolean;
+          rawQuery: string;
+          matchesCount: FindCount;
         }) => {
-          if (!disposed)
-            setMatches(`${matchesCount.current} / ${matchesCount.total}`);
+          if (disposed || !rawQuery || rawQuery !== searchQuery.current) return;
+          setResult(
+            state === FindState.PENDING
+              ? null
+              : {
+                  ...matchesCount,
+                  missing: state === FindState.NOT_FOUND,
+                  wrapped:
+                    state === FindState.WRAPPED
+                      ? previous
+                        ? "末尾に戻りました"
+                        : "先頭に戻りました"
+                      : undefined,
+                },
+          );
         },
       );
       const url = `${convertFileSrc(asset.id, "media")}?pdf=1`;
@@ -183,10 +290,12 @@ export default function PdfReader({
         signal: controller.signal,
       });
       if (!head.ok)
-        throw Error("PDFを読み込めません。参照先を確認してください。");
+        throw new PdfReadError(
+          "PDFを読み込めません。参照先を確認してください。",
+        );
       const length = Number(head.headers.get("content-length"));
       if (!length || length > 512 * 1024 * 1024)
-        throw Error("PDFのサイズを確認できません（上限512MiB）。");
+        throw new PdfReadError("PDFのサイズを確認できません（上限512MiB）。");
       async function read(begin: number, end: number) {
         const chunks: Uint8Array[] = [];
         for (let start = begin; start < end; start += 1024 * 1024) {
@@ -196,12 +305,12 @@ export default function PdfReader({
             signal: controller.signal,
           });
           if (!response.ok)
-            throw Error(
+            throw new PdfReadError(
               "PDFの読み込み中に参照先が変更されたか、読み取りに失敗しました。",
             );
           const bytes = new Uint8Array(await response.arrayBuffer());
           if (bytes.length !== stop - start)
-            throw Error("PDFを最後まで読み込めませんでした。");
+            throw new PdfReadError("PDFを最後まで読み込めませんでした。");
           chunks.push(bytes);
         }
         const result = new Uint8Array(end - begin);
@@ -218,9 +327,7 @@ export default function PdfReader({
             .then((data) => {
               if (!disposed) this.onDataRange(begin, data);
             })
-            .catch((e) => {
-              if (!disposed) setError(String(e));
-            });
+            .catch(fail);
         }
         override abort() {
           controller.abort();
@@ -243,9 +350,12 @@ export default function PdfReader({
         wasmUrl: `${assets}wasm/`,
         enableXfa: false,
       });
-      task.onPassword = (update: (value: string) => void) => {
+      task.onPassword = (update: (value: string) => void, reason: number) => {
         if (!disposed) {
           passwordCallback.current = update;
+          setWrongPassword(
+            reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD,
+          );
           setNeedsPassword(true);
         }
       };
@@ -262,42 +372,46 @@ export default function PdfReader({
       setCount(document.numPages);
       viewer.setDocument(document);
       links.setDocument(document);
-      const entries = await document.getOutline();
+      const [entries, pageLabels] = await Promise.all([
+        document.getOutline(),
+        document.getPageLabels(),
+      ]);
       if (!disposed) {
+        setLabels(pageLabels);
+        viewer.setPageLabels(pageLabels);
         setOutline(entries ?? []);
         setShowOutline((entries?.length ?? 0) > 0);
       }
     }
-    void load().catch((e) => {
-      if (!disposed) setError(String(e));
-    });
+    void load().catch(fail);
     return () => {
       savePending();
       disposed = true;
       restoreObserver?.disconnect();
+      fitObserver?.disconnect();
+      cancelAnimationFrame(fitFrame);
       document.removeEventListener("visibilitychange", flushOnHide);
       controller.abort();
       destroy();
       engine.current = null;
     };
-  }, [asset.id]);
+  }, [asset.id, attempt]);
   function search(text: string, again = false, previous = false) {
     engine.current?.bus.dispatch("find", {
       source: engine.current.viewer,
       type: again ? "again" : "",
       query: text,
-      caseSensitive: false,
-      entireWord: false,
+      ...searchOptions.current,
       highlightAll: true,
       findPrevious: previous,
       matchDiacritics: false,
     });
   }
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !query) return;
     const timer = setTimeout(() => search(query), 180);
     return () => clearTimeout(timer);
-  }, [query, ready]);
+  }, [query, ready, options]);
   useEffect(() => {
     const scroll = container.current;
     if (!scroll) return;
@@ -331,23 +445,104 @@ export default function PdfReader({
     return () => scroll.removeEventListener("wheel", wheel);
   }, []);
   function go(n: number) {
-    if (n >= 1 && n <= count && engine.current)
+    if (n >= 1 && n <= count && engine.current) {
       engine.current.viewer.currentPageNumber = n;
+      focusDocument();
+    }
   }
+  function focusDocument() {
+    container.current?.focus({ preventScroll: true });
+  }
+  function commitPage() {
+    if (pageDraft === null) return;
+    const value = pageDraft.trim();
+    const index = labels?.indexOf(value) ?? -1;
+    const number =
+      index >= 0 ? index + 1 : /^\d+$/.test(value) ? Number(value) : 0;
+    setPageDraft(null);
+    if (number < 1 || number > count) {
+      setInvalidPage(true);
+    } else if (engine.current) {
+      engine.current.viewer.currentPageNumber = number;
+    }
+  }
+  function updateQuery(value: string) {
+    searchQuery.current = value;
+    setQuery(value);
+    setResult(null);
+    if (!value)
+      engine.current?.bus.dispatch("findbarclose", { source: root.current });
+  }
+  function openFile(reveal: boolean) {
+    void invoke("open_asset", { id: asset.id, reveal }).catch((error) =>
+      notifyError(error instanceof Error ? error.message : String(error)),
+    );
+  }
+  function handleKey(e: KeyboardEvent<HTMLElement>) {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    const target = e.target as HTMLElement;
+    const inDocument = container.current?.contains(target);
+    const inSearch = target === searchInput.current;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (key === "escape") {
+      e.preventDefault();
+      if (inSearch && query) updateQuery("");
+      else if (inDocument) onClose?.();
+      else if (!needsPassword) focusDocument();
+      return;
+    }
+    if (!ready || !engine.current || e.altKey) return;
+    if (ctrl && key === "f") {
+      e.preventDefault();
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    } else if (key === "f3" || (ctrl && key === "g" && inSearch)) {
+      e.preventDefault();
+      if (query) search(query, true, e.shiftKey);
+      else searchInput.current?.focus();
+    } else if (ctrl && key === "g") {
+      e.preventDefault();
+      pageInput.current?.focus();
+    } else if (inDocument) {
+      const { viewer } = engine.current;
+      if (key === "home" || key === "end") {
+        e.preventDefault();
+        go(key === "home" ? 1 : count);
+      } else if (!ctrl && (key === "pageup" || key === "pagedown")) {
+        e.preventDefault();
+        const forward = key === "pagedown";
+        if (viewer.currentScaleValue === "page-fit") {
+          if (forward) viewer.nextPage();
+          else viewer.previousPage();
+        } else {
+          const scroll = container.current!;
+          scroll.scrollBy(
+            0,
+            forward ? scroll.clientHeight : -scroll.clientHeight,
+          );
+        }
+      } else if (!ctrl && ["+", "=", "-", "0", "f"].includes(key)) {
+        e.preventDefault();
+        if (key === "+" || key === "=") viewer.increaseScale();
+        else if (key === "-") viewer.decreaseScale();
+        else viewer.currentScaleValue = "page-fit";
+      }
+    }
+  }
+  const pageLabel = labels?.[page - 1] ?? String(page);
+  const scale = zoom.value;
+  const numberedScales =
+    scale in zoomPresets || zoomSteps.includes(scale)
+      ? zoomSteps
+      : [...zoomSteps, scale].sort((a, b) => Number(a) - Number(b));
   return (
     <section
       ref={root}
       tabIndex={-1}
       className="pdf-reader"
       aria-label="PDFビューアー"
-      onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
-          e.preventDefault();
-          e.currentTarget
-            .querySelector<HTMLInputElement>('[aria-label="PDF内を検索"]')
-            ?.focus();
-        }
-      }}
+      onKeyDown={handleKey}
     >
       <h2 className="sr-only">{asset.name}</h2>
       <div className="pdf-toolbar">
@@ -369,22 +564,39 @@ export default function PdfReader({
           <Icon name="back" />
         </button>
         <input
-          key={page}
+          ref={pageInput}
           aria-label="PDFのページ番号"
-          type="number"
-          min={1}
-          max={count || 1}
-          defaultValue={page}
+          aria-invalid={invalidPage || undefined}
+          title={
+            invalidPage
+              ? `1〜${count}のページ番号かラベルを入力してください`
+              : "PDFのページ番号（Ctrl+G）"
+          }
+          type="text"
+          inputMode={labels ? "text" : "numeric"}
+          value={pageDraft ?? pageLabel}
           disabled={!ready}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => {
+            setInvalidPage(false);
+            setPageDraft(e.target.value);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              focusDocument();
+            } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              setPageDraft(null);
+            }
           }}
-          onBlur={(e) => {
-            go(Number(e.target.value));
-            e.target.value = String(page);
-          }}
+          onBlur={commitPage}
         />
-        <span>/ {count || "…"}</span>
+        <span className="pdf-page-count">
+          {pageLabel === String(page)
+            ? `/ ${count || "…"}`
+            : `(${page} / ${count})`}
+        </span>
         <button
           aria-label="PDFの次のページ"
           title="PDFの次のページ"
@@ -419,35 +631,41 @@ export default function PdfReader({
               engine.current.viewer.currentScaleValue = e.target.value;
           }}
         >
-          <option value="page-width">幅に合わせる</option>
-          <option value="page-fit">ページ全体</option>
-          {[0.5, 1, 1.5, 2].map((n) => (
-            <option key={n} value={String(n)}>
-              {n * 100}%
+          {Object.entries(zoomPresets).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+              {scale === value ? `（${zoom.percent}%）` : ""}
             </option>
           ))}
-          {!["page-width", "page-fit", "0.5", "1", "1.5", "2"].includes(
-            scale,
-          ) && (
-            <option value={scale}>
-              {Math.round((engine.current?.viewer.currentScale ?? 1) * 100)}%
+          {numberedScales.map((value) => (
+            <option key={value} value={value}>
+              {Math.round(Number(value) * 100)}%
             </option>
-          )}
+          ))}
         </select>
         <input
+          ref={searchInput}
           aria-label="PDF内を検索"
+          aria-invalid={result?.missing || undefined}
           placeholder="文書内を検索"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => updateQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") search(query, true, e.shiftKey);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && query)
+              search(query, true, e.shiftKey);
           }}
         />
-        <small>{query ? matches : ""}</small>
+        <small className="pdf-find-status" role="status">
+          {result?.missing
+            ? "0件・見つかりません"
+            : result?.total
+              ? `${result.current} / ${result.total}${result.wrapped ? ` · ${result.wrapped}` : ""}`
+              : ""}
+        </small>
         <button
           disabled={!query}
           aria-label="前の検索結果"
-          title="前の検索結果（Shift+Enter）"
+          title="前の検索結果（Shift+F3）"
           onClick={() => search(query, true, true)}
         >
           <Icon name="up" />
@@ -455,51 +673,48 @@ export default function PdfReader({
         <button
           disabled={!query}
           aria-label="次の検索結果"
-          title="次の検索結果（Enter）"
+          title="次の検索結果（F3）"
           onClick={() => search(query, true)}
         >
           <Icon name="down" />
         </button>
+        <details className="pdf-search-options">
+          <summary aria-label="検索オプション" title="検索オプション">
+            <Icon name="filter" />
+          </summary>
+          <div>
+            {(
+              [
+                ["caseSensitive", "大文字と小文字を区別"],
+                ["entireWord", "単語単位"],
+              ] as const
+            ).map(([key, text]) => (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  checked={options[key]}
+                  onChange={(event) => {
+                    searchOptions.current = {
+                      ...options,
+                      [key]: event.target.checked,
+                    };
+                    setOptions(searchOptions.current);
+                    setResult(null);
+                  }}
+                />
+                {text}
+              </label>
+            ))}
+          </div>
+        </details>
         <button
           aria-label="PDFを外部アプリで開く"
           title="外部アプリで開く"
-          onClick={() =>
-            void invoke("open_asset", { id: asset.id, reveal: false }).catch(
-              (e) => setError(String(e)),
-            )
-          }
+          onClick={() => openFile(false)}
         >
           <Icon name="popout" />
         </button>
       </div>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      {needsPassword && (
-        <form
-          className="pdf-password"
-          onSubmit={(e) => {
-            e.preventDefault();
-            passwordCallback.current?.(password);
-            setPassword("");
-            setNeedsPassword(false);
-          }}
-        >
-          <label>
-            PDFのパスワード
-            <input
-              aria-label="PDFのパスワード"
-              autoFocus
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          <button>開く</button>
-        </form>
-      )}
       <div className="pdf-body">
         {showOutline && (
           <PdfOutline
@@ -507,17 +722,81 @@ export default function PdfReader({
             onNavigate={(dest) => {
               void engine.current?.links
                 .goToDestination(dest)
-                .catch((e) => setError(String(e)));
+                .then(focusDocument)
+                .catch((e) => notifyError(String(e)));
             }}
           />
         )}
         <div className="pdf-reading-area">
-          <div ref={container} className="pdf-scroll">
+          <div
+            ref={container}
+            className="pdf-scroll"
+            tabIndex={0}
+            aria-label="PDFの本文"
+          >
             <div ref={pages} className="pdfViewer" />
           </div>
           {!ready && !needsPassword && !error && (
             <div className="pdf-loading" role="status">
-              PDFを読み込んでいます…
+              <div className="pdf-loading-page" aria-hidden="true" />
+              <span>PDFを読み込んでいます…</span>
+            </div>
+          )}
+          {error && (
+            <div className="pdf-reader-message">
+              <div className="pdf-reader-card">
+                <Icon name="missing" />
+                <p role="alert">{error}</p>
+                <div className="pdf-reader-card-actions">
+                  <button
+                    onClick={() => {
+                      focusDocument();
+                      retry((value) => value + 1);
+                    }}
+                  >
+                    再読み込み
+                  </button>
+                  <button onClick={() => openFile(false)}>
+                    外部アプリで開く
+                  </button>
+                  <button onClick={() => openFile(true)}>
+                    エクスプローラーで表示
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {needsPassword && (
+            <div className="pdf-reader-message">
+              <form
+                className="pdf-reader-card"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  passwordCallback.current?.(password);
+                  setPassword("");
+                  setNeedsPassword(false);
+                  focusDocument();
+                }}
+              >
+                <label>
+                  PDFのパスワード
+                  <input
+                    autoFocus
+                    type="password"
+                    required
+                    value={password}
+                    aria-invalid={wrongPassword || undefined}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+                {wrongPassword && <p role="alert">パスワードが違います。</p>}
+                <div className="pdf-reader-card-actions">
+                  <button type="submit">開く</button>
+                  <button type="button" onClick={onClose}>
+                    キャンセル
+                  </button>
+                </div>
+              </form>
             </div>
           )}
         </div>

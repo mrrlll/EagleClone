@@ -54,6 +54,49 @@ await withApp(
     await browser
       .$('[aria-label="PDFの次のページ"]')
       .waitForEnabled({ timeout: 30000 });
+    const page = () => browser.$('[aria-label="PDFのページ番号"]');
+    const scale = () => browser.$('[aria-label="PDFの倍率"]');
+    const scrollPosition = () =>
+      browser.execute(() => document.querySelector(".pdf-scroll").scrollTop);
+    const documentFocused = () =>
+      browser.execute(() => document.activeElement.matches(".pdf-scroll"));
+    const fitsWidth = () =>
+      browser.execute(() => {
+        const area = document.querySelector(".pdf-scroll");
+        return area.scrollWidth <= area.clientWidth;
+      });
+    await browser.$(".pdf-outline").waitForDisplayed();
+    await browser.waitUntil(fitsWidth);
+    assert.ok(await documentFocused());
+    const openingPosition = await scrollPosition();
+    await browser.keys("PageDown");
+    await browser.waitUntil(
+      async () => (await scrollPosition()) > openingPosition,
+    );
+    await browser.keys("Home");
+    await browser.waitUntil(async () => (await page().getValue()) === "1");
+    const originalSize = await browser.getWindowSize();
+    await browser.setWindowSize(900, originalSize.height);
+    await browser.waitUntil(fitsWidth);
+    await browser.setWindowSize(originalSize.width, originalSize.height);
+    await browser.waitUntil(fitsWidth);
+    app.check(
+      "Width fit follows the outline and window size; PageDown works on open",
+    );
+
+    await scale().selectByAttribute("value", "page-fit");
+    await browser.keys(["Control", "g"]);
+    await browser.keys(["1", "Enter"]);
+    assert.ok(await documentFocused());
+    await browser.keys("PageDown");
+    await browser.waitUntil(async () => (await page().getValue()) === "2");
+    await browser.keys(["Control", "g"]);
+    await browser.keys(["9", "9", "Enter"]);
+    assert.equal(await page().getValue(), "2");
+    assert.equal(await page().getAttribute("aria-invalid"), "true");
+    app.check(
+      "Page entry refocuses the document and marks out-of-range values",
+    );
     const controls = await browser.execute(() =>
       [...document.querySelectorAll(".pdf-toolbar button")].map((button) => ({
         text: button.textContent.trim(),
@@ -97,8 +140,6 @@ await withApp(
     await wheel(120, true);
     await browser.waitUntil(async () => (await scaleValue()) < zoomed);
     assert.equal((await wheel(120, false)).prevented, false);
-    const scrollPosition = () =>
-      browser.execute(() => document.querySelector(".pdf-scroll").scrollTop);
     const beforeScroll = await scrollPosition();
     const scrollRect = await browser.execute(() => {
       const rect = document
@@ -173,7 +214,27 @@ await withApp(
     await browser.waitUntil(
       async () => (await browser.$$(".pdf-reader .highlight")).length > 0,
     );
-    await browser.saveScreenshot(join(run, "pdf-reader.png"));
+    const search = () => browser.$('[aria-label="PDF内を検索"]');
+    const findStatus = () => browser.$(".pdf-find-status").getText();
+    await browser.keys("F3");
+    await browser.waitUntil(async () =>
+      (await findStatus()).includes("先頭に戻りました"),
+    );
+    await browser.keys(["Shift", "F3"]);
+    await browser.waitUntil(async () =>
+      (await findStatus()).includes("末尾に戻りました"),
+    );
+    await search().setValue("zzzqqq");
+    await browser.waitUntil(async () => (await findStatus()).includes("0件"));
+    await browser.keys("Escape");
+    assert.equal(await search().getValue(), "");
+    assert.equal(await browser.$(".pdf-reader").isDisplayed(), true);
+    await browser.waitUntil(
+      async () => (await browser.$$(".pdf-reader .highlight")).length === 0,
+    );
+    await browser.keys("Escape");
+    assert.ok(await documentFocused());
+    await browser.saveScreenshot(join(run, "pdf-reader-three-pane.png"));
     app.check(
       "PDF.js continuous pages, selectable text, document search and page navigation",
     );
@@ -199,8 +260,6 @@ await withApp(
       edges.mainLeft >= edges.sidebarRight - 1,
       "centre pane overlaps the sidebar: " + JSON.stringify(edges),
     );
-    const page = () => browser.$('[aria-label="PDFのページ番号"]');
-    const scale = () => browser.$('[aria-label="PDFの倍率"]');
     await scale().selectByAttribute("value", "1.5");
     const thirdPage = async () => (await page().getValue()) === "3";
     await page().click();

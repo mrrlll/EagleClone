@@ -1287,7 +1287,7 @@ export function App() {
                     ref={readerHandle}
                     key={inlinePreview.id}
                     asset={inlinePreview}
-                    onClose={splitView || overlay ? undefined : closePreview}
+                    onClose={overlay ? undefined : splitView ? closeReader : closePreview}
                   />
                 )}
               </Suspense>

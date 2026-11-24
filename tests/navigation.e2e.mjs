@@ -283,7 +283,12 @@ await withApp(
       1,
       "Inspector must not retain a previous editor after collection navigation",
     );
-    await browser.$(".membership-options").$("button*=色と形").click();
+    const membership = browser
+      .$(".membership-options")
+      .$('[title="制作ノート / 色と形"]');
+    await membership.waitForClickable();
+    await browser.saveScreenshot(join(run, "membership-menu.png"));
+    await membership.click();
     await browser.waitUntil(async () =>
       (await ipc("asset_collections", { assetId: selectedId })).some(
         (c) => c.id === child.id,

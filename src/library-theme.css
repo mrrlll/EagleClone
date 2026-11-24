@@ -150,6 +150,7 @@ summary {
   margin-top: 16px;
 }
 .membership-heading {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -158,7 +159,7 @@ summary {
   color: var(--fg-muted);
 }
 .membership-picker {
-  position: relative;
+  margin-inline-start: auto;
 }
 .membership-picker > summary {
   display: grid;
@@ -180,7 +181,7 @@ summary {
   position: absolute;
   right: 0;
   top: 26px;
-  width: 220px;
+  width: min(220px, 100%);
   max-height: 200px;
   overflow: auto;
   z-index: 25;

@@ -1,9 +1,11 @@
 import {
   useEffect,
   useImperativeHandle,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
+  type CSSProperties,
   type Ref,
 } from "react";
 
@@ -13,6 +15,14 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 import { installPdfViewerStyles } from "./pdfViewerStyles";
 import "./pdf-reader.css";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
+import { PdfThumbnails } from "./PdfThumbnails";
+import { ColumnResizer } from "./ColumnResizer";
+import {
+  readPdfPanel,
+  savePdfPanel,
+  type PdfPanelTab,
+} from "./viewer/pdfPanel";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Icon } from "./Icon";
 import { notifyError } from "./app/useNotifications";
 import type { Asset } from "./generated/Asset";
@@ -35,6 +45,13 @@ const zoomPresets = {
 };
 const zoomSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].map(String);
 const fitScales = ["page-width", "page-fit", "auto", "page-height"];
+
+function refit(viewer: PDFViewer, page: number) {
+  const scale = viewer.currentScaleValue;
+  if (!scale || !fitScales.includes(scale)) return;
+  viewer.currentScaleValue = scale;
+  if (viewer.currentPageNumber !== page) viewer.currentPageNumber = page;
+}
 
 type FindCount = { current: number; total: number };
 type FindResult = FindCount & { missing?: boolean; wrapped?: string };
@@ -107,10 +124,33 @@ export default function PdfReader({
     [attempt, retry] = useState(0),
     [ready, setReady] = useState(false),
     [outline, setOutline] = useState<OutlineEntry[]>([]),
-    [showOutline, setShowOutline] = useState(false),
+    [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null),
+    [panel, setPanel] = useState(readPdfPanel),
+    [compact, setCompact] = useState(false),
+    [drawerDismissed, setDrawerDismissed] = useState(false),
+    [searchOpen, setSearchOpen] = useState(false),
     [password, setPassword] = useState(""),
     [needsPassword, setNeedsPassword] = useState(false),
     [wrongPassword, setWrongPassword] = useState(false);
+  const panelId = useId();
+  const panelOpen =
+    ready &&
+    !!pdfDocument &&
+    (panel.open ?? outline.length > 0) &&
+    !(compact && drawerDismissed);
+  const panelTab = panel.tab ?? (outline.length ? "outline" : "thumbnails");
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      setCompact(entry.contentRect.width < 600);
+    });
+    observer.observe(root.current!);
+    const sync = () => setPanel(readPdfPanel());
+    window.addEventListener("storage", sync);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
   useEffect(() => {
     if (!invalidPage) return;
     const timer = setTimeout(() => setInvalidPage(false), 1500);
@@ -135,7 +175,8 @@ export default function PdfReader({
     setLabels(null);
     setPageDraft(null);
     setOutline([]);
-    setShowOutline(false);
+    setPdfDocument(null);
+    setDrawerDismissed(false);
     setResult(null);
     passwordCallback.current = null;
     const fail = (error: unknown) => {
@@ -176,13 +217,8 @@ export default function PdfReader({
       fitObserver = new ResizeObserver(() => {
         cancelAnimationFrame(fitFrame);
         fitFrame = requestAnimationFrame(() => {
-          const scale = viewer.currentScaleValue;
-          if (!initialized || disposed || !scale || !fitScales.includes(scale))
-            return;
-          const page = restoringPage ?? viewer.currentPageNumber;
-          viewer.currentScaleValue = scale;
-          if (viewer.currentPageNumber !== page)
-            viewer.currentPageNumber = page;
+          if (initialized && !disposed)
+            refit(viewer, restoringPage ?? viewer.currentPageNumber);
         });
       });
       fitObserver.observe(container.current!);
@@ -211,6 +247,7 @@ export default function PdfReader({
           if (target > 1) {
             restoringPage = target;
             viewer.currentPageNumber = target;
+            refit(viewer, target);
             // With range loading, earlier pages can change height as their
             // real dimensions arrive. Keep the restored page in view while
             // layout settles, until the reader starts interacting with it.
@@ -370,6 +407,7 @@ export default function PdfReader({
         return;
       }
       setCount(document.numPages);
+      setPdfDocument(document);
       viewer.setDocument(document);
       links.setDocument(document);
       const [entries, pageLabels] = await Promise.all([
@@ -380,7 +418,6 @@ export default function PdfReader({
         setLabels(pageLabels);
         viewer.setPageLabels(pageLabels);
         setOutline(entries ?? []);
-        setShowOutline((entries?.length ?? 0) > 0);
       }
     }
     void load().catch(fail);
@@ -446,12 +483,32 @@ export default function PdfReader({
   }, []);
   function go(n: number) {
     if (n >= 1 && n <= count && engine.current) {
-      engine.current.viewer.currentPageNumber = n;
+      const { viewer } = engine.current;
+      viewer.currentPageNumber = n;
+      refit(viewer, n);
       focusDocument();
     }
   }
   function focusDocument() {
     container.current?.focus({ preventScroll: true });
+  }
+  function focusSearch() {
+    setSearchOpen(true);
+    requestAnimationFrame(() => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    });
+  }
+  function dismissDrawer() {
+    if (compact) setDrawerDismissed(true);
+    focusDocument();
+  }
+  function togglePanel() {
+    if (!panelOpen && compact && drawerDismissed) {
+      setDrawerDismissed(false);
+    } else {
+      setPanel(savePdfPanel(panel, { open: !panelOpen }));
+    }
   }
   function commitPage() {
     if (pageDraft === null) return;
@@ -463,7 +520,9 @@ export default function PdfReader({
     if (number < 1 || number > count) {
       setInvalidPage(true);
     } else if (engine.current) {
-      engine.current.viewer.currentPageNumber = number;
+      const { viewer } = engine.current;
+      viewer.currentPageNumber = number;
+      refit(viewer, number);
     }
   }
   function updateQuery(value: string) {
@@ -488,19 +547,27 @@ export default function PdfReader({
     if (key === "escape") {
       e.preventDefault();
       if (inSearch && query) updateQuery("");
-      else if (inDocument) onClose?.();
+      else if (inSearch) {
+        setSearchOpen(false);
+        focusDocument();
+      } else if (
+        compact &&
+        panelOpen &&
+        (inDocument || target.closest(".pdf-panel"))
+      ) {
+        dismissDrawer();
+      } else if (inDocument) onClose?.();
       else if (!needsPassword) focusDocument();
       return;
     }
     if (!ready || !engine.current || e.altKey) return;
     if (ctrl && key === "f") {
       e.preventDefault();
-      searchInput.current?.focus();
-      searchInput.current?.select();
+      focusSearch();
     } else if (key === "f3" || (ctrl && key === "g" && inSearch)) {
       e.preventDefault();
       if (query) search(query, true, e.shiftKey);
-      else searchInput.current?.focus();
+      else focusSearch();
     } else if (ctrl && key === "g") {
       e.preventDefault();
       pageInput.current?.focus();
@@ -546,186 +613,287 @@ export default function PdfReader({
     >
       <h2 className="sr-only">{asset.name}</h2>
       <div className="pdf-toolbar">
-        <button
-          disabled={!ready}
-          aria-label="PDFのアウトラインを表示"
-          title="PDFのアウトラインを表示"
-          aria-pressed={showOutline}
-          onClick={() => setShowOutline((v) => !v)}
-        >
-          <Icon name="sidebar" />
-        </button>
-        <button
-          aria-label="PDFの前のページ"
-          title="PDFの前のページ"
-          disabled={!ready || page <= 1}
-          onClick={() => go(page - 1)}
-        >
-          <Icon name="back" />
-        </button>
-        <input
-          ref={pageInput}
-          aria-label="PDFのページ番号"
-          aria-invalid={invalidPage || undefined}
-          title={
-            invalidPage
-              ? `1〜${count}のページ番号かラベルを入力してください`
-              : "PDFのページ番号（Ctrl+G）"
-          }
-          type="text"
-          inputMode={labels ? "text" : "numeric"}
-          value={pageDraft ?? pageLabel}
-          disabled={!ready}
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => {
-            setInvalidPage(false);
-            setPageDraft(e.target.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              focusDocument();
-            } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              setPageDraft(null);
+        <div className="pdf-toolbar-group pdf-navigation">
+          <button
+            disabled={!ready}
+            aria-label="PDFのパネル"
+            title="PDFのパネル"
+            aria-pressed={panelOpen}
+            aria-controls={panelOpen ? panelId : undefined}
+            onClick={togglePanel}
+          >
+            <Icon name="sidebar" />
+          </button>
+          <button
+            aria-label="PDFの前のページ"
+            title="PDFの前のページ"
+            disabled={!ready || page <= 1}
+            onClick={() => go(page - 1)}
+          >
+            <Icon name="back" />
+          </button>
+          <input
+            ref={pageInput}
+            aria-label="PDFのページ番号"
+            aria-invalid={invalidPage || undefined}
+            title={
+              invalidPage
+                ? `1〜${count}のページ番号かラベルを入力してください`
+                : "PDFのページ番号（Ctrl+G）"
             }
-          }}
-          onBlur={commitPage}
-        />
-        <span className="pdf-page-count">
-          {pageLabel === String(page)
-            ? `/ ${count || "…"}`
-            : `(${page} / ${count})`}
-        </span>
-        <button
-          aria-label="PDFの次のページ"
-          title="PDFの次のページ"
-          disabled={!ready || page >= count}
-          onClick={() => go(page + 1)}
-        >
-          <Icon name="chevron" />
-        </button>
-        <span className="pdf-divider" />
-        <button
-          aria-label="PDFを縮小"
-          title="PDFを縮小"
-          disabled={!ready}
-          onClick={() => engine.current?.viewer.decreaseScale()}
-        >
-          <Icon name="minus" />
-        </button>
-        <button
-          aria-label="PDFを拡大"
-          title="PDFを拡大"
-          disabled={!ready}
-          onClick={() => engine.current?.viewer.increaseScale()}
-        >
-          <Icon name="plus" />
-        </button>
-        <select
-          aria-label="PDFの倍率"
-          value={scale}
-          disabled={!ready}
-          onChange={(e) => {
-            if (engine.current)
-              engine.current.viewer.currentScaleValue = e.target.value;
-          }}
-        >
-          {Object.entries(zoomPresets).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-              {scale === value ? `（${zoom.percent}%）` : ""}
-            </option>
-          ))}
-          {numberedScales.map((value) => (
-            <option key={value} value={value}>
-              {Math.round(Number(value) * 100)}%
-            </option>
-          ))}
-        </select>
-        <input
-          ref={searchInput}
-          aria-label="PDF内を検索"
-          aria-invalid={result?.missing || undefined}
-          placeholder="文書内を検索"
-          value={query}
-          onChange={(e) => updateQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && query)
-              search(query, true, e.shiftKey);
-          }}
-        />
-        <small className="pdf-find-status" role="status">
-          {result?.missing
-            ? "0件・見つかりません"
-            : result?.total
-              ? `${result.current} / ${result.total}${result.wrapped ? ` · ${result.wrapped}` : ""}`
-              : ""}
-        </small>
-        <button
-          disabled={!query}
-          aria-label="前の検索結果"
-          title="前の検索結果（Shift+F3）"
-          onClick={() => search(query, true, true)}
-        >
-          <Icon name="up" />
-        </button>
-        <button
-          disabled={!query}
-          aria-label="次の検索結果"
-          title="次の検索結果（F3）"
-          onClick={() => search(query, true)}
-        >
-          <Icon name="down" />
-        </button>
-        <details className="pdf-search-options">
-          <summary aria-label="検索オプション" title="検索オプション">
-            <Icon name="filter" />
-          </summary>
-          <div>
-            {(
-              [
-                ["caseSensitive", "大文字と小文字を区別"],
-                ["entireWord", "単語単位"],
-              ] as const
-            ).map(([key, text]) => (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={options[key]}
-                  onChange={(event) => {
-                    searchOptions.current = {
-                      ...options,
-                      [key]: event.target.checked,
-                    };
-                    setOptions(searchOptions.current);
-                    setResult(null);
-                  }}
-                />
-                {text}
-              </label>
+            type="text"
+            inputMode={labels ? "text" : "numeric"}
+            value={pageDraft ?? pageLabel}
+            disabled={!ready}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => {
+              setInvalidPage(false);
+              setPageDraft(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                focusDocument();
+              } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                setPageDraft(null);
+              }
+            }}
+            onBlur={commitPage}
+          />
+          <span className="pdf-page-count">
+            {pageLabel === String(page)
+              ? `/ ${count || "…"}`
+              : `(${page} / ${count})`}
+          </span>
+          <button
+            aria-label="PDFの次のページ"
+            title="PDFの次のページ"
+            disabled={!ready || page >= count}
+            onClick={() => go(page + 1)}
+          >
+            <Icon name="chevron" />
+          </button>
+        </div>
+        <div className="pdf-toolbar-group pdf-zoom">
+          <button
+            aria-label="PDFを縮小"
+            title="PDFを縮小"
+            disabled={!ready}
+            onClick={() => engine.current?.viewer.decreaseScale()}
+          >
+            <Icon name="minus" />
+          </button>
+          <button
+            aria-label="PDFを拡大"
+            title="PDFを拡大"
+            disabled={!ready}
+            onClick={() => engine.current?.viewer.increaseScale()}
+          >
+            <Icon name="plus" />
+          </button>
+          <select
+            aria-label="PDFの倍率"
+            value={scale}
+            disabled={!ready}
+            onChange={(e) => {
+              if (engine.current)
+                engine.current.viewer.currentScaleValue = e.target.value;
+            }}
+          >
+            {Object.entries(zoomPresets).map(([value, label]) => (
+              <option key={value} value={value}>
+                {compact && value === "page-width" ? "幅" : label}
+                {scale === value ? `（${zoom.percent}%）` : ""}
+              </option>
             ))}
-          </div>
-        </details>
-        <button
-          aria-label="PDFを外部アプリで開く"
-          title="外部アプリで開く"
-          onClick={() => openFile(false)}
+            {numberedScales.map((value) => (
+              <option key={value} value={value}>
+                {Math.round(Number(value) * 100)}%
+              </option>
+            ))}
+          </select>
+        </div>
+        <div
+          className={`pdf-toolbar-group pdf-search${searchOpen ? " pdf-search-open" : ""}`}
         >
-          <Icon name="popout" />
-        </button>
-      </div>
-      <div className="pdf-body">
-        {showOutline && (
-          <PdfOutline
-            items={outline}
-            onNavigate={(dest) => {
-              void engine.current?.links
-                .goToDestination(dest)
-                .then(focusDocument)
-                .catch((e) => notifyError(String(e)));
+          <input
+            ref={searchInput}
+            aria-label="PDF内を検索"
+            aria-invalid={result?.missing || undefined}
+            placeholder="文書内を検索"
+            value={query}
+            onChange={(e) => updateQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && query)
+                search(query, true, e.shiftKey);
             }}
           />
+          <small className="pdf-find-status" role="status">
+            {result?.missing
+              ? "0件・見つかりません"
+              : result?.total
+                ? `${result.current} / ${result.total}${result.wrapped ? ` · ${result.wrapped}` : ""}`
+                : ""}
+          </small>
+          <button
+            disabled={!query}
+            aria-label="前の検索結果"
+            title="前の検索結果（Shift+F3）"
+            onClick={() => search(query, true, true)}
+          >
+            <Icon name="up" />
+          </button>
+          <button
+            disabled={!query}
+            aria-label="次の検索結果"
+            title="次の検索結果（F3）"
+            onClick={() => search(query, true)}
+          >
+            <Icon name="down" />
+          </button>
+          <details className="pdf-search-options">
+            <summary aria-label="検索オプション" title="検索オプション">
+              <Icon name="filter" />
+            </summary>
+            <div>
+              {(
+                [
+                  ["caseSensitive", "大文字と小文字を区別"],
+                  ["entireWord", "単語単位"],
+                ] as const
+              ).map(([key, text]) => (
+                <label key={key}>
+                  <input
+                    type="checkbox"
+                    checked={options[key]}
+                    onChange={(event) => {
+                      searchOptions.current = {
+                        ...options,
+                        [key]: event.target.checked,
+                      };
+                      setOptions(searchOptions.current);
+                      setResult(null);
+                    }}
+                  />
+                  {text}
+                </label>
+              ))}
+            </div>
+          </details>
+        </div>
+        <button
+          className="pdf-search-toggle"
+          aria-label="PDFの検索欄"
+          title="PDFの検索欄（Ctrl+F）"
+          aria-pressed={searchOpen}
+          disabled={!ready}
+          onClick={() => {
+            if (searchOpen) {
+              setSearchOpen(false);
+              focusDocument();
+            } else focusSearch();
+          }}
+        >
+          <Icon name="search" />
+        </button>
+        <div className="pdf-toolbar-group pdf-other">
+          <button
+            aria-label="PDFを外部アプリで開く"
+            title="外部アプリで開く"
+            onClick={() => openFile(false)}
+          >
+            <Icon name="popout" />
+          </button>
+        </div>
+      </div>
+      <div
+        className="pdf-body"
+        style={{ "--pdf-panel-width": `${panel.width}px` } as CSSProperties}
+      >
+        {panelOpen && pdfDocument && (
+          <>
+            <aside id={panelId} className="pdf-panel" aria-label="PDFのパネル">
+              <div
+                className="pdf-panel-tabs"
+                role="tablist"
+                aria-label="PDFのパネルの表示"
+              >
+                {(
+                  [
+                    ["thumbnails", "サムネイル"],
+                    ["outline", "アウトライン"],
+                  ] as const
+                ).map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    id={`${panelId}-${tab}`}
+                    type="button"
+                    role="tab"
+                    aria-controls={`${panelId}-content`}
+                    aria-selected={panelTab === tab}
+                    tabIndex={panelTab === tab ? 0 : -1}
+                    onClick={() => setPanel(savePdfPanel(panel, { tab }))}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowLeft" &&
+                        event.key !== "ArrowRight"
+                      )
+                        return;
+                      event.preventDefault();
+                      const other: PdfPanelTab =
+                        tab === "outline" ? "thumbnails" : "outline";
+                      setPanel(savePdfPanel(panel, { tab: other }));
+                      window.document
+                        .getElementById(`${panelId}-${other}`)
+                        ?.focus();
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div
+                id={`${panelId}-content`}
+                className="pdf-panel-content"
+                role="tabpanel"
+                aria-labelledby={`${panelId}-${panelTab}`}
+              >
+                {panelTab === "outline" ? (
+                  <PdfOutline
+                    items={outline}
+                    document={pdfDocument}
+                    page={page}
+                    onNavigate={(dest) => {
+                      void engine.current?.links
+                        .goToDestination(dest)
+                        .then(dismissDrawer)
+                        .catch((e) => notifyError(String(e)));
+                    }}
+                  />
+                ) : (
+                  <PdfThumbnails
+                    document={pdfDocument}
+                    page={page}
+                    labels={labels}
+                    onNavigate={(number) => {
+                      go(number);
+                      dismissDrawer();
+                    }}
+                  />
+                )}
+              </div>
+            </aside>
+            {!compact && (
+              <ColumnResizer
+                side="pdf"
+                width={panel.width}
+                onWidthChange={(width) =>
+                  setPanel(savePdfPanel(panel, { width }))
+                }
+              />
+            )}
+          </>
         )}
         <div className="pdf-reading-area">
           <div

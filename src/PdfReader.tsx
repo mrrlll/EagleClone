@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useImperativeHandle,
   useId,
@@ -17,6 +18,7 @@ import "./pdf-reader.css";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
 import { PdfThumbnails } from "./PdfThumbnails";
 import { ColumnResizer } from "./ColumnResizer";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import {
   readPdfPanel,
   savePdfPanel,
@@ -27,7 +29,15 @@ import { Icon } from "./Icon";
 import { notifyError } from "./app/useNotifications";
 import type { Asset } from "./generated/Asset";
 import type { ReaderHandle } from "./viewer/ReaderHandle";
-import { readPdfPosition, savePdfPosition } from "./viewer/pdfPosition";
+import {
+  defaultPdfView,
+  pdfScroll,
+  pdfSpread,
+  readPdfPosition,
+  savePdfPosition,
+  type PdfViewMode,
+} from "./viewer/pdfPosition";
+import { pdfLocation, type PdfLocation } from "./viewer/pdfNavigation";
 import type {
   PDFViewer,
   PDFLinkService,
@@ -90,6 +100,31 @@ export default function PdfReader({
   const searchInput = useRef<HTMLInputElement>(null);
   const searchQuery = useRef("");
   const searchOptions = useRef({ caseSensitive: false, entireWord: false });
+  const history = useRef<{ back: PdfLocation[]; forward: PdfLocation[] }>({
+    back: [],
+    forward: [],
+  });
+  const historyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [backPage, setBackPage] = useState<number>();
+  const [context, setContext] = useState<{
+    x: number;
+    y: number;
+    page: number;
+    text: string;
+  }>();
+  const closeContext = useCallback(() => setContext(undefined), []);
+  const [viewMode, setViewMode] = useState<PdfViewMode>(defaultPdfView);
+  const viewMenu = useRef<HTMLDetailsElement>(null);
+  const viewMenuButton = useRef<HTMLElement>(null);
+  const rememberJump = useCallback((position: PdfLocation) => {
+    const { back, forward } = history.current;
+    back.push(position);
+    if (back.length > 50) back.shift();
+    forward.length = 0;
+    clearTimeout(historyTimer.current);
+    setBackPage(position.page);
+    historyTimer.current = setTimeout(() => setBackPage(undefined), 8000);
+  }, []);
   useEffect(() => {
     container.current?.focus({ preventScroll: true });
   }, [asset.id]);
@@ -178,6 +213,9 @@ export default function PdfReader({
     setPdfDocument(null);
     setDrawerDismissed(false);
     setResult(null);
+    setViewMode(defaultPdfView);
+    setBackPage(undefined);
+    history.current = { back: [], forward: [] };
     passwordCallback.current = null;
     const fail = (error: unknown) => {
       if (disposed) return;
@@ -202,8 +240,48 @@ export default function PdfReader({
       } = await import("pdfjs-dist/web/pdf_viewer.mjs");
       if (disposed) return;
       const bus = new EventBus();
-      const links = new PDFLinkService({ eventBus: bus });
-      links.externalLinkEnabled = false;
+      class ReaderLinks extends PDFLinkService {
+        override addLinkAttributes(link: HTMLAnchorElement, url: string) {
+          const parsed = URL.parse(url);
+          const allowed =
+            parsed && ["http:", "https:", "mailto:"].includes(parsed.protocol);
+          link.title = `${allowed ? "既定のアプリで開く" : "開けないリンク"}: ${url}`;
+          if (!allowed) return;
+          link.href = "#";
+          const open = (event: MouseEvent) => {
+            event.preventDefault();
+            if (event.button < 2)
+              void invoke("open_link", { url: parsed.href }).catch((error) =>
+                notifyError(
+                  error instanceof Error ? error.message : String(error),
+                ),
+              );
+          };
+          link.onclick = link.onauxclick = open;
+        }
+        override async goToDestination(
+          dest: Parameters<PDFLinkService["goToDestination"]>[0],
+        ) {
+          if (disposed || !initialized) return;
+          const scroll = container.current!;
+          const before = pdfLocation(viewer, scroll);
+          try {
+            await super.goToDestination(dest);
+            if (disposed) return;
+            const after = pdfLocation(viewer, scroll);
+            if (
+              before.page !== after.page ||
+              before.left !== after.left ||
+              before.top !== after.top
+            )
+              rememberJump(before);
+            scroll.focus({ preventScroll: true });
+          } catch (error) {
+            if (!disposed) notifyError(String(error));
+          }
+        }
+      }
+      const links = new ReaderLinks({ eventBus: bus });
       const find = new PDFFindController({ eventBus: bus, linkService: links });
       const viewer = new PDFViewer({
         container: container.current!,
@@ -232,6 +310,9 @@ export default function PdfReader({
         savePdfPosition(asset.id, {
           page: restoringPage ?? viewer.currentPageNumber,
           scale: viewer.currentScaleValue ?? "page-width",
+          rotation: viewer.pagesRotation,
+          scrollMode: viewer.scrollMode,
+          spreadMode: viewer.spreadMode,
         });
       };
       const scheduleSave = () => {
@@ -239,9 +320,27 @@ export default function PdfReader({
         clearTimeout(positionTimer);
         positionTimer = setTimeout(savePending, 200);
       };
+      const syncViewMode = () => {
+        if (disposed) return;
+        setViewMode({
+          rotation: viewer.pagesRotation,
+          scrollMode: viewer.scrollMode,
+          spreadMode: viewer.spreadMode,
+        });
+        scheduleSave();
+      };
+      for (const event of [
+        "rotationchanging",
+        "scrollmodechanged",
+        "spreadmodechanged",
+      ])
+        bus.on(event, syncViewMode);
       bus.on("pagesinit", () => {
         if (!disposed) {
           const stored = readPdfPosition(asset.id);
+          viewer.scrollMode = stored?.scrollMode ?? pdfScroll.continuous;
+          viewer.spreadMode = stored?.spreadMode ?? pdfSpread.single;
+          viewer.pagesRotation = stored?.rotation ?? 0;
           viewer.currentScaleValue = stored?.scale ?? "page-width";
           const target = Math.min(stored?.page ?? 1, viewer.pagesCount);
           if (target > 1) {
@@ -267,7 +366,7 @@ export default function PdfReader({
               });
           }
           initialized = true;
-          scheduleSave();
+          syncViewMode();
           setReady(true);
         }
       });
@@ -427,12 +526,13 @@ export default function PdfReader({
       restoreObserver?.disconnect();
       fitObserver?.disconnect();
       cancelAnimationFrame(fitFrame);
+      clearTimeout(historyTimer.current);
       document.removeEventListener("visibilitychange", flushOnHide);
       controller.abort();
       destroy();
       engine.current = null;
     };
-  }, [asset.id, attempt]);
+  }, [asset.id, attempt, rememberJump]);
   function search(text: string, again = false, previous = false) {
     engine.current?.bus.dispatch("find", {
       source: engine.current.viewer,
@@ -489,6 +589,41 @@ export default function PdfReader({
       focusDocument();
     }
   }
+  function jump(n: number) {
+    const viewer = engine.current?.viewer;
+    if (!viewer || n === viewer.currentPageNumber) return;
+    rememberJump(pdfLocation(viewer, container.current!));
+    viewer.currentPageNumber = n;
+    refit(viewer, n);
+  }
+  function goHistory(direction: "back" | "forward") {
+    const viewer = engine.current?.viewer;
+    const links = engine.current?.links;
+    if (!viewer || !links) return;
+    const { back, forward } = history.current;
+    const target = (direction === "back" ? back : forward).pop();
+    if (!target) return;
+    (direction === "back" ? forward : back).push(
+      pdfLocation(viewer, container.current!),
+    );
+    viewer.currentPageNumber = target.page;
+    refit(viewer, target.page);
+    links.goToXY(target.page, target.left, target.top, {
+      allowNegativeOffset: true,
+    });
+    clearTimeout(historyTimer.current);
+    setBackPage(undefined);
+    focusDocument();
+  }
+  function rotate(by: number) {
+    const viewer = engine.current?.viewer;
+    if (!viewer) return;
+    viewer.pagesRotation = (viewer.pagesRotation + by + 360) % 360;
+  }
+  function finishViewMenu() {
+    if (viewMenu.current) viewMenu.current.open = false;
+    focusDocument();
+  }
   function focusDocument() {
     container.current?.focus({ preventScroll: true });
   }
@@ -517,13 +652,8 @@ export default function PdfReader({
     const number =
       index >= 0 ? index + 1 : /^\d+$/.test(value) ? Number(value) : 0;
     setPageDraft(null);
-    if (number < 1 || number > count) {
-      setInvalidPage(true);
-    } else if (engine.current) {
-      const { viewer } = engine.current;
-      viewer.currentPageNumber = number;
-      refit(viewer, number);
-    }
+    if (number < 1 || number > count) setInvalidPage(true);
+    else jump(number);
   }
   function updateQuery(value: string) {
     searchQuery.current = value;
@@ -546,7 +676,10 @@ export default function PdfReader({
     const key = e.key.toLowerCase();
     if (key === "escape") {
       e.preventDefault();
-      if (inSearch && query) updateQuery("");
+      if (viewMenu.current?.open) {
+        viewMenu.current.open = false;
+        viewMenuButton.current?.focus();
+      } else if (inSearch && query) updateQuery("");
       else if (inSearch) {
         setSearchOpen(false);
         focusDocument();
@@ -560,7 +693,20 @@ export default function PdfReader({
       else if (!needsPassword) focusDocument();
       return;
     }
-    if (!ready || !engine.current || e.altKey) return;
+    if (!ready || !engine.current) return;
+    if (e.altKey) {
+      if (
+        !ctrl &&
+        !e.shiftKey &&
+        !target.closest("input,select") &&
+        (key === "arrowleft" || key === "arrowright")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        goHistory(key === "arrowleft" ? "back" : "forward");
+      }
+      return;
+    }
     if (ctrl && key === "f") {
       e.preventDefault();
       focusSearch();
@@ -573,15 +719,31 @@ export default function PdfReader({
       pageInput.current?.focus();
     } else if (inDocument) {
       const { viewer } = engine.current;
-      if (key === "home" || key === "end") {
+      if (ctrl && (key === "[" || key === "]")) {
+        e.preventDefault();
+        rotate(key === "]" ? 90 : -90);
+      } else if (key === "home" || key === "end") {
         e.preventDefault();
         go(key === "home" ? 1 : count);
+      } else if (
+        !ctrl &&
+        viewer.scrollMode === pdfScroll.page &&
+        (key === "arrowleft" || key === "arrowright")
+      ) {
+        e.preventDefault();
+        if (key === "arrowright") viewer.nextPage();
+        else viewer.previousPage();
+        refit(viewer, viewer.currentPageNumber);
       } else if (!ctrl && (key === "pageup" || key === "pagedown")) {
         e.preventDefault();
         const forward = key === "pagedown";
-        if (viewer.currentScaleValue === "page-fit") {
+        if (
+          viewer.currentScaleValue === "page-fit" ||
+          viewer.scrollMode === pdfScroll.page
+        ) {
           if (forward) viewer.nextPage();
           else viewer.previousPage();
+          refit(viewer, viewer.currentPageNumber);
         } else {
           const scroll = container.current!;
           scroll.scrollBy(
@@ -603,6 +765,64 @@ export default function PdfReader({
     scale in zoomPresets || zoomSteps.includes(scale)
       ? zoomSteps
       : [...zoomSteps, scale].sort((a, b) => Number(a) - Number(b));
+  const returnLabel =
+    backPage === undefined
+      ? ""
+      : `${labels?.[backPage - 1] ?? backPage} ページへ戻る`;
+  const contextActions: MenuItem[][] = context
+    ? [
+        context.text
+          ? [
+              {
+                id: "copy-text",
+                label: "コピー",
+                icon: "copy",
+                run: () => navigator.clipboard.writeText(context.text),
+              },
+              {
+                id: "find-text",
+                label: "この語で文書内を検索",
+                icon: "search",
+                run: () => {
+                  updateQuery(context.text);
+                  focusSearch();
+                },
+              },
+            ]
+          : [],
+        [
+          {
+            id: "copy-page",
+            label: "このページ番号をコピー",
+            icon: "copy",
+            run: () =>
+              navigator.clipboard.writeText(
+                labels?.[context.page - 1] ?? String(context.page),
+              ),
+          },
+          {
+            id: "open-pdf",
+            label: "外部アプリで開く",
+            icon: "popout",
+            run: () => openFile(false),
+          },
+          {
+            id: "rotate-left",
+            label: "左に回転",
+            icon: "rotateLeft",
+            shortcut: "Ctrl+[",
+            run: () => rotate(-90),
+          },
+          {
+            id: "rotate-right",
+            label: "右に回転",
+            icon: "refresh",
+            shortcut: "Ctrl+]",
+            run: () => rotate(90),
+          },
+        ],
+      ]
+    : [];
   return (
     <section
       ref={root}
@@ -798,13 +1018,108 @@ export default function PdfReader({
           <Icon name="search" />
         </button>
         <div className="pdf-toolbar-group pdf-other">
-          <button
-            aria-label="PDFを外部アプリで開く"
-            title="外部アプリで開く"
-            onClick={() => openFile(false)}
+          {returnLabel && (
+            <button
+              aria-label={returnLabel}
+              title={`${returnLabel}（Alt+←）`}
+              className="pdf-history-back"
+              onClick={() => goHistory("back")}
+            >
+              <Icon name="back" />
+              <span>{returnLabel}</span>
+            </button>
+          )}
+          <details
+            ref={viewMenu}
+            className="pdf-view-menu"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget))
+                e.currentTarget.open = false;
+            }}
           >
-            <Icon name="popout" />
-          </button>
+            <summary
+              ref={viewMenuButton}
+              aria-label="PDFの表示と操作"
+              title="PDFの表示と操作"
+            >
+              <Icon name="menu" />
+            </summary>
+            <div className="pdf-view-menu-content">
+              <div role="group" aria-label="ページの並べ方">
+                {(
+                  [
+                    [pdfSpread.single, "単ページ"],
+                    [pdfSpread.facing, "見開き"],
+                    [pdfSpread.cover, "見開き（表紙を独立）"],
+                  ] as const
+                ).map(([mode, name]) => (
+                  <button
+                    key={mode}
+                    disabled={!ready}
+                    aria-pressed={viewMode.spreadMode === mode}
+                    onClick={() => {
+                      if (engine.current)
+                        engine.current.viewer.spreadMode = mode;
+                      finishViewMenu();
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <div role="group" aria-label="スクロールの種類">
+                {(
+                  [
+                    [pdfScroll.continuous, "連続スクロール"],
+                    [pdfScroll.page, "ページ単位"],
+                  ] as const
+                ).map(([mode, name]) => (
+                  <button
+                    key={mode}
+                    disabled={!ready}
+                    aria-pressed={viewMode.scrollMode === mode}
+                    onClick={() => {
+                      if (engine.current)
+                        engine.current.viewer.scrollMode = mode;
+                      finishViewMenu();
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <div role="group" aria-label="ページの回転">
+                <button
+                  disabled={!ready}
+                  title="Ctrl+["
+                  onClick={() => {
+                    rotate(-90);
+                    finishViewMenu();
+                  }}
+                >
+                  <Icon name="rotateLeft" /> 左に回転
+                </button>
+                <button
+                  disabled={!ready}
+                  title="Ctrl+]"
+                  onClick={() => {
+                    rotate(90);
+                    finishViewMenu();
+                  }}
+                >
+                  <Icon name="refresh" /> 右に回転
+                </button>
+              </div>
+              <button
+                onClick={() => {
+                  openFile(false);
+                  finishViewMenu();
+                }}
+              >
+                <Icon name="popout" /> 外部アプリで開く
+              </button>
+            </div>
+          </details>
         </div>
       </div>
       <div
@@ -882,11 +1197,13 @@ export default function PdfReader({
                   />
                 ) : (
                   <PdfThumbnails
+                    key={viewMode.rotation}
                     document={pdfDocument}
                     page={page}
                     labels={labels}
+                    rotation={viewMode.rotation}
                     onNavigate={(number) => {
-                      go(number);
+                      jump(number);
                       dismissDrawer();
                     }}
                   />
@@ -910,6 +1227,26 @@ export default function PdfReader({
             className="pdf-scroll"
             tabIndex={0}
             aria-label="PDFの本文"
+            onContextMenu={(event) => {
+              if (!ready) return;
+              event.preventDefault();
+              const selection = window.getSelection();
+              const text =
+                selection &&
+                event.currentTarget.contains(selection.anchorNode) &&
+                event.currentTarget.contains(selection.focusNode)
+                  ? selection.toString()
+                  : "";
+              const clicked = (
+                event.target as HTMLElement
+              ).closest<HTMLElement>(".page");
+              setContext({
+                x: event.clientX,
+                y: event.clientY,
+                page: Number(clicked?.dataset.pageNumber) || page,
+                text,
+              });
+            }}
           >
             <div ref={pages} className="pdfViewer" />
           </div>
@@ -978,6 +1315,16 @@ export default function PdfReader({
           )}
         </div>
       </div>
+      {context && (
+        <ContextMenu
+          x={context.x}
+          y={context.y}
+          title="PDFの操作"
+          groups={contextActions}
+          onClose={closeContext}
+          onError={notifyError}
+        />
+      )}
     </section>
   );
 }

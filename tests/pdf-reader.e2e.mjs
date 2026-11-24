@@ -12,7 +12,7 @@ await withApp(
     build: (folder) =>
       new Map([
         ...studies(folder, 4),
-        [join(folder, "三ページ.pdf"), outlinedPdf(true)],
+        [join(folder, "三ページ.pdf"), outlinedPdf(true, { links: true })],
         [
           join(folder, "ラベル付き.pdf"),
           outlinedPdf(true, { outline: false, labels: true }),
@@ -107,7 +107,11 @@ await withApp(
       "Page entry refocuses the document and marks out-of-range values",
     );
     const controls = await browser.execute(() =>
-      [...document.querySelectorAll(".pdf-toolbar button")].map((button) => ({
+      [
+        ...document.querySelectorAll(
+          ".pdf-toolbar-group > button:not(.pdf-history-back), .pdf-other summary",
+        ),
+      ].map((button) => ({
         text: button.textContent.trim(),
         icon: !!button.querySelector("svg.icon"),
         label: button.getAttribute("aria-label"),
@@ -395,6 +399,168 @@ await withApp(
     await browser.switchToWindow(main);
     app.check(
       "The separate viewer restores its page and shared panel preferences",
+    );
+
+    await app.search("三ページ");
+    const outlineTile = () =>
+      browser.$(
+        '//button[contains(@class,"tile") and contains(.,"三ページ.pdf")]',
+      );
+    await outlineTile().waitForDisplayed();
+    await outlineTile().doubleClick();
+    await page().waitForEnabled();
+    await browser.$('[aria-label="3ペインに切り替える"]').click();
+    await browser.$(".explorer-resizer").waitForExist({ reverse: true });
+    await browser.execute(() => document.querySelector(".pdf-scroll").focus());
+    await browser.keys("Home");
+    await scale().selectByAttribute("value", "page-fit");
+    await browser.execute(() => {
+      const app = window.__TAURI_INTERNALS__;
+      const nativeFetch = window.fetch.bind(window);
+      const openLink = app.convertFileSrc("open_link", "ipc");
+      window.pdfOpenedUrls = [];
+      window.fetch = (url, options) => {
+        if (url === openLink) {
+          window.pdfOpenedUrls.push(JSON.parse(options.body).url);
+          return Promise.resolve(
+            new Response("null", {
+              headers: {
+                "Tauri-Response": "ok",
+                "Content-Type": "application/json",
+              },
+            }),
+          );
+        }
+        return nativeFetch(url, options);
+      };
+    });
+    const annotations = () =>
+      browser.$('.pdfViewer .page[data-page-number="1"]');
+    const external = () =>
+      annotations().$('a[title*="https://example.com/pdf"]');
+    await external().waitForDisplayed();
+    assert.match(await external().getAttribute("title"), /既定のアプリで開く/);
+    await external().click();
+    await browser.waitUntil(async () =>
+      (await browser.execute(() => window.pdfOpenedUrls)).includes(
+        "https://example.com/pdf",
+      ),
+    );
+    const denied = () => annotations().$('a[title*="ftp://example.com/file"]');
+    await denied().click();
+    assert.deepEqual(await browser.execute(() => window.pdfOpenedUrls), [
+      "https://example.com/pdf",
+    ]);
+    await annotations().$("[data-internal-link] a").click();
+    await browser.waitUntil(thirdPage);
+    const back = () => browser.$('[aria-label="1 ページへ戻る"]');
+    await back().click();
+    await browser.waitUntil(async () => (await page().getValue()) === "1");
+    await browser.keys(["Alt", "ArrowRight"]);
+    await browser.waitUntil(thirdPage);
+    await browser.keys(["Alt", "ArrowLeft"]);
+    await browser.waitUntil(async () => (await page().getValue()) === "1");
+    await browser.keys(["Control", "g"]);
+    await browser.keys(["2", "Enter"]);
+    await browser.waitUntil(async () => (await page().getValue()) === "2");
+    await browser.keys(["Alt", "ArrowLeft"]);
+    await browser.waitUntil(async () => (await page().getValue()) === "1");
+    app.check(
+      "Allowed external URL handed to native opener, FTP blocked, internal and input jumps can be reversed",
+    );
+
+    const viewMenu = () => browser.$('[aria-label="PDFの表示と操作"]');
+    await viewMenu().click();
+    await browser
+      .$(".pdf-view-menu-content")
+      .$("button=見開き（表紙を独立）")
+      .click();
+    assert.equal((await browser.$$(".pdfViewer .spread")).length, 2);
+    await viewMenu().click();
+    await browser.$(".pdf-view-menu-content").$("button=ページ単位").click();
+    await browser.waitUntil(
+      async () => (await browser.$$(".pdfViewer .page")).length === 1,
+    );
+    await browser.keys("ArrowRight");
+    await browser.waitUntil(
+      async () => (await browser.$$(".pdfViewer .page")).length === 2,
+    );
+    const rotation = () =>
+      browser.$(".pdfViewer .textLayer").getAttribute("data-main-rotation");
+    await browser.keys(["Control", "]"]);
+    await browser.waitUntil(async () => (await rotation()) === "90");
+    await browser.keys("Escape");
+    await browser.$(".pdf-reader").waitForExist({ reverse: true });
+    await outlineTile().doubleClick();
+    await page().waitForEnabled();
+    await browser.waitUntil(async () => (await rotation()) === "90");
+    assert.equal((await browser.$$(".pdfViewer .spread")).length, 1);
+    await viewMenu().click();
+    assert.equal(
+      await browser
+        .$(".pdf-view-menu-content")
+        .$("button=ページ単位")
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(
+      await browser
+        .$(".pdf-view-menu-content")
+        .$("button=見開き（表紙を独立）")
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    await browser.saveScreenshot(join(run, "pdf-reader-display-menu.png"));
+    await browser.keys("Escape");
+    await browser.keys(["Control", "g"]);
+    await browser.keys(["1", "Enter"]);
+    await browser.waitUntil(async () => (await page().getValue()) === "1");
+    const selectFirstPageText = () =>
+      browser.waitUntil(() =>
+        browser.execute(() => {
+          const span = document.querySelector(
+            '.pdfViewer [data-page-number="1"] .textLayer span',
+          );
+          if (!span) return false;
+          const range = document.createRange();
+          range.selectNodeContents(span);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          return selection.toString().includes("First document page");
+        }),
+      );
+    await selectFirstPageText();
+    await browser.execute(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (value) => {
+            window.pdfCopied = value;
+          },
+        },
+      });
+    });
+    await annotations().click({ button: "right" });
+    const context = () => browser.$('[aria-label="PDFの操作"]');
+    await context().$("button=コピー").click();
+    assert.equal(
+      await browser.execute(() => window.pdfCopied),
+      "First document page",
+    );
+    await selectFirstPageText();
+    await annotations().click({ button: "right" });
+    await context().$("button=この語で文書内を検索").click();
+    assert.equal(await search().getValue(), "First document page");
+    await annotations().click({ button: "right" });
+    await context().$("button=このページ番号をコピー").click();
+    assert.equal(await browser.execute(() => window.pdfCopied), "1");
+    await annotations().click({ button: "right" });
+    await context().$("button*=左に回転").click();
+    await browser.waitUntil(async () => (await rotation()) === "0");
+    await browser.execute(() => delete navigator.clipboard);
+    app.check(
+      "Facing and page-by-page modes and rotation survive reopening; context menu copies text and page number, searches selected text and rotates",
     );
   },
 );

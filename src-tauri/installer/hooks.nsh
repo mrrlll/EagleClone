@@ -3,7 +3,16 @@
 
 Var EagleCloneHadDesktopShortcut
 
+; Tauri closes only the main exe. The browser starts the collector host for
+; each message, so close it the same way before its file is replaced.
+!macro EAGLECLONE_CLOSE_COLLECTOR_HOST
+  ${If} ${FileExists} "$INSTDIR\collector\eagleclone-collector-host.exe"
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\collector\eagleclone-collector-host.exe" "${PRODUCTNAME}"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro EAGLECLONE_CLOSE_COLLECTOR_HOST
   IfFileExists "$DESKTOP\${PRODUCTNAME}.lnk" 0 +2
     StrCpy $EagleCloneHadDesktopShortcut 1
 !macroend
@@ -23,6 +32,7 @@ Var EagleCloneHadDesktopShortcut
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro EAGLECLONE_CLOSE_COLLECTOR_HOST
   ${If} $UpdateMode <> 1
     ${If} ${FileExists} "$INSTDIR\collector\registration\*.*"
       ; Run the same check as Tauri before touching the registration.

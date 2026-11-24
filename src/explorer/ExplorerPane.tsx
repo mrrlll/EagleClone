@@ -39,7 +39,10 @@ interface Props {
   onOpenFolder: (path: string, recursive?: boolean) => void;
   onFolderRenamed: (from: string, to: string) => void;
   onOpenCollection: (collection: Collection) => void;
-  onCollectionContext: (event: React.MouseEvent, collection: Collection) => void;
+  onCollectionContext: (
+    event: React.MouseEvent,
+    collection: Collection,
+  ) => void;
   onEmptyContext: (event: React.MouseEvent) => void;
   onFolderContext: (
     event: React.MouseEvent,
@@ -180,6 +183,11 @@ export function ExplorerPane({
       )}
       <div
         className="folder-view"
+        style={
+          {
+            "--subfolder-size": `${preferences.view === "list" ? 150 : preferences.size}px`,
+          } as React.CSSProperties
+        }
         ref={drop.ref}
         data-drop-target={drop.isDropTarget || undefined}
         hidden={hidden || pane.tagManager}

@@ -4,12 +4,14 @@ Chrome／EdgeのManifest V3拡張と、WindowsのNative Messagingホストで画
 
 ## 導入
 
-1. プロジェクトで`pnpm install --frozen-lockfile`、`pnpm build:desktop`を実行します。
-2. `target/release/eagleclone.exe`を起動し、左上の ≡ メニュー →「環境設定…」（Ctrl+,）→「ブラウザー収集」→「Chrome／Edgeとの連携を設定」を選びます。隣に`eagleclone-collector-host.exe`と`browser-extension`フォルダが必要です。
+1. 配布用の setup.exe で EagleClone をインストールします。自分でビルドする場合は、README の「ビルド」を参照してください。`pnpm build:desktop` で作った exe を直接使う場合は、`eagleclone-collector-host.exe` と `browser-extension` フォルダを exe と同じ場所に置きます。
+2. EagleClone を起動し、左上の ≡ メニュー →「環境設定…」（Ctrl+,）→「ブラウザー収集」→「Chrome／Edgeとの連携を設定」を選びます。
 3. Chromeの`chrome://extensions`またはEdgeの`edge://extensions`で開発者モードを有効にし、「パッケージ化されていない拡張機能を読み込む」で`browser-extension`フォルダを指定します。このブラウザーでの導入操作は利用者が行います。
 4. ツールバーの拡張「EagleClone へ保存」を開き、「EagleClone へ保存できます」の表示とフォルダの一覧を確認します。
 
-連携設定は現在のユーザーのHKCUに、ホスト名`local.eagleclone.collector`のChrome／Edge登録を作ります。管理者権限は不要です。設定前の値はLocalAppDataの`local.eagleclone.desktop/browser-collector/registry-before.json`に保存し、「連携の登録を元に戻す」で復元します。外部で登録が変更された場合は上書き復元を拒否します。拡張自体の解除はブラウザーの拡張機能画面から行います。
+連携設定は現在のユーザーの HKCU に、ホスト名 `local.eagleclone.collector` の Chrome／Edge 登録を作ります。設定前の値は `registry-before.json` に保存し、「連携の登録を元に戻す」で復元します。セットアップ版の保存先はインストール先の `collector/registration`、exe を直接使う場合の保存先は LocalAppData の `local.eagleclone.desktop/browser-collector` です。
+
+セットアップ版をアンインストールすると、そのインストール先が使用中の登録を解除し、以前の登録があれば復元します。ライブラリは既定で保持されます。拡張機能の解除はブラウザーの拡張機能画面から行います。
 
 ビルド先や保存場所を変えた場合は、移動先のアプリで連携を設定し直してください。exeだけをコピーすると連携用のファイルが不足します。
 

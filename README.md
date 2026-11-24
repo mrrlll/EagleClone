@@ -13,6 +13,23 @@ pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
+## ビルド
+
+```powershell
+pnpm build:desktop
+pnpm build:installer
+```
+
+用途に合わせてどちらかを実行してください。`pnpm build:desktop` は `target/release` に `eagleclone.exe`、`eagleclone-collector-host.exe`、`browser-extension` フォルダを作ります。この3点を同じフォルダに置いて起動できます。
+
+`pnpm build:installer` は同じリリースビルドを検証したうえで、Windows x64 の場合は `target/release/bundle/nsis/EagleClone_0.1.0_x64-setup.exe` を作ります。Tauri が初回に NSIS ツールを取得するため、インターネット接続が必要です。
+
+配布には setup.exe を使えます。日本語のセットアップが管理者権限を要求せずにユーザー単位でインストールし、スタートメニューにショートカットを追加します。完了画面でデスクトップのショートカットも追加できます（既定はオフ）。更新時は同じ場所に上書きできます。EagleClone（トレイに常駐中も含む）やブラウザー連携のホストが動いているときは、インストールとアンインストールの途中で終了の確認を出し、閉じてから続けます。ライブラリは SQLite の WAL で書いているので、この終了で壊れることはありません。
+
+アンインストールしてもライブラリ（LocalAppData の `local.eagleclone.desktop`）は残ります。アンインストール画面の「アプリケーションデータを削除する」にチェックを入れたときだけ、ライブラリも消えます（既定はオフ）。
+
+インストーラーはコード署名されていないため、Windows SmartScreen の警告が表示される場合があります。
+
 ## 検証と型生成
 
 ```powershell
@@ -75,11 +92,7 @@ PSDは合成画像を表示します。レイヤー編集には対応しませ�
 
 ## Chrome／Edgeから収集する
 
-```powershell
-pnpm build:desktop
-```
-
-`target/release`内の`eagleclone.exe`、`eagleclone-collector-host.exe`、`browser-extension`フォルダを同じ場所に置いて使います。アプリ左下の「収集と設定」→「ブラウザー収集」から「Chrome／Edgeとの連携を設定」を選び、表示された拡張フォルダをブラウザーの拡張機能画面で読み込みます。自分用の開発者モードでの導入です。詳しくは[導入・解除と保存の仕組み](docs/BROWSER_COLLECTOR.md)を参照してください。
+アプリ左上の ≡ メニュー →「環境設定…」→「ブラウザー収集」から「Chrome／Edgeとの連携を設定」を選び、表示された拡張フォルダをブラウザーの拡張機能画面で読み込みます。セットアップでインストールした場合も、展開したファイルを直接実行する場合も、同じ手順で連携できます。詳しくは[導入・解除と保存の仕組み](docs/BROWSER_COLLECTOR.md)を参照してください。
 
 拡張機能には画像の右クリック送信、画像URL入力、ページ内画像の選択、表示範囲のスクリーンショットを用意しています。ブラウザーがDownloads/EagleCloneへ新しく保存したファイルを、その場所で参照登録します。既存の原本は移動しません。アプリ停止中の受信は次回起動時に取り込み、元ページ・画像URL・ページ名を履歴へ保持します。
 

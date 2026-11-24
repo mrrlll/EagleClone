@@ -1,5 +1,24 @@
 # 実装・検証台帳
 
+## Windows 用の NSIS インストーラー（2026-11-24）
+
+- `pnpm build:installer` で `target/release/bundle/nsis/EagleClone_0.1.0_x64-setup.exe` を作る。`build:desktop`（`--no-bundle`）をそのまま通したあと、`tauri bundle --config src-tauri/tauri.installer.conf.json` で NSIS だけをまとめる。`build:desktop` を速いまま残すため、別のコマンドにした。初回は Tauri が NSIS を取りに行くのでネットワークが要る。
+- 設定：`installMode: currentUser`（管理者権限なし、既定のインストール先は `%LOCALAPPDATA%\EagleClone`）、日本語のみ、MSI なし、署名なし。`eagleclone-collector-host.exe` と `browser-extension` は resources で `インストール先\collector\` に入る。
+- 連携の設定（`collector_setup.rs`）：exe の隣に `collector` フォルダがあればインストール版として、そこから host と拡張を探し、manifest と `registry-before.json` を `collector
+egistration` に置く。なければ今までどおり exe の隣と LocalAppData の `browser-collector`（バラのファイルの配布）。
+- `src-tauri/installer/hooks.nsh`
+  - アンインストール（更新のときを除く）で `install-collector.ps1 -InstallerCleanup` を流し、このインストール先を指している Chrome／Edge の登録だけを元に戻す（以前の登録がなければ消す）。ライブラリには触らない。Tauri の「アプリケーションデータを削除する」は既定オフ。
+  - Tauri は本体の exe しか終了を確かめないので、`collector\eagleclone-collector-host.exe` も同じ `CheckIfAppIsRunning`（Restart Manager）で閉じてから上書き・削除する。
+  - デスクトップのショートカットは完了画面で選ぶ（既定オフ）。`/S`・`/P` のときに Tauri が作る分は、もともと無ければ消す。
+- 確認（実機、既定のインストール先）
+  - GUI でインストール → スタートメニューに出る、デスクトップには出ない。インストール先の exe を起動し、「Chrome／Edgeとの連携を設定」が成功。HKCU の Chrome／Edge の登録が `インストール先\collector
+egistration\host.json` を指し、その `path` がインストール先の host。
+  - 同じ版をもう一度入れても（「コンポーネントの追加・再インストール」）登録は残る。
+  - アンインストール → インストール先とスタートメニュー、アンインストール情報が消え、登録は試験前の値（LocalAppData の `browser-collector\host.json`）に戻った。ライブラリのファイル数・大きさは変わらない。
+  - 起動中：ウインドウ表示中、✕ でトレイに常駐中、collector-host が動いているとき、のどれでも、インストール・アンインストールの途中で「EagleClone は動作中です。「OK」を押すと動作中のプログラムを終了します。」が出て、OK で閉じて完了した。閉じたあとのライブラリの `pragma integrity_check` は ok（SQLite は WAL＋`synchronous=FULL`、サムネイルは一時ファイル＋rename）。この確認は、インストール先の exe をデバッグ版に差し替えて `EAGLECLONE_TEST_DATA_DIR` で隔離して行った。
+  - 注意：リリース版は `EAGLECLONE_TEST_DATA_DIR` を読まないので、インストール版をそのまま起動すると利用者のライブラリを開く。
+- 試験：`pnpm check`、`pnpm test`、`pnpm test:rust`、`collector-host`・`collector-browser` の実アプリ試験が成功。
+
 ## PDF の右クリックメニューに「改行なしでコピー」（2026-11-24）
 
 - 本文で文字を選んでいるときだけ、「コピー」の下に「改行なしでコピー」を出す（選択がなければ出さない）。別ウインドウと 4ペインも同じ `PdfReader` なので同じメニュー。

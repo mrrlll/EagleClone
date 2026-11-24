@@ -20,8 +20,16 @@ pub async fn setup(directory: &Path, uninstall: bool) -> Result<String> {
     let _lock = SETUP.lock().await;
     let executable = plain(&std::env::current_exe()?);
     let folder = executable.parent().unwrap();
-    let host = folder.join("eagleclone-collector-host.exe");
-    let extension = folder.join("browser-extension");
+    let bundled = folder.join("collector");
+    let (assets, target) = if bundled.is_dir() {
+        // Keep this installation's registration with its host so the
+        // uninstaller can remove it without opening the user's library.
+        (bundled.as_path(), bundled.join("registration"))
+    } else {
+        (folder, plain(directory).join("browser-collector"))
+    };
+    let host = assets.join("eagleclone-collector-host.exe");
+    let extension = assets.join("browser-extension");
     ensure!(
         uninstall || host.is_file(),
         "収集用プログラムがありません。pnpm build:collectorでビルドしてください"
@@ -30,7 +38,6 @@ pub async fn setup(directory: &Path, uninstall: bool) -> Result<String> {
         uninstall || extension.join("manifest.json").is_file(),
         "拡張機能がありません。pnpm build:collectorでビルドしてください"
     );
-    let target = plain(directory).join("browser-collector");
     tokio::fs::create_dir_all(&target).await?;
     let script = target.join("install.ps1");
     tokio::fs::write(&script, include_str!("../../scripts/install-collector.ps1")).await?;

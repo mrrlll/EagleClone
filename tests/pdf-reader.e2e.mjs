@@ -580,6 +580,68 @@ await withApp(
       await browser.execute(() => window.pdfCopied),
       "First document page",
     );
+    // Real mouse: drag across two lines, then right-click inside the selection.
+    const lineBox = (text) =>
+      browser.execute((text) => {
+        const span = [
+          ...document.querySelectorAll(".pdfViewer .textLayer span"),
+        ].find((s) => s.textContent.includes(text));
+        const r = span.getBoundingClientRect();
+        return { l: r.left, t: r.top, r: r.right, b: r.bottom };
+      }, text);
+    const joinedMenuFlow = async (label) => {
+      await browser.execute(() => window.getSelection().removeAllRanges());
+      const first = await lineBox("First document");
+      const next = await lineBox("Internal");
+      await browser
+        .action("pointer")
+        .move({ x: Math.round(first.l + 2), y: Math.round(first.t + 2) })
+        .down()
+        .move({
+          x: Math.round(next.r - 2),
+          y: Math.round(next.b - 2),
+          duration: 200,
+        })
+        .up()
+        .perform();
+      const raw = await browser.execute(() => window.getSelection().toString());
+      assert.match(raw, /First/);
+      assert.match(raw, /\n/, `${label}: selection spans two lines`);
+      const rightClick = (x, y) =>
+        browser
+          .action("pointer")
+          .move({ x: Math.round(x), y: Math.round(y) })
+          .down({ button: 2 })
+          .up({ button: 2 })
+          .perform();
+      await rightClick((next.l + next.r) / 2, (next.t + next.b) / 2);
+      await context().waitForDisplayed();
+      assert.equal(await context().$("button=コピー").isExisting(), true);
+      await browser.saveScreenshot(
+        join(run, `pdf-reader-copy-joined-menu-${label}.png`),
+      );
+      await context().$("button=改行なしでコピー").click();
+      const joined = await browser.execute(() => window.pdfCopied);
+      assert.ok(joined.includes("First") && joined.includes("In"), joined);
+      assert.doesNotMatch(joined, /[\r\n]/, `${label}: no line breaks`);
+      await context().waitForExist({ reverse: true });
+      // Right-clicking with nothing selected offers neither copy item.
+      await browser.execute(() => window.getSelection().removeAllRanges());
+      await rightClick((first.l + first.r) / 2, (first.t + first.b) / 2);
+      await context().waitForDisplayed();
+      assert.equal(
+        await context().$("button=改行なしでコピー").isExisting(),
+        false,
+      );
+      assert.equal(await context().$("button=コピー").isExisting(), false);
+      await browser.keys("Escape");
+    };
+    await browser.keys(["Control", "["]);
+    await browser.waitUntil(async () => (await rotation()) === "0");
+    await joinedMenuFlow("upright");
+    await browser.keys(["Control", "]"]);
+    await browser.waitUntil(async () => (await rotation()) === "90");
+    await joinedMenuFlow("rotated");
     await selectFirstPageText();
     await annotations().click({ button: "right" });
     await context().$("button=この語で文書内を検索").click();

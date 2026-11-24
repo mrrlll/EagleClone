@@ -127,9 +127,11 @@ async function ipc(command, args = {}) {
   return result.value;
 }
 async function tile(name) {
-  for (const element of await browser.$$(".tile"))
-    if ((await element.$(".filename").getText()) === name) return element;
-  throw Error(`no tile ${name}`);
+  const element = browser.$(
+    `//span[@class="filename" and text()=${JSON.stringify(name)}]/ancestor::*[@data-asset-id][1]`,
+  );
+  await element.waitForDisplayed({ timeoutMsg: `Tile not displayed: ${name}` });
+  return element;
 }
 async function open(name) {
   await (await tile(name)).doubleClick();
@@ -186,7 +188,6 @@ try {
     async () => (await ipc("search_assets", { request: {} })).total === 6,
     { timeout: 30000 },
   );
-  await browser.$(".tile").waitForDisplayed();
   report.checks.push("txt, md and json are registered; csv and xlsx wait for the plugin");
 
   await (await tile("memo.md")).click();
@@ -302,14 +303,7 @@ try {
   );
   await browser.keys("Escape");
   await dialog.waitForExist({ reverse: true });
-  await browser.waitUntil(async () => {
-    try {
-      await tile("prices.csv");
-      return true;
-    } catch {
-      return false;
-    }
-  });
+  await tile("prices.csv");
   await browser.waitUntil(() =>
     browser.execute(() =>
       {

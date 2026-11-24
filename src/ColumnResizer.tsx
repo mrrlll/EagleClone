@@ -31,12 +31,20 @@ const panels = {
     max: 80,
     initial: 50,
   },
+  pdf: {
+    selector: ".pdf-panel",
+    key: null,
+    min: 160,
+    max: 360,
+    initial: 230,
+  },
 } as const;
 
 export function ColumnResizer(
   props:
     | { side: "left" | "right" }
     | { side: "explorer"; position: ExplorerPosition }
+    | { side: "pdf"; width: number; onWidthChange: (width: number) => void }
     | {
         side: "panes";
         direction: "row" | "column";
@@ -47,7 +55,12 @@ export function ColumnResizer(
   const { side } = props;
   const { selector, key, min, max, initial } = panels[side];
   const preference = usePreferences((s) => (key ? s[key] : 0));
-  const saved = props.side === "panes" ? props.share : preference;
+  const saved =
+    props.side === "panes"
+      ? props.share
+      : props.side === "pdf"
+        ? props.width
+        : preference;
   const position =
     props.side === "explorer"
       ? props.position
@@ -55,7 +68,9 @@ export function ColumnResizer(
         ? props.direction === "column"
           ? "top"
           : "left"
-        : side;
+        : side === "pdf"
+          ? "left"
+          : side;
   const horizontal = position === "top" || position === "bottom";
   const direction = position === "left" || position === "top" ? 1 : -1;
   const split = side === "explorer" || side === "panes";
@@ -70,6 +85,7 @@ export function ColumnResizer(
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
   const persist = (value: number) => {
     if (props.side === "panes") props.onShareChange(value);
+    else if (props.side === "pdf") props.onWidthChange(value);
     else if (key) usePreferences.getState().set({ [key]: value });
   };
   const render = (root: HTMLElement, value: number) => {
@@ -81,7 +97,11 @@ export function ColumnResizer(
       root.style.setProperty("--reader-fr", `${100 - value}fr`);
     } else {
       const variable =
-        side === "left" ? "--sidebar-width" : "--inspector-width";
+        side === "pdf"
+          ? "--pdf-panel-width"
+          : side === "left"
+            ? "--sidebar-width"
+            : "--inspector-width";
       root.style.setProperty(variable, `${value}px`);
     }
   };
@@ -92,7 +112,9 @@ export function ColumnResizer(
           ? "column-resizer explorer-split-resizer"
           : side === "explorer"
             ? "column-resizer explorer-resizer"
-            : "column-resizer"
+            : side === "pdf"
+              ? "column-resizer pdf-panel-resizer"
+              : "column-resizer"
       }
       role="separator"
       aria-orientation={horizontal ? "horizontal" : "vertical"}
@@ -101,9 +123,11 @@ export function ColumnResizer(
           ? "一覧の境界"
           : split
             ? "一覧とビューアーの境界"
-            : side === "left"
-              ? "左パネルの幅"
-              : "右パネルの幅"
+            : side === "pdf"
+              ? "PDFパネルの幅"
+              : side === "left"
+                ? "左パネルの幅"
+                : "右パネルの幅"
       }
       aria-valuemin={min}
       aria-valuemax={max}

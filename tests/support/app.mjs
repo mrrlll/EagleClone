@@ -40,11 +40,14 @@ export function twoPagePdf() {
 }
 
 /** The same outline and an optional third page for page restoration checks. */
-export function outlinedPdf(withThirdPage = false) {
+export function outlinedPdf(
+  withThirdPage = false,
+  { outline = true, labels = false } = {},
+) {
   const stream = (text) =>
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
   const objects = [
-    "<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>",
+    `<< /Type /Catalog /Pages 2 0 R${outline ? " /Outlines 8 0 R" : ""}${labels ? " /PageLabels << /Nums [0 << /S /r >>] >>" : ""} >>`,
     withThirdPage
       ? "<< /Type /Pages /Kids [3 0 R 4 0 R 11 0 R] /Count 3 >>"
       : "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",

@@ -13,6 +13,10 @@ await withApp(
       new Map([
         ...studies(folder, 4),
         [join(folder, "三ページ.pdf"), outlinedPdf(true)],
+        [
+          join(folder, "ラベル付き.pdf"),
+          outlinedPdf(true, { outline: false, labels: true }),
+        ],
       ]),
   },
   async (app) => {
@@ -66,6 +70,11 @@ await withApp(
         return area.scrollWidth <= area.clientWidth;
       });
     await browser.$(".pdf-outline").waitForDisplayed();
+    const chapter = () =>
+      browser.$('[role="treeitem"][aria-label="Chapter one"]');
+    const second = () =>
+      browser.$('[role="treeitem"][aria-label="Second section"]');
+    assert.equal(await second().isExisting(), false);
     await browser.waitUntil(fitsWidth);
     assert.ok(await documentFocused());
     const openingPosition = await scrollPosition();
@@ -177,16 +186,30 @@ await withApp(
     await browser.$('[aria-label="PDFの倍率"]').selectByAttribute("value", "1");
     app.check("PDF toolbar icons and Ctrl+wheel zoom limits");
     await browser.$(".pdf-outline").waitForDisplayed();
-    await browser.$('[aria-label="Chapter oneを折りたたむ"]').click();
-    assert.equal(
-      await browser.$(".pdf-outline").$("button=Second section").isExisting(),
-      false,
+    await browser.keys(["Control", "g"]);
+    await browser.keys(["1", "Enter"]);
+    await browser.waitUntil(
+      async () => (await chapter().getAttribute("aria-current")) === "location",
     );
-    await browser.$('[aria-label="Chapter oneを展開"]').click();
-    await browser.$(".pdf-outline").$("button=Second section").click();
+    await browser.execute(() =>
+      document.querySelector('[role="treeitem"]').focus(),
+    );
+    if ((await chapter().getAttribute("aria-expanded")) === "true")
+      await browser.keys("ArrowLeft");
+    assert.equal(await second().isExisting(), false);
+    await browser.keys("ArrowRight");
+    await second().waitForExist();
+    await browser.keys("ArrowDown");
+    await browser.keys("Enter");
     await browser.waitUntil(
       async () =>
         (await browser.$('[aria-label="PDFのページ番号"]').getValue()) === "2",
+    );
+    assert.equal(await second().getAttribute("aria-current"), "location");
+    await browser.waitUntil(() =>
+      browser.execute(() =>
+        document.querySelector(".pdf-scroll").contains(document.activeElement),
+      ),
     );
     app.check(
       "PDF outline hierarchy, collapse/expand and destination navigation",
@@ -210,6 +233,7 @@ await withApp(
     });
     assert.ok(selectedText.includes("Second"));
     assert.equal((await browser.$$(".pdfViewer .page")).length, 3);
+    await browser.keys(["Control", "f"]);
     await browser.$('[aria-label="PDF内を検索"]').setValue("Second");
     await browser.waitUntil(
       async () => (await browser.$$(".pdf-reader .highlight")).length > 0,
@@ -287,6 +311,90 @@ await withApp(
     await browser.$(".pdf-reader").waitForExist({ reverse: true });
     app.check(
       "PDF embedded in center pane without disturbing the side panes; Esc, sidebar and back button restore the folder view",
+    );
+
+    const panel = () => browser.$(".pdf-panel");
+    const panelToggle = () => browser.$('button[aria-label="PDFのパネル"]');
+    const thumbnails = () =>
+      browser.$(".pdf-panel-tabs").$("button=サムネイル");
+    await browser.$(".tile").doubleClick();
+    await panel().waitForDisplayed();
+    await thumbnails().click();
+    await browser
+      .$('.pdf-thumbnails [aria-current="page"] canvas[data-rendered]')
+      .waitForExist();
+    await browser.$(".pdf-thumbnails").$("button=2").click();
+    await browser.waitUntil(async () => (await page().getValue()) === "2");
+    await browser.execute(() =>
+      document.querySelector(".pdf-panel-resizer").focus(),
+    );
+    await browser.keys("ArrowRight");
+    await browser.waitUntil(
+      async () => Math.round((await panel().getSize()).width) === 246,
+    );
+    await panelToggle().click();
+    await panel().waitForExist({ reverse: true });
+    await browser.$('[aria-label="フォルダの一覧に戻る"]').click();
+    await app.search("ラベル付き");
+    const labeledTile = browser.$(
+      '//button[contains(@class,"tile") and contains(.,"ラベル付き.pdf")]',
+    );
+    await labeledTile.waitForDisplayed();
+    await labeledTile.doubleClick();
+    await panelToggle().waitForEnabled();
+    assert.equal(await panel().isExisting(), false);
+    await panelToggle().click();
+    assert.equal(await thumbnails().getAttribute("aria-selected"), "true");
+    assert.equal(Math.round((await panel().getSize()).width), 246);
+    await browser.keys(["Control", "g"]);
+    await browser.keys(["i", "i", "Enter"]);
+    await browser.waitUntil(async () => (await page().getValue()) === "ii");
+    assert.equal(await browser.$(".pdf-page-count").getText(), "(2 / 3)");
+    app.check(
+      "Rendered thumbnails, selected page, global panel settings and printed page labels",
+    );
+
+    await browser.$('[aria-label="4ペインに切り替える"]').click();
+    await browser.$(".pdf-panel-backdrop").waitForExist();
+    await page().click();
+    await browser.keys(["i", "Enter"]);
+    await browser.waitUntil(async () => (await page().getValue()) === "i");
+    await scale().selectByAttribute("value", "page-width");
+    await browser.waitUntil(fitsWidth);
+    const toolbar = () => browser.$(".pdf-toolbar");
+    assert.ok((await toolbar().getSize()).height < 60);
+    await browser.saveScreenshot(join(run, "pdf-reader-four-pane.png"));
+    await browser.$(".pdf-thumbnails").$("button=iii").click();
+    await panel().waitForExist({ reverse: true });
+    assert.equal(await page().getValue(), "iii");
+    assert.equal(await search().isDisplayed(), false);
+    await browser.keys(["Control", "f"]);
+    await search().waitForDisplayed();
+    await browser.keys("Escape");
+    await search().waitForDisplayed({ reverse: true });
+    app.check(
+      "Four-pane drawer closes on page selection and Ctrl+F opens compact search",
+    );
+
+    const main = await browser.getWindowHandle();
+    await browser.$('[aria-label="別ウインドウで開く"]').click();
+    await browser.waitUntil(
+      async () => (await browser.getWindowHandles()).length === 2,
+    );
+    const separate = (await browser.getWindowHandles()).find(
+      (handle) => handle !== main,
+    );
+    await browser.switchToWindow(separate);
+    await page().waitForEnabled();
+    await browser.waitUntil(async () => (await page().getValue()) === "iii");
+    await browser.saveScreenshot(join(run, "pdf-reader-separate-window.png"));
+    await browser.keys("Escape");
+    await browser.waitUntil(
+      async () => (await browser.getWindowHandles()).length === 1,
+    );
+    await browser.switchToWindow(main);
+    app.check(
+      "The separate viewer restores its page and shared panel preferences",
     );
   },
 );

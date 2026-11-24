@@ -55,19 +55,6 @@
 .pdf-page-count {
   white-space: nowrap;
 }
-.pdf-toolbar input[aria-label="PDF内を検索"] {
-  margin-left: auto;
-  width: 180px;
-}
-.pdf-toolbar small {
-  margin: 0;
-  min-width: 35px;
-}
-.pdf-divider {
-  height: 20px;
-  border-left: 1px solid var(--border-strong);
-  margin: 0 5px;
-}
 .pdf-body {
   display: flex;
   flex: 1;
@@ -89,70 +76,131 @@
   padding: 2px 0;
   --page-border: 1px solid var(--border-strong);
 }
-.pdf-outline {
-  width: 230px;
-  flex: 0 0 230px;
-  overflow: auto;
-  padding: 12px 8px;
+.pdf-panel {
+  display: flex;
+  flex-direction: column;
+  width: var(--pdf-panel-width);
+  max-width: calc(100% - 36px);
+  flex: 0 0 auto;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
 }
-.pdf-outline h3 {
-  font-size: 11px;
-  font-weight: 500;
+.pdf-panel-tabs {
+  flex: none;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.pdf-panel-tabs button {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 9px 4px;
   color: var(--fg-muted);
-  margin: 0 8px 12px;
+  font-size: 12px;
 }
-.pdf-outline ul {
+.pdf-panel-tabs button[aria-selected="true"] {
+  box-shadow: inset 0 -2px var(--accent);
+  color: var(--fg);
+}
+.pdf-panel-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-outline,
+.pdf-thumbnails {
+  flex: 1;
+  overflow: auto;
   list-style: none;
-  padding: 0;
   margin: 0;
-}
-.pdf-outline ul ul {
-  padding-left: 14px;
+  padding: 8px;
 }
 .outline-row {
   display: flex;
-  align-items: flex-start;
-  min-width: 0;
-}
-.pdf-outline button {
-  border: 0;
-  background: transparent;
-  text-align: left;
-  font-size: 11px;
-}
-.pdf-outline .outline-toggle {
-  width: 22px;
-  flex: 0 0 22px;
-  height: 29px;
-  padding: 6px 3px;
-}
-.outline-toggle .icon {
-  width: 13px;
-  height: 13px;
-}
-.outline-indent {
-  width: 22px;
-  flex: 0 0 22px;
-}
-.pdf-outline .outline-link {
-  flex: 1;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  padding: 7px 4px;
-  line-height: 1.5;
+  align-items: start;
+  font-size: 12px;
+  border-radius: var(--radius-m);
+  cursor: pointer;
 }
 .outline-row:hover {
   background: var(--bg-control-hover);
-  border-radius: 3px;
+}
+.outline-row[aria-current="location"] {
+  background: var(--selection-bg);
+  color: var(--fg);
+}
+.outline-row:focus-visible {
+  outline-offset: -2px;
+}
+.outline-toggle,
+.outline-indent {
+  width: 23px;
+  flex: 0 0 23px;
+  height: 30px;
+}
+.outline-toggle {
+  display: grid;
+  place-items: center;
+}
+.outline-toggle:hover {
+  background: var(--bg-control-hover);
+}
+.outline-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 7px 4px;
 }
 .outline-empty {
   color: var(--fg-muted);
-  font-size: 11px;
-  line-height: 1.8;
-  margin: 0 8px;
+  font-size: 12px;
+  margin: 12px;
+}
+.pdf-thumbnails button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 0;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.pdf-thumbnails button:hover {
+  background: var(--bg-control-hover);
+}
+.pdf-thumbnails button[aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--selection-bg);
+}
+.pdf-thumbnail-paper {
+  position: relative;
+  width: 120px;
+  height: 148px;
+}
+.pdf-thumbnail-paper canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.pdf-thumbnail-paper canvas:not([data-rendered]) {
+  width: 85%;
+  margin-inline: auto;
+  background: var(--bg-control);
+}
+.pdf-panel-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #0005;
+  border: 0;
+  border-radius: 0;
+}
+.pdf-panel-backdrop:hover {
+  background: #0005;
 }
 .pdf-reader-message,
 .pdf-loading {
@@ -263,6 +311,74 @@
   background: var(--bg-control);
   color: var(--fg);
 }
-.pdf-reader .pdf-toolbar input[aria-label="PDF内を検索"] {
+.pdf-reader {
+  container-type: inline-size;
+}
+.pdf-reader .pdf-toolbar {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+  gap: 4px 10px;
+  position: relative;
+  z-index: 4;
+}
+.pdf-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pdf-zoom select {
+  width: 129px;
+}
+.pdf-search input[aria-label="PDF内を検索"] {
+  flex: 1 1 130px;
+  min-width: 50px;
   width: 130px;
+}
+.pdf-find-status:empty {
+  display: none;
+}
+.pdf-reader .pdf-toolbar .pdf-search-toggle {
+  display: none;
+}
+.pdf-body {
+  position: relative;
+}
+@container (width < 780px) {
+  .pdf-reader .pdf-toolbar {
+    grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
+  }
+  .pdf-reader .pdf-toolbar .pdf-search-toggle {
+    display: grid;
+  }
+  .pdf-search {
+    display: none;
+  }
+  .pdf-search.pdf-search-open {
+    display: flex;
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+@container (width < 600px) {
+  .pdf-panel {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 2;
+  }
+  .pdf-zoom select {
+    width: 95px;
+  }
+}
+@container (width < 410px) {
+  .pdf-reader .pdf-toolbar {
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+  }
+  .pdf-zoom {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .pdf-search.pdf-search-open {
+    grid-row: 3;
+  }
 }

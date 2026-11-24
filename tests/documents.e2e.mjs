@@ -222,6 +222,7 @@ try {
   await browser.keys(["Control", "End"]);
   await browser.keys("追記した行");
   await waitFile(memo, (t) => t.endsWith("追記した行"), "typed text saved");
+  await browser.waitUntil(async () => (await saveState()) === "保存済み");
   report.checks.push("markdown live preview: marks hidden off the cursor line, checkbox and typing autosave");
 
   // A change made in another app is not overwritten without asking.

@@ -1,0 +1,44 @@
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
+!define EAGLECLONE_COLLECTOR_SCRIPT "${__FILEDIR__}\..\..\scripts\install-collector.ps1"
+
+Var EagleCloneHadDesktopShortcut
+
+!macro NSIS_HOOK_PREINSTALL
+  IfFileExists "$DESKTOP\${PRODUCTNAME}.lnk" 0 +2
+    StrCpy $EagleCloneHadDesktopShortcut 1
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  ; Tauri creates a desktop shortcut when the finish page is skipped.
+  ${If} $PassiveMode = 1
+  ${OrIf} ${Silent}
+    ${If} $EagleCloneHadDesktopShortcut != 1
+      !insertmacro IsShortcutTarget "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+      Pop $0
+      ${If} $0 = 1
+        Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+    ${If} ${FileExists} "$INSTDIR\collector\registration\*.*"
+      ; Run the same check as Tauri before touching the registration.
+      !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+      InitPluginsDir
+      SetOutPath "$PLUGINSDIR"
+      File /oname=cleanup-collector.ps1 "${EAGLECLONE_COLLECTOR_SCRIPT}"
+      nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\cleanup-collector.ps1" -ManifestDirectory "$INSTDIR\collector\registration" -InstallerCleanup'
+      Pop $0
+      SetOutPath "$TEMP"
+      ${If} $0 != 0
+        MessageBox MB_OK|MB_ICONSTOP "ブラウザー連携の登録を解除できませんでした。もう一度アンインストールを実行してください。" /SD IDOK
+        Abort
+      ${EndIf}
+      Delete "$INSTDIR\collector\registration\install.ps1"
+      RMDir "$INSTDIR\collector\registration"
+    ${EndIf}
+  ${EndIf}
+!macroend

@@ -1,12 +1,15 @@
+[CmdletBinding(DefaultParameterSetName='Install')]
 param(
-    [Parameter(Mandatory=$true)][string]$HostExecutable,
+    [Parameter(Mandatory=$true, ParameterSetName='Install')]
+    [Parameter(ParameterSetName='Restore')][string]$HostExecutable,
     [Parameter(Mandatory=$true)][string]$ManifestDirectory,
-    [Parameter(Mandatory=$true)][string]$ExtensionOrigin,
+    [Parameter(Mandatory=$true, ParameterSetName='Install')]
+    [Parameter(ParameterSetName='Restore')][string]$ExtensionOrigin,
     [ValidatePattern('^local\.eagleclone\.collector(_test_[0-9a-f]{32})?$')][string]$HostName = 'local.eagleclone.collector',
-    [switch]$Uninstall
+    [Parameter(Mandatory=$true, ParameterSetName='Restore')][switch]$Uninstall,
+    [Parameter(Mandatory=$true, ParameterSetName='InstallerCleanup')][switch]$InstallerCleanup
 )
 $ErrorActionPreference = 'Stop'
-if ($ExtensionOrigin -notmatch '^chrome-extension://[a-p]{32}/$') { throw 'Invalid extension origin.' }
 $manifestFolder = [IO.Path]::GetFullPath($ManifestDirectory)
 $manifestFile = Join-Path $manifestFolder 'host.json'
 $backupFile = Join-Path $manifestFolder 'registry-before.json'
@@ -40,20 +43,37 @@ function Restore-State($Entry) {
         else { Remove-Item -LiteralPath $Entry.path }
     }
 }
-if ($Uninstall) {
-    if (-not (Test-Path -LiteralPath $backupFile)) { throw 'No saved registration to restore.' }
-    $saved = Get-Content -LiteralPath $backupFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    foreach ($entry in $saved) {
-        $current = Read-State $entry.path
-        if ($current.value -ne $manifestFile -and $current.value -ne $entry.value) { throw "Registration changed outside this setup: $($entry.path)" }
+if ($Uninstall -or $InstallerCleanup) {
+    $saved = @{}
+    if (Test-Path -LiteralPath $backupFile) {
+        foreach ($entry in (Get-Content -LiteralPath $backupFile -Raw -Encoding UTF8 | ConvertFrom-Json)) {
+            $saved[$entry.path] = $entry
+        }
+    } elseif ($Uninstall) {
+        throw 'No saved registration to restore.'
     }
-    foreach ($entry in $saved) {
+    if ($Uninstall) {
+        foreach ($key in $keys) {
+            $current = Read-State $key
+            if ($current.value -ne $manifestFile -and $current.value -ne $saved[$key].value) { throw "Registration changed outside this setup: $key" }
+        }
+    }
+    foreach ($key in $keys) {
+        # A different install may have been registered since this one.
+        if ((Read-State $key).value -ne $manifestFile) { continue }
+        $entry = $saved[$key]
+        if ($null -eq $entry -or $entry.value -eq $manifestFile) {
+            $entry = [PSCustomObject]@{path=$key;existed=$false}
+        }
         Restore-State $entry
     }
-    Remove-Item -LiteralPath $backupFile
+    foreach ($file in @($manifestFile, $backupFile)) {
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+    }
     Write-Output 'Native messaging registration restored.'
     exit 0
 }
+if ($ExtensionOrigin -notmatch '^chrome-extension://[a-p]{32}/$') { throw 'Invalid extension origin.' }
 $executable = (Resolve-Path -LiteralPath $HostExecutable).ProviderPath
 if (-not [IO.File]::Exists($executable) -or [IO.Path]::GetExtension($executable) -ne '.exe') { throw 'Native host executable was not found.' }
 [IO.Directory]::CreateDirectory($manifestFolder) | Out-Null

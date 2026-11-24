@@ -21,6 +21,7 @@ Eagle を手本にした、Windows 用の参照型画像カタログ。Tauri 2 +
 
 通常は `pnpm build:desktop`（リリース版）と `pnpm tauri build --debug --no-bundle`（デバッグ版）を使う。
 
+- Windows 向けの配布用インストーラーは `pnpm build:installer` で作る。検証済みのリリースビルドを Tauri で NSIS にまとめる。Windows x64 の出力は `target/release/bundle/nsis/EagleClone_0.1.0_x64-setup.exe`。初回は Tauri が NSIS ツールを取得するためインターネット接続が必要。
 - `packageManager` は、手元の pnpm と同じ版（`pnpm@12.18.0`）にしておく。版が違うと pnpm が指定の版へ切り替える。そのとき Windows では `%LOCALAPPDATA%\pnpm\package-manager-store\v11\tmp\engine-locks\package-manager-env.lock` が残り、2回目からの pnpm と Tauri CLI（「Looking up installed tauri packages」の段階）が何も出さずに止まった（2026-11-16 に確認）。
   - 止まったら、まず版が揃っているかを確かめる。揃えたうえで、そのロックのフォルダ（空）を消す。消すのは、pnpm が動いていないことを確かめてからにする。
 - pnpm を使えないときは、同じ内容を直接実行する。

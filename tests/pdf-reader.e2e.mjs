@@ -359,15 +359,47 @@ await withApp(
     );
 
     await browser.$('[aria-label="4ペインに切り替える"]').click();
-    await browser.$(".pdf-panel-backdrop").waitForExist();
+    await browser.$(".explorer-resizer").waitForDisplayed();
+    await panel().waitForDisplayed();
+    await browser.$(".pdf-panel-resizer").waitForExist({ reverse: true });
     await page().click();
     await browser.keys(["i", "Enter"]);
     await browser.waitUntil(async () => (await page().getValue()) === "i");
     await scale().selectByAttribute("value", "page-width");
-    await browser.waitUntil(fitsWidth);
+    const fitsBesidePanel = () =>
+      browser.execute(() => {
+        const panel = document
+          .querySelector(".pdf-panel")
+          ?.getBoundingClientRect();
+        const scroll = document.querySelector(".pdf-scroll");
+        const page = scroll?.querySelector('.page[data-page-number="1"]');
+        if (!panel || !page?.querySelector("canvas")) return false;
+        const area = scroll.getBoundingClientRect();
+        const paper = page.getBoundingClientRect();
+        return (
+          panel.right <= area.left + 0.5 &&
+          paper.left >= area.left - 0.5 &&
+          paper.right <= area.left + scroll.clientWidth + 0.5 &&
+          paper.width >= scroll.clientWidth - 44 &&
+          scroll.scrollWidth <= scroll.clientWidth
+        );
+      });
+    const waitForPanelFit = () =>
+      browser.waitUntil(fitsBesidePanel, {
+        timeoutMsg:
+          "The open panel covers the PDF or the PDF exceeds the reading width",
+      });
+    await waitForPanelFit();
     const toolbar = () => browser.$(".pdf-toolbar");
     assert.ok((await toolbar().getSize()).height < 60);
     await browser.saveScreenshot(join(run, "pdf-reader-four-pane.png"));
+    await browser.setWindowSize(originalSize.width - 160, originalSize.height);
+    await waitForPanelFit();
+    await browser.saveScreenshot(
+      join(run, "pdf-reader-four-pane-narrower.png"),
+    );
+    await browser.setWindowSize(originalSize.width, originalSize.height);
+    await waitForPanelFit();
     await browser.$(".pdf-thumbnails").$("button=iii").click();
     await panel().waitForExist({ reverse: true });
     assert.equal(await page().getValue(), "iii");
@@ -377,7 +409,7 @@ await withApp(
     await browser.keys("Escape");
     await search().waitForDisplayed({ reverse: true });
     app.check(
-      "Four-pane drawer closes on page selection and Ctrl+F opens compact search",
+      "In four panes the PDF fits visibly beside the open panel through resizes, selection closes the panel, and Ctrl+F opens compact search",
     );
 
     const main = await browser.getWindowHandle();

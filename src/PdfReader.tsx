@@ -1128,15 +1128,6 @@ export default function PdfReader({
       >
         {panelOpen && pdfDocument && (
           <>
-            {compact && (
-              <button
-                type="button"
-                className="pdf-panel-backdrop"
-                aria-label="PDFのパネルを閉じる"
-                tabIndex={-1}
-                onClick={dismissDrawer}
-              />
-            )}
             <aside id={panelId} className="pdf-panel" aria-label="PDFのパネル">
               <div
                 className="pdf-panel-tabs"

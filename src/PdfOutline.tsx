@@ -42,6 +42,7 @@ function OutlineItem({
           <button
             className="outline-toggle"
             aria-label={`${entry.title}を${expanded ? "折りたたむ" : "展開"}`}
+            title={`${entry.title}を${expanded ? "折りたたむ" : "展開"}`}
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
           >

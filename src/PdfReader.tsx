@@ -12,6 +12,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 import { installPdfViewerStyles } from "./pdfViewerStyles";
 import "./pdf-reader.css";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
+import { Icon } from "./Icon";
 import type { Asset } from "./generated/Asset";
 import type { ReaderHandle } from "./viewer/ReaderHandle";
 import { readPdfPosition, savePdfPosition } from "./viewer/pdfPosition";
@@ -297,6 +298,38 @@ export default function PdfReader({
     const timer = setTimeout(() => search(query), 180);
     return () => clearTimeout(timer);
   }, [query, ready]);
+  useEffect(() => {
+    const scroll = container.current;
+    if (!scroll) return;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const viewer = engine.current?.viewer;
+      if (!viewer || !event.deltaY) return;
+      const delta =
+        event.deltaY *
+        (event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? scroll.clientHeight
+            : 1);
+      const target = Math.max(
+        0.1,
+        Math.min(
+          25,
+          viewer.currentScale *
+            Math.exp(Math.max(-20, Math.min(20, -delta * 0.002))),
+        ),
+      );
+      viewer.updateScale({
+        scaleFactor: target / viewer.currentScale,
+        origin: [event.clientX, event.clientY],
+        drawingDelay: 150,
+      });
+    };
+    scroll.addEventListener("wheel", wheel, { passive: false });
+    return () => scroll.removeEventListener("wheel", wheel);
+  }, []);
   function go(n: number) {
     if (n >= 1 && n <= count && engine.current)
       engine.current.viewer.currentPageNumber = n;
@@ -321,17 +354,19 @@ export default function PdfReader({
         <button
           disabled={!ready}
           aria-label="PDFのアウトラインを表示"
+          title="PDFのアウトラインを表示"
           aria-pressed={showOutline}
           onClick={() => setShowOutline((v) => !v)}
         >
-          アウトライン
+          <Icon name="sidebar" />
         </button>
         <button
           aria-label="PDFの前のページ"
+          title="PDFの前のページ"
           disabled={!ready || page <= 1}
           onClick={() => go(page - 1)}
         >
-          ‹
+          <Icon name="back" />
         </button>
         <input
           key={page}
@@ -352,25 +387,28 @@ export default function PdfReader({
         <span>/ {count || "…"}</span>
         <button
           aria-label="PDFの次のページ"
+          title="PDFの次のページ"
           disabled={!ready || page >= count}
           onClick={() => go(page + 1)}
         >
-          ›
+          <Icon name="chevron" />
         </button>
         <span className="pdf-divider" />
         <button
           aria-label="PDFを縮小"
+          title="PDFを縮小"
           disabled={!ready}
           onClick={() => engine.current?.viewer.decreaseScale()}
         >
-          −
+          <Icon name="minus" />
         </button>
         <button
           aria-label="PDFを拡大"
+          title="PDFを拡大"
           disabled={!ready}
           onClick={() => engine.current?.viewer.increaseScale()}
         >
-          ＋
+          <Icon name="plus" />
         </button>
         <select
           aria-label="PDFの倍率"
@@ -409,16 +447,18 @@ export default function PdfReader({
         <button
           disabled={!query}
           aria-label="前の検索結果"
+          title="前の検索結果（Shift+Enter）"
           onClick={() => search(query, true, true)}
         >
-          ↑
+          <Icon name="up" />
         </button>
         <button
           disabled={!query}
           aria-label="次の検索結果"
+          title="次の検索結果（Enter）"
           onClick={() => search(query, true)}
         >
-          ↓
+          <Icon name="down" />
         </button>
         <button
           aria-label="PDFを外部アプリで開く"
@@ -429,7 +469,7 @@ export default function PdfReader({
             )
           }
         >
-          ↗
+          <Icon name="popout" />
         </button>
       </div>
       {error && (

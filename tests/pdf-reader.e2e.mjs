@@ -54,6 +54,87 @@ await withApp(
     await browser
       .$('[aria-label="PDFの次のページ"]')
       .waitForEnabled({ timeout: 30000 });
+    const controls = await browser.execute(() =>
+      [...document.querySelectorAll(".pdf-toolbar button")].map((button) => ({
+        text: button.textContent.trim(),
+        icon: !!button.querySelector("svg.icon"),
+        label: button.getAttribute("aria-label"),
+        title: button.getAttribute("title"),
+      })),
+    );
+    assert.ok(
+      controls.every(
+        (button) => !button.text && button.icon && button.label && button.title,
+      ),
+    );
+    const wheel = (deltaY, ctrlKey) =>
+      browser.execute(
+        (deltaY, ctrlKey) => {
+          const area = document.querySelector(".pdf-scroll");
+          const rect = area.getBoundingClientRect();
+          const event = new WheelEvent("wheel", {
+            deltaY,
+            ctrlKey,
+            bubbles: true,
+            cancelable: true,
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2,
+          });
+          return {
+            prevented: !area.dispatchEvent(event),
+            scale: document.querySelector('[aria-label="PDFの倍率"]').value,
+          };
+        },
+        deltaY,
+        ctrlKey,
+      );
+    const scaleValue = async () =>
+      Number(await browser.$('[aria-label="PDFの倍率"]').getValue());
+    await browser.$('[aria-label="PDFの倍率"]').selectByAttribute("value", "1");
+    assert.equal((await wheel(-120, true)).prevented, true);
+    await browser.waitUntil(async () => (await scaleValue()) > 1);
+    const zoomed = await scaleValue();
+    await wheel(120, true);
+    await browser.waitUntil(async () => (await scaleValue()) < zoomed);
+    assert.equal((await wheel(120, false)).prevented, false);
+    const scrollPosition = () =>
+      browser.execute(() => document.querySelector(".pdf-scroll").scrollTop);
+    const beforeScroll = await scrollPosition();
+    const scrollRect = await browser.execute(() => {
+      const rect = document
+        .querySelector(".pdf-scroll")
+        .getBoundingClientRect();
+      return {
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.top + rect.height / 2),
+      };
+    });
+    await browser.performActions([
+      {
+        type: "wheel",
+        id: "pdf-wheel",
+        actions: [
+          {
+            type: "scroll",
+            x: scrollRect.x,
+            y: scrollRect.y,
+            deltaX: 0,
+            deltaY: 160,
+            duration: 100,
+          },
+        ],
+      },
+    ]);
+    await browser.releaseActions();
+    await browser.waitUntil(
+      async () => (await scrollPosition()) > beforeScroll,
+    );
+    await wheel(-100000, true);
+    await browser.waitUntil(async () => (await scaleValue()) === 25);
+    await wheel(100000, true);
+    await browser.waitUntil(async () => (await scaleValue()) === 0.1);
+    await browser.$('[aria-label="PDFの倍率"]').selectByAttribute("value", "1");
+    app.check("PDF toolbar icons and Ctrl+wheel zoom limits");
     await browser.$(".pdf-outline").waitForDisplayed();
     await browser.$('[aria-label="Chapter oneを折りたたむ"]').click();
     assert.equal(

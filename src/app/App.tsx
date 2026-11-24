@@ -551,6 +551,8 @@ export function App() {
     if (asset.kind === "audio") {
       closeOverlay();
       const audio = useAudio.getState();
+      // Started otherwise than with Space or Enter: Escape leaves it be.
+      useAudio.setState({ keyed: false });
       if (playingAudio?.asset.id === asset.id && audio.controls) {
         // The same file again goes on from where it is, not from the start.
         if (!audio.current?.playing) audio.controls.toggle();
@@ -667,14 +669,14 @@ export function App() {
   /** Space and Enter: the sounding file pauses and resumes. */
   function keyPreview(asset: Asset) {
     const audio = useAudio.getState();
-    if (asset.kind === "audio") {
-      useAudio.setState({ keyed: true });
-      if (playingAudio?.asset.id === asset.id && audio.controls) {
-        audio.controls.toggle();
-        return;
-      }
-    } else useAudio.setState({ keyed: false });
-    showPreview(asset);
+    if (
+      asset.kind === "audio" &&
+      playingAudio?.asset.id === asset.id &&
+      audio.controls
+    )
+      audio.controls.toggle();
+    else showPreview(asset);
+    if (asset.kind === "audio") useAudio.setState({ keyed: true });
   }
   function locateAudio() {
     if (!playingAudio) return;

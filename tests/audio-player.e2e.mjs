@@ -174,14 +174,25 @@ await withApp(
     );
     await press("Escape");
     await until((s) => s.paused, "Escape did not stop the quick listen");
-    app.check("Escape stops a sound started with Space");
+    // A sound started by double-click is not a quick listen.
+    await tile("01").doubleClick();
+    await until(
+      (s) => s.title?.startsWith("01") && !s.paused,
+      "double-click did not start the first sound",
+    );
+    await press("Escape");
+    await browser.pause(500);
+    assert.equal((await state()).paused, false, "Escape left it playing");
+    app.check(
+      "Escape stops a sound started with Space, not one started by double-click",
+    );
 
     // Back to the list: the title selects the sounding file.
     await tile("04").click();
-    assert.equal(await tile("02").getAttribute("aria-selected"), "false");
+    assert.equal(await tile("01").getAttribute("aria-selected"), "false");
     await browser.$(".audio-title").click();
     await browser.waitUntil(
-      async () => (await tile("02").getAttribute("aria-selected")) === "true",
+      async () => (await tile("01").getAttribute("aria-selected")) === "true",
       { timeoutMsg: "the title did not select the sounding file" },
     );
     app.check("The player's title selects its file in the list");

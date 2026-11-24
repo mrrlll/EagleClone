@@ -64,6 +64,7 @@ export type Commands = {
   assign_selection: { args: { id: string; selection: Selection; remove: boolean }; result: number; error: AppError };
   assign_tag_group: { args: { id: string; tags: Array<string>; remove: boolean }; result: void; error: AppError };
   audio_info: { args: { id: string }; result: AudioInfo; error: AppError };
+  audio_waveform: { args: { id: string }; result: Array<number>; error: AppError };
   cache_stats: { args: Record<string, never>; result: CacheStats; error: AppError };
   cancel_job: { args: { id: string }; result: void; error: AppError };
   cancel_operation: { args: { id: string }; result: void; error: AppError };

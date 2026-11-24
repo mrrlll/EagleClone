@@ -678,6 +678,13 @@ async fn audio_info(
     cat.audio_info(&id).await.map_err(command_error)
 }
 #[tauri::command]
+async fn audio_waveform(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<Vec<u8>, AppError> {
+    cat.audio_waveform(&id).await.map_err(command_error)
+}
+#[tauri::command]
 async fn create_subfolder(
     cat: State<'_, SharedCatalog>,
     parent: String,
@@ -1759,6 +1766,7 @@ fn main() {
             open_folder,
             font_info,
             audio_info,
+            audio_waveform,
             list_tags,
             related_tags,
             freeze_range,

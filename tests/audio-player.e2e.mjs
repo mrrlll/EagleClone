@@ -187,6 +187,22 @@ await withApp(
       "Escape stops a sound started with Space, not one started by double-click",
     );
 
+    // The seek bar shows the waveform; a click on it goes to that point.
+    const seekBox = browser.$(".audio-seek[data-waveform]");
+    await seekBox.waitForExist({ timeoutMsg: "no waveform in the player" });
+    assert.ok(
+      (await seekBox.$(".audio-waveform path").getAttribute("d")).length > 100,
+    );
+    const { width } = await seekBox.getSize();
+    await seekBox.moveTo({ xOffset: Math.round(width * 0.25) });
+    await browser.$(".audio-hover").waitForDisplayed();
+    await seekBox.click({ x: Math.round(width * 0.25) });
+    await until(
+      (s) => Math.abs(s.t - 30) < 1.5,
+      "clicking three quarters along the waveform did not go to 0:30",
+    );
+    app.check("The player's waveform seeks to the clicked point");
+
     // Back to the list: the title selects the sounding file.
     await tile("04").click();
     assert.equal(await tile("01").getAttribute("aria-selected"), "false");

@@ -2,6 +2,3 @@
   height: 100dvh;
 }
 
-.viewer-window > .library-header {
-  --toolbar-height: 36px;
-}

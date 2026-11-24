@@ -173,8 +173,26 @@
 
 .pdf-reader .pdf-toolbar {
   border-bottom: 1px solid var(--border);
-  padding: 6px 8px;
+  min-height: var(--toolbar-height);
+  padding: 6px var(--space-4);
   gap: 4px;
+  background: var(--bg-app);
+}
+.pdf-reader .pdf-toolbar button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--fg-secondary);
+}
+.pdf-reader .pdf-toolbar button:hover:not(:disabled),
+.pdf-reader .pdf-toolbar button[aria-pressed="true"] {
+  background: var(--bg-control);
+  color: var(--fg);
 }
 .pdf-reader .pdf-toolbar input[aria-label="PDF内を検索"] {
   width: 130px;

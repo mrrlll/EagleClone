@@ -23,6 +23,8 @@ const paths = {
   collection: "M3 4h12v12H3z M6 1h9 M6 8h6 M6 12h4",
   search: "M11.5 11.5 16 16 M13 7.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0",
   plus: "M9 3v12 M3 9h12",
+  minus: "M3 9h12",
+  down: "m3 7 6 6 6-6",
   back: "m11 3-6 6 6 6",
   up: "m3 11 6-6 6 6",
   filter: "M2 3h14l-5.5 6v5l-3 2V9z",

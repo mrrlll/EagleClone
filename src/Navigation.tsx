@@ -1,7 +1,7 @@
 import { queryKeys } from "./queryKeys";
 import { FolderSymbol } from "./folderAppearance";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "./Icon";
+import { TreeRow, TreeToggle } from "./TreeRow";
 import { useQueries } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "./ipc";
@@ -120,15 +120,15 @@ export function FolderTree({
           const entry = entries[row.index];
           const isOpen = expanded.includes(entry.path);
           return (
-            <div
+            <TreeRow
               key={row.key}
               className="folder-row"
+              depth={entry.depth}
               style={{
                 position: "absolute",
                 top: row.start,
                 height: row.size,
                 width: "100%",
-                paddingLeft: entry.depth * 12,
               }}
             >
               {entry.message ? (
@@ -142,29 +142,20 @@ export function FolderTree({
                 </button>
               ) : (
                 <>
-                  {!entry.hasChildren ? (
-                    <span className="collection-toggle-spacer" aria-hidden />
-                  ) : (
-                    <button
-                      aria-label={`${entry.name}を${isOpen ? "折りたたむ" : "展開"}`}
-                      aria-expanded={isOpen}
-                      className="folder-toggle"
-                      onClick={() =>
-                        setExpanded((old) =>
-                          isOpen
-                            ? old.filter((p) => p !== entry.path)
-                            : [...old, entry.path],
-                        )
-                      }
-                    >
-                      <Icon
-                        name="chevron"
-                        style={{
-                          transform: isOpen ? "rotate(90deg)" : undefined,
-                        }}
-                      />
-                    </button>
-                  )}
+                  <TreeToggle
+                    name={entry.name}
+                    open={isOpen}
+                    expandable={entry.hasChildren}
+                    className="folder-toggle"
+                    hideSpacer
+                    onToggle={() =>
+                      setExpanded((old) =>
+                        isOpen
+                          ? old.filter((p) => p !== entry.path)
+                          : [...old, entry.path],
+                      )
+                    }
+                  />
                   <DropButton
                     target={{ kind: "folder", value: entry.path }}
                     location={{
@@ -198,7 +189,7 @@ export function FolderTree({
                   </DropButton>
                 </>
               )}
-            </div>
+            </TreeRow>
           );
         })}
       </div>

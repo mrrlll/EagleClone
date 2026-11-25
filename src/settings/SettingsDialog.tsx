@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AppDialog, FieldError, useSubmit } from "../AppDialog";
 import { Icon } from "../Icon";
+import { Tabs } from "../Tabs";
 import type { AppSettings } from "../generated/AppSettings";
 import { categories, matchCategories, type Edit } from "./categories";
 import { sameSettings, useSettings, withValue } from "./settingsStore";
@@ -61,24 +62,26 @@ export function SettingsDialog({
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <div className="settings-categories" role="tablist">
-          {shown.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={c.id === current.id}
-              className={c.divider ? "divided" : undefined}
-              onClick={() => useSettings.setState({ category: c.id })}
-            >
-              <Icon name={c.icon} />
-              <span>{c.label}</span>
-            </button>
-          ))}
+        <Tabs
+          className="settings-categories"
+          buttonType="button"
+          value={current.id}
+          onChange={(category) => useSettings.setState({ category })}
+          items={shown.map((c) => ({
+            id: c.id,
+            className: c.divider ? "divided" : undefined,
+            label: (
+              <>
+                <Icon name={c.icon} />
+                <span>{c.label}</span>
+              </>
+            ),
+          }))}
+        >
           {!shown.length && (
             <p className="settings-note">一致する設定はありません</p>
           )}
-        </div>
+        </Tabs>
       </nav>
       <div className="settings-main" role="tabpanel" aria-label={current.label}>
         <header>

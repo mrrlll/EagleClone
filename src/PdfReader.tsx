@@ -30,6 +30,7 @@ import {
 } from "./viewer/pdfPanel";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Icon } from "./Icon";
+import { Tabs } from "./Tabs";
 import { notifyError } from "./app/useNotifications";
 import type { Asset } from "./generated/Asset";
 import type { ReaderHandle } from "./viewer/ReaderHandle";
@@ -1134,45 +1135,20 @@ export default function PdfReader({
         {panelOpen && pdfDocument && (
           <>
             <aside id={panelId} className="pdf-panel" aria-label="PDFのパネル">
-              <div
+              <Tabs<PdfPanelTab>
                 className="pdf-panel-tabs"
-                role="tablist"
-                aria-label="PDFのパネルの表示"
-              >
-                {(
-                  [
-                    ["thumbnails", "サムネイル"],
-                    ["outline", "アウトライン"],
-                  ] as const
-                ).map(([tab, label]) => (
-                  <button
-                    key={tab}
-                    id={`${panelId}-${tab}`}
-                    type="button"
-                    role="tab"
-                    aria-controls={`${panelId}-content`}
-                    aria-selected={panelTab === tab}
-                    tabIndex={panelTab === tab ? 0 : -1}
-                    onClick={() => setPanel(savePdfPanel(panel, { tab }))}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key !== "ArrowLeft" &&
-                        event.key !== "ArrowRight"
-                      )
-                        return;
-                      event.preventDefault();
-                      const other: PdfPanelTab =
-                        tab === "outline" ? "thumbnails" : "outline";
-                      setPanel(savePdfPanel(panel, { tab: other }));
-                      window.document
-                        .getElementById(`${panelId}-${other}`)
-                        ?.focus();
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+                label="PDFのパネルの表示"
+                value={panelTab}
+                onChange={(tab) => setPanel(savePdfPanel(panel, { tab }))}
+                items={[
+                  { id: "thumbnails", label: "サムネイル" },
+                  { id: "outline", label: "アウトライン" },
+                ]}
+                buttonType="button"
+                idPrefix={panelId}
+                controls={`${panelId}-content`}
+                arrowKeys
+              />
               <div
                 id={`${panelId}-content`}
                 className="pdf-panel-content"

@@ -2,6 +2,7 @@ import { queryKeys } from "./queryKeys";
 import { collectionAncestors, FolderSymbol } from "./folderAppearance";
 import { useState } from "react";
 import { Icon } from "./Icon";
+import { TreeLabel, TreeRow, TreeToggle } from "./TreeRow";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import type { Collection } from "./generated/Collection";
@@ -82,26 +83,16 @@ export function CollectionPanel({
       ?.filter((c) => c.parent_id === parentId && !c.filter)
       .map((c) => (
         <div key={c.id}>
-          <div className="collection-row" style={{ paddingLeft: depth * 12 }}>
-            {query.data?.some((child) => child.parent_id === c.id) ? (
-              <button
-                className="collection-toggle"
-                aria-label={`${c.name}を${collapsed.has(c.id) ? "展開" : "折りたたむ"}`}
-                aria-expanded={!collapsed.has(c.id)}
-                onClick={() => toggle(c.id)}
-              >
-                <Icon
-                  name="chevron"
-                  style={{
-                    transform: collapsed.has(c.id)
-                      ? undefined
-                      : "rotate(90deg)",
-                  }}
-                />
-              </button>
-            ) : (
-              <span className="collection-toggle-spacer" />
-            )}
+          <TreeRow className="collection-row" depth={depth}>
+            <TreeToggle
+              name={c.name}
+              open={!collapsed.has(c.id)}
+              expandable={
+                !!query.data?.some((child) => child.parent_id === c.id)
+              }
+              className="collection-toggle"
+              onToggle={() => toggle(c.id)}
+            />
             <DropButton
               target={{ kind: "collection", value: c.id }}
               location={{ ...home, collection: c }}
@@ -119,10 +110,11 @@ export function CollectionPanel({
                 ancestors={collectionAncestors(c.id, query.data ?? [])}
                 fallback={c.filter ? "settings" : "collection"}
               />
-              <span className="collection-title">{c.name}</span>
-              <small className="folder-count">
-                {showCounts && counts.get(c.id)?.toLocaleString()}
-              </small>
+              <TreeLabel
+                name={c.name}
+                count={counts.get(c.id)}
+                showCount={showCounts}
+              />
             </DropButton>
             {selectedCount > 0 && !c.filter && (
               <button
@@ -141,7 +133,7 @@ export function CollectionPanel({
             >
               <Icon name="more" />
             </button>
-          </div>
+          </TreeRow>
           {!collapsed.has(c.id) && render(c.id, depth + 1)}
         </div>
       ));

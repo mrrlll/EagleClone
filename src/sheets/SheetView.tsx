@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { invoke } from "../ipc";
+import { Tabs } from "../Tabs";
 import type { ReaderHandle } from "../viewer/ReaderHandle";
 import type { Asset } from "../generated/Asset";
 import type { SheetBook } from "../generated/SheetBook";
@@ -952,25 +953,20 @@ export default function SheetView({
         </div>
       </div>
       <div className="sheet-status">
-        <div className="sheet-tabs" role="tablist" aria-label="シート">
-          {sheets.map((s, index) =>
-            s.hidden ? null : (
-              <button
-                key={s.name}
-                role="tab"
-                aria-selected={index === sheet}
-                onClick={() => {
-                  setSheet(index);
-                  setAnchor({ row: 1, column: 1 });
-                  setFocus({ row: 1, column: 1 });
-                  scroller.current?.scrollTo(0, 0);
-                }}
-              >
-                {s.name}
-              </button>
-            ),
+        <Tabs
+          className="sheet-tabs"
+          label="シート"
+          value={sheet}
+          onChange={(index) => {
+            setSheet(index);
+            setAnchor({ row: 1, column: 1 });
+            setFocus({ row: 1, column: 1 });
+            scroller.current?.scrollTo(0, 0);
+          }}
+          items={sheets.flatMap((s, index) =>
+            s.hidden ? [] : [{ id: index, label: s.name }],
           )}
-        </div>
+        />
         <span className="toolbar-spacer" />
         {summary && summary.count > 0 && (
           <small className="sheet-summary">

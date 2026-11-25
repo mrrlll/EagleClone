@@ -1,3 +1,4 @@
+import { isDialogOpen } from "../keyboard";
 import { jobsQuery } from "../Jobs";
 import {
   Fragment,
@@ -618,7 +619,7 @@ export function App() {
       outbound.current ||
       busy ||
       planningExternalDrop.current ||
-      !!document.querySelector('[role="dialog"]'),
+      isDialogOpen(),
     async (paths, target) => {
       if (!("directory" in target)) {
         await register(paths, target.collectionId);
@@ -1021,7 +1022,7 @@ export function App() {
         if (
           (data?.kind === "asset" && explorers[data.paneId].pendingSelection) ||
           busy ||
-          document.querySelector('[role="dialog"]')
+          isDialogOpen()
         )
           event.preventDefault();
       }}
@@ -1259,7 +1260,7 @@ export function App() {
                         event.defaultPrevented ||
                         !event.currentTarget.contains(event.target as Node) ||
                         event.nativeEvent.isComposing ||
-                        document.querySelector('[role="dialog"]')
+                        isDialogOpen()
                       )
                         return;
                       event.preventDefault();

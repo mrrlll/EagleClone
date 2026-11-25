@@ -8,9 +8,26 @@ export function formatFileSize(bytes: number, mbDigits = 2) {
     : `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export function plainPath(path: string) {
-  return path.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => (unc ? "\\\\" : ""));
+/** Seconds as m:ss (h:mm:ss from an hour). */
+export function formatClock(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
+  const s = Math.floor(seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
+
+/** Read-aloud form: 「4 分 28 秒」. */
+export function formatSpokenDuration(seconds: number) {
+  const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return [h && `${h} 時間`, (h || m) && `${m} 分`, `${s % 60} 秒`]
+    .filter(Boolean)
+    .join(" ");
+}
+
 const dateTime = new Intl.DateTimeFormat("ja-JP", {
   year: "numeric",
   month: "numeric",

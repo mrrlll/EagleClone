@@ -1,3 +1,4 @@
+import { shouldIgnoreKey } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -79,7 +80,7 @@ function VideoPreview({
       className={inline ? "inline-media video-viewer" : "image-dialog"}
       aria-label={inline ? asset.name : undefined}
       onKeyDown={(event) => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (shouldIgnoreKey(event, "defaultPrevented", "isComposing")) return;
         if (inline && event.key === "Escape") {
           event.preventDefault();
           onClose();

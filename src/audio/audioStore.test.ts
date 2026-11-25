@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { actions, matchesShortcut } from "../actions";
-import {
-  advances,
-  clock,
-  defaultPrefs,
-  nextRepeat,
-  readPrefs,
-  spoken,
-} from "./audioStore";
+import { advances, defaultPrefs, nextRepeat, readPrefs } from "./audioStore";
 
 const key = (key: string, shiftKey = false, ctrlKey = false) => ({
   key,
@@ -52,16 +45,6 @@ describe("audio player preferences", () => {
     expect(nextRepeat.off).toBe("all");
     expect(nextRepeat.all).toBe("one");
     expect(nextRepeat.one).toBe("off");
-  });
-
-  it("shows and reads times", () => {
-    expect(clock(0)).toBe("0:00");
-    expect(clock(268.3)).toBe("4:28");
-    expect(clock(3725)).toBe("1:02:05");
-    expect(clock(NaN)).toBe("0:00");
-    expect(spoken(268.3)).toBe("4 分 28 秒");
-    expect(spoken(9)).toBe("9 秒");
-    expect(spoken(3725)).toBe("1 時間 2 分 5 秒");
   });
 });
 

@@ -1,3 +1,4 @@
+import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
 import { DocumentHistory } from "./DocumentHistory";
 import { notifyError, notifySuccess } from "../app/useNotifications";
 import {
@@ -141,9 +142,8 @@ export default function DocumentReader({
       if (
         closeRef.current &&
         event.key === "Escape" &&
-        !event.isComposing &&
-        !event.defaultPrevented &&
-        !document.querySelector('[role="dialog"]')
+        !shouldIgnoreKey(event, "isComposing", "defaultPrevented") &&
+        !isDialogOpen()
       ) {
         event.preventDefault();
         close();

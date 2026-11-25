@@ -1,3 +1,4 @@
+import { isDialogOpen, shouldIgnoreKey } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -259,9 +260,8 @@ export function ImagePopup({
             inline &&
             e.key === "Escape" &&
             !annotation &&
-            !e.defaultPrevented &&
-            !e.nativeEvent.isComposing &&
-            !document.querySelector('[role="dialog"]')
+            !shouldIgnoreKey(e, "defaultPrevented", "isComposing") &&
+            !isDialogOpen()
           ) {
             e.preventDefault();
             if (menu) dismissMenu();

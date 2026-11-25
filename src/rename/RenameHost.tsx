@@ -1,12 +1,12 @@
+import { fileName, stemEnd } from "../paths";
 import { notifyError } from "../app/useNotifications";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { NameDialog, stemEnd } from "../NameDialog";
+import { NameDialog } from "../NameDialog";
 import type { Asset } from "../generated/Asset";
 import { useRename } from "./renameStore";
 import { renameDiskFolder } from "./renameDiskFolder";
 
-const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 const extension = (name: string) => name.slice(stemEnd(name)).toLowerCase();
 
 /**

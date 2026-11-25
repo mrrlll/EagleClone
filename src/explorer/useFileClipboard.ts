@@ -1,3 +1,4 @@
+import { pathKey } from "../paths";
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
@@ -13,9 +14,6 @@ import { invoke } from "../ipc";
 export type ClipboardSource = { selection: Selection } | { folder: string };
 export type ClipboardAction = "copy" | "cut" | "paste";
 
-const pathKey = (path: string) =>
-  path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "")
-    .replaceAll("/", "\\").toLowerCase();
 const noPaths: ReadonlySet<string> = new Set();
 const useCut = create<{ paths: ReadonlySet<string>; sequence: number | null }>(
   () => ({ paths: noPaths, sequence: null }),

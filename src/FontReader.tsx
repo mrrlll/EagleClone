@@ -1,3 +1,4 @@
+import { isDialogOpen } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -30,7 +31,7 @@ export default function FontReader({
       if (
         !event.isComposing &&
         event.key === "Escape" &&
-        !document.querySelector('[role="dialog"]')
+        !isDialogOpen()
       ) {
         event.preventDefault();
         onClose();

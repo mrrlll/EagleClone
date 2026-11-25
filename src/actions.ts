@@ -1,3 +1,4 @@
+import { shouldIgnoreKey } from "./keyboard";
 type KeyEvent = Pick<
   KeyboardEvent,
   "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"
@@ -193,12 +194,15 @@ export const actions = {
     shortcut: "Ctrl + K",
     when: (e: KeyEvent) =>
       e.ctrlKey &&
-      !e.shiftKey &&
-      !e.altKey &&
-      !e.metaKey &&
-      !e.isComposing &&
-      !e.repeat &&
-      !e.defaultPrevented &&
+      !shouldIgnoreKey(
+        e,
+        "shiftKey",
+        "altKey",
+        "metaKey",
+        "isComposing",
+        "repeat",
+        "defaultPrevented",
+      ) &&
       e.key.toLowerCase() === "k",
   },
 };

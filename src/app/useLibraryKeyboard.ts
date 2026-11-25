@@ -1,3 +1,4 @@
+import { isDialogOpen, isEditableTarget, shouldIgnoreKey } from "../keyboard";
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import { actions, matchesShortcut } from "../actions";
 import { renameAsset, renameFolder } from "../rename/renameStore";
@@ -109,7 +110,7 @@ export function useLibraryKeyboard({
   useEffect(() => {
     const blocked = (target: EventTarget | null) =>
       (readerOpen && !explorerHasFocus(target)) ||
-      !!document.querySelector('[role="dialog"]');
+      isDialogOpen();
     function keys(e: KeyboardEvent) {
       if (
         !e.altKey ||
@@ -124,9 +125,9 @@ export function useLibraryKeyboard({
       e.preventDefault();
       const element = e.target as HTMLElement;
       if (
-        e.isComposing ||
+        shouldIgnoreKey(e, "isComposing") ||
         blocked(element) ||
-        element.closest("input,textarea,select,[contenteditable=true]")
+        isEditableTarget(element)
       )
         return;
       if (e.key === "ArrowUp") upRef.current?.();
@@ -156,7 +157,7 @@ export function useLibraryKeyboard({
       if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
-        !document.querySelector('[role="dialog"]')
+        !isDialogOpen()
       )
         closeViewer();
     }
@@ -169,10 +170,9 @@ export function useLibraryKeyboard({
       e.target instanceof Element && !!e.target.closest(".audio-player");
     if (
       (readerOpen && !explorerFocused && !inPlayer) ||
-      e.isComposing ||
+      shouldIgnoreKey(e, "isComposing", "defaultPrevented") ||
       dragActive.current ||
-      e.defaultPrevented ||
-      document.querySelector('[role="dialog"]')
+      isDialogOpen()
     )
       return;
     if (audioKeys(e)) return;
@@ -188,9 +188,7 @@ export function useLibraryKeyboard({
       return;
     }
     const element = e.target as HTMLElement;
-    const editing = element.closest(
-      "input,textarea,select,[contenteditable=true]",
-    );
+    const editing = isEditableTarget(element);
     if (matchesShortcut("search", e) && (!editing || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       focusSearch();

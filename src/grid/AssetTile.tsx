@@ -1,3 +1,4 @@
+import { extension, fileName } from "../paths";
 import { Icon } from "../Icon";
 import { notifyError } from "../app/useNotifications";
 import { matchingFields } from "../assetMatches";
@@ -114,11 +115,7 @@ export const AssetTile = memo(function AssetTile({
         : "paused"
       : null,
   );
-  const format = asset.path
-    .split(/[\\/]/)
-    .at(-1)
-    ?.match(/\.([^.]+)$/)?.[1]
-    .toUpperCase();
+  const format = extension(fileName(asset.path))?.toUpperCase();
   return (
     <>
       <DraggableTile

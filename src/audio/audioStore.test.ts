@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { actions, matchesShortcut } from "../actions";
-import { advances, defaultPrefs, nextRepeat, readPrefs } from "./audioStore";
+import {
+  advances,
+  defaultPrefs,
+  nextRepeat,
+  parseAudioPrefs,
+} from "./audioStore";
 
 const key = (key: string, shiftKey = false, ctrlKey = false) => ({
   key,
@@ -12,21 +17,19 @@ const key = (key: string, shiftKey = false, ctrlKey = false) => ({
 
 describe("audio player preferences", () => {
   it("reads what was saved and ignores what is broken", () => {
-    expect(readPrefs(null)).toEqual(defaultPrefs);
-    expect(readPrefs("{")).toEqual(defaultPrefs);
+    expect(parseAudioPrefs(null)).toEqual(defaultPrefs);
+    expect(parseAudioPrefs("invalid")).toEqual(defaultPrefs);
     expect(
-      readPrefs(
-        JSON.stringify({
-          volume: 0.3,
-          muted: true,
-          repeat: "one",
-          autoAdvance: false,
-        }),
-      ),
+      parseAudioPrefs({
+        volume: 0.3,
+        muted: true,
+        repeat: "one",
+        autoAdvance: false,
+      }),
     ).toEqual({ volume: 0.3, muted: true, repeat: "one", autoAdvance: false });
-    expect(
-      readPrefs(JSON.stringify({ volume: 4, repeat: "x", autoAdvance: 1 })),
-    ).toEqual({ volume: 1, muted: false, repeat: "off", autoAdvance: null });
+    expect(parseAudioPrefs({ volume: 4, repeat: "x", autoAdvance: 1 })).toEqual(
+      { volume: 1, muted: false, repeat: "off", autoAdvance: null },
+    );
   });
 
   it("plays on through long files and stops after short sounds by default", () => {

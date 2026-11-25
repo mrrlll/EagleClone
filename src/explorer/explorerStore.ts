@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { invoke } from "../ipc";
+import { uiState } from "../persist";
 import { createSelectionStore, usePreferences } from "../store";
 import { createFolderPick } from "../rename/renameStore";
 import { createLocationHistory } from "../useLocationHistory";
@@ -187,20 +187,25 @@ function readDisplay(raw: unknown, fallback: ExplorerDisplay): ExplorerDisplay {
 }
 
 const clampShare = (share: number) => Math.min(80, Math.max(20, share));
-const key = "explorers";
+type SavedExplorers = {
+  panes?: { id?: unknown; location?: unknown; display?: unknown }[];
+  split?: Partial<ExplorerSplit>;
+  activePaneId?: unknown;
+};
+const explorers = uiState("explorers", {
+  decode: (value) => value as SavedExplorers | null,
+  fallback: null,
+});
+const legacyLocation = uiState("location", {
+  decode: parseLocation,
+  fallback: null,
+});
 export async function initializeExplorers(migratedDisplay: boolean) {
-  const raw = await invoke("ui_state", { key }).catch(() => null);
+  const { raw, value: saved } = await explorers.load().catch(() => ({
+    raw: null,
+    value: null,
+  }));
   const fallback = defaultDisplay();
-  let saved: {
-    panes?: { id?: unknown; location?: unknown; display?: unknown }[];
-    split?: Partial<ExplorerSplit>;
-    activePaneId?: unknown;
-  } | null = null;
-  try {
-    saved = raw ? JSON.parse(raw) : null;
-  } catch {
-    // An unreadable value is treated like a fresh library.
-  }
   const panes: ExplorerPaneState[] = [];
   if (Array.isArray(saved?.panes)) {
     for (const entry of saved.panes) {
@@ -219,9 +224,9 @@ export async function initializeExplorers(migratedDisplay: boolean) {
     }
   }
   if (!panes.length) {
-    const restored = await invoke("ui_state", { key: "location" })
-      .then((legacy) => parseLocation(JSON.parse(legacy ?? "null")))
-      .catch(() => null);
+    const restored = await legacyLocation
+      .load()
+      .then(({ value }) => value, () => null);
     panes.push(
       createPane(initialPaneId, restored ?? home, fallback, !!restored),
     );
@@ -247,7 +252,7 @@ export async function initializeExplorers(migratedDisplay: boolean) {
   });
 
   let previous = raw;
-  let queue = Promise.resolve();
+  const writer = explorers.writer();
   const save = ({ panes, split, activePaneId }: ExplorerState) => {
     const value = JSON.stringify({
       panes: panes.map(({ id, location, display }) => ({
@@ -260,9 +265,7 @@ export async function initializeExplorers(migratedDisplay: boolean) {
     });
     if (value === previous) return;
     previous = value;
-    queue = queue
-      .then(() => invoke("save_ui_state", { key, value }))
-      .catch(() => {});
+    void writer.writeRaw(value);
   };
   useExplorerStore.subscribe(save);
   save(useExplorerStore.getState());

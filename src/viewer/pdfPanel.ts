@@ -1,3 +1,5 @@
+import { readLocal, writeLocal } from "../persist";
+
 export type PdfPanelTab = "outline" | "thumbnails";
 
 type Preferences = {
@@ -9,22 +11,24 @@ type Preferences = {
 const key = "pdf-panel";
 
 export function readPdfPanel(): Preferences {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-    return {
-      open: typeof saved?.open === "boolean" ? saved.open : undefined,
-      tab:
-        saved?.tab === "outline" || saved?.tab === "thumbnails"
-          ? saved.tab
-          : undefined,
-      width:
-        typeof saved?.width === "number" && Number.isFinite(saved.width)
-          ? Math.max(160, Math.min(360, saved.width))
-          : 230,
-    };
-  } catch {
-    return { width: 230 };
-  }
+  return readLocal<Preferences>(
+    key,
+    (value) => {
+      const saved = value as Partial<Preferences> | null;
+      return {
+        open: typeof saved?.open === "boolean" ? saved.open : undefined,
+        tab:
+          saved?.tab === "outline" || saved?.tab === "thumbnails"
+            ? saved.tab
+            : undefined,
+        width:
+          typeof saved?.width === "number" && Number.isFinite(saved.width)
+            ? Math.max(160, Math.min(360, saved.width))
+            : 230,
+      };
+    },
+    { width: 230 },
+  );
 }
 
 export function savePdfPanel(
@@ -32,10 +36,6 @@ export function savePdfPanel(
   patch: Partial<Preferences>,
 ): Preferences {
   const next = { ...current, ...patch };
-  try {
-    localStorage.setItem(key, JSON.stringify(next));
-  } catch {
-    // The panel is still usable if storage is unavailable.
-  }
+  writeLocal(key, next);
   return next;
 }

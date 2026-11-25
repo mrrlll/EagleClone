@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { invoke } from "../ipc";
+import { uiState } from "../persist";
 
 /** J / L move this far. */
 export const seekStep = 5;
@@ -15,7 +15,6 @@ interface AudioPrefs {
   autoAdvance: boolean | null;
 }
 
-const key = "audioPlayer";
 export const defaultPrefs: AudioPrefs = {
   volume: 0.8,
   muted: false,
@@ -23,26 +22,28 @@ export const defaultPrefs: AudioPrefs = {
   autoAdvance: null,
 };
 
-export function readPrefs(raw: string | null): AudioPrefs {
-  try {
-    const value = JSON.parse(raw ?? "null") as Partial<AudioPrefs> | null;
-    if (!value || typeof value !== "object") return defaultPrefs;
-    return {
-      volume:
-        typeof value.volume === "number" && value.volume >= 0
-          ? Math.min(1, value.volume)
-          : defaultPrefs.volume,
-      muted: value.muted === true,
-      repeat: (["off", "all", "one"] as const).includes(value.repeat as Repeat)
-        ? (value.repeat as Repeat)
-        : "off",
-      autoAdvance:
-        typeof value.autoAdvance === "boolean" ? value.autoAdvance : null,
-    };
-  } catch {
-    return defaultPrefs;
-  }
+export function parseAudioPrefs(raw: unknown): AudioPrefs {
+  if (!raw || typeof raw !== "object") return defaultPrefs;
+  const value = raw as Partial<AudioPrefs>;
+  return {
+    volume:
+      typeof value.volume === "number" && value.volume >= 0
+        ? Math.min(1, value.volume)
+        : defaultPrefs.volume,
+    muted: value.muted === true,
+    repeat: (["off", "all", "one"] as const).includes(value.repeat as Repeat)
+      ? (value.repeat as Repeat)
+      : "off",
+    autoAdvance:
+      typeof value.autoAdvance === "boolean" ? value.autoAdvance : null,
+  };
 }
+
+const audioPrefs = uiState("audioPlayer", {
+  decode: parseAudioPrefs,
+  fallback: defaultPrefs,
+});
+const audioWriter = audioPrefs.writer();
 
 /** Short sounds (effects) stop at the end unless continuous play is chosen. */
 const shortSound = 30_000;
@@ -84,20 +85,19 @@ export const useAudio = create<{
 }));
 
 let changed = false;
-let saving = Promise.resolve();
 /** Reads the saved choices once at start (`ui_state`, kept with the library). */
 export async function loadAudioPrefs() {
-  const raw = await invoke("ui_state", { key }).catch(() => null);
-  if (!changed) useAudio.setState({ prefs: readPrefs(raw) });
+  const prefs = await audioPrefs.load().then(
+    ({ value }) => value,
+    () => defaultPrefs,
+  );
+  if (!changed) useAudio.setState({ prefs });
 }
 
 export function setAudioPrefs(change: Partial<AudioPrefs>) {
   const prefs = { ...useAudio.getState().prefs, ...change };
   changed = true;
   useAudio.setState({ prefs });
-  const value = JSON.stringify(prefs);
-  saving = saving
-    .then(() => invoke("save_ui_state", { key, value }))
-    // The choice still holds until the app closes.
-    .catch(() => {});
+  // On a write failure, the choice still holds until the app closes.
+  void audioWriter.write(prefs);
 }

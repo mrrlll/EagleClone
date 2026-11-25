@@ -1,4 +1,5 @@
 import { queryKeys } from "../queryKeys";
+import { uiState } from "../persist";
 import { copyText } from "../clipboard";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,19 +36,15 @@ import "../plugins/plugins.css";
 import "./inspector.css";
 import "../smart/smart-folder.css";
 
-const expandedKey = "inspector_expanded";
-function readExpanded(raw: string | null): Record<string, boolean> {
-  try {
-    const value = JSON.parse(raw ?? "{}");
-    return Object.fromEntries(
-      Object.entries(value).filter(
+const expandedState = uiState<Record<string, boolean>>("inspector_expanded", {
+  decode: (value) =>
+    Object.fromEntries(
+      Object.entries((value ?? {}) as object).filter(
         (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
       ),
-    );
-  } catch {
-    return {};
-  }
-}
+    ),
+  fallback: {},
+});
 
 function PluginInspector({ plugin }: { plugin: PluginInfo }) {
   const [height, setHeight] = useState<number | null>(null);
@@ -199,12 +196,12 @@ export function Inspector({
   const order = entries.map(([id]) => id);
   const savedExpanded = useQuery({
     queryKey: queryKeys.inspectorExpanded(),
-    queryFn: () => invoke("ui_state", { key: expandedKey }).then(readExpanded),
+    queryFn: async () => (await expandedState.load()).value,
   });
   const [expandedOverrides, setExpandedOverrides] = useState<
     Record<string, boolean>
   >({});
-  const saveExpanded = useRef(Promise.resolve());
+  const [expandedWriter] = useState(expandedState.writer);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [reveal, setReveal] = useState<{
     field: InspectorField;
@@ -301,17 +298,10 @@ export function Inspector({
               ? Object.fromEntries(order.map((key) => [key, key === id]))
               : { [id]: open };
             setExpandedOverrides((previous) => ({ ...previous, ...changes }));
-            saveExpanded.current = saveExpanded.current
-              .then(async () => {
-                const stored = readExpanded(
-                  await invoke("ui_state", { key: expandedKey }),
-                );
-                await invoke("save_ui_state", {
-                  key: expandedKey,
-                  value: JSON.stringify({ ...stored, ...changes }),
-                });
-              })
-              .catch((error) => onError(String(error)));
+            void expandedWriter.update(
+              (stored) => ({ ...stored, ...changes }),
+              (error) => onError(String(error)),
+            );
           },
         }}
       >

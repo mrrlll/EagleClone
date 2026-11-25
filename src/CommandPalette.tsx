@@ -1,4 +1,5 @@
 import { matchesShortcut } from "./actions";
+import { readLocal, writeLocal } from "./persist";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { MenuItem } from "./ContextMenu";
@@ -19,17 +20,16 @@ const itemKey = ({ id, label, detail }: PaletteItem) =>
   JSON.stringify([id, label, detail]);
 
 function recentItems(): string[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
-    return Array.isArray(value)
-      ? value
-          .filter((item): item is string => typeof item === "string")
-          .slice(0, 20)
-      : [];
-  } catch {
-    // The palette still works when local preferences are unavailable.
-    return [];
-  }
+  return readLocal(
+    recentKey,
+    (value) =>
+      Array.isArray(value)
+        ? value
+            .filter((item): item is string => typeof item === "string")
+            .slice(0, 20)
+        : [],
+    [],
+  );
 }
 
 export function paletteMatches(
@@ -97,16 +97,10 @@ export function CommandPalette({
 
   function choose(item: PaletteItem) {
     const key = itemKey(item);
-    try {
-      localStorage.setItem(
-        recentKey,
-        JSON.stringify(
-          [key, ...recent.filter((entry) => entry !== key)].slice(0, 20),
-        ),
-      );
-    } catch {
-      // Recent items are only a convenience.
-    }
+    writeLocal(
+      recentKey,
+      [key, ...recent.filter((entry) => entry !== key)].slice(0, 20),
+    );
     onClose();
     runMenuAction(item, onError);
   }

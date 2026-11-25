@@ -7,11 +7,11 @@ import {
 } from "@tanstack/react-query";
 import { isUnder } from "../rename/renameStore";
 import { invoke } from "../ipc";
-import { showsSubfolders, useFolderSubfolders } from "../folderSubfolders";
-import { parentTarget } from "../parentLocation";
-import { resolveSourceSelection, type SourceAnchor } from "../sourceSelection";
+import { showsSubfolders, useFolderSubfolders } from "./folderSubfolders";
+import { parentTarget } from "./parentLocation";
+import { resolveSourceSelection, type SourceAnchor } from "./sourceSelection";
 import { matchesShortcut } from "../actions";
-import { isSelected } from "../selectionState";
+import { isSelected } from "./selectionState";
 import { rowProblem, toFilter } from "../smart/rules";
 import { useLibraryLocation, viewFilters } from "../app/useLibraryLocation";
 import { notifyError as setError } from "../app/useNotifications";

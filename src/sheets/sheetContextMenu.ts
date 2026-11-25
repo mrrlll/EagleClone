@@ -1,4 +1,4 @@
-import type { MenuItem } from "../ContextMenu";
+import type { MenuItem } from "../ui/ContextMenu";
 import type { Structure } from "../generated/Structure";
 import type { Area } from "./layout";
 

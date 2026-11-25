@@ -1,7 +1,7 @@
 import { extension, fileName } from "../paths";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import { notifyError } from "../app/useNotifications";
-import { matchingFields } from "../assetMatches";
+import { matchingFields } from "../explorer/assetMatches";
 import type { JobInfo } from "../generated/JobInfo";
 import { formatDateTime, formatDuration, formatFileSize } from "../format";
 import { memo, useState } from "react";
@@ -9,7 +9,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { HoverAnimation } from "./HoverAnimation";
 import { invoke } from "../ipc";
 import { useSettings } from "../settings/settingsStore";
-import { DraggableTile } from "../Dragging";
+import { DraggableTile } from "../explorer/Dragging";
 import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
 import type { ViewMode } from "./masonry";

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "../Icon";
-import { Tabs } from "../Tabs";
-import { isCommandPaletteShortcut } from "../CommandPalette";
+import { Icon } from "../ui/Icon";
+import { Tabs } from "../ui/Tabs";
+import { isCommandPaletteShortcut } from "../ui/CommandPalette";
 import { invoke } from "../ipc";
 import type { PluginInfo } from "../generated/PluginInfo";
 import type { Selection } from "../generated/Selection";

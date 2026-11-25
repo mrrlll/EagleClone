@@ -1,10 +1,10 @@
-import { useDismiss } from "../useDismiss";
+import { useDismiss } from "../ui/useDismiss";
 import { queryKeys } from "../queryKeys";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import { useRecentTags } from "./recentTags";
 
 /** Case- and kana-insensitive form used for matching (ひらがな = カタカナ). */

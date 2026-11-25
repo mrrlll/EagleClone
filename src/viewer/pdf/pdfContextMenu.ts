@@ -1,6 +1,6 @@
-import type { MenuItem } from "../../ContextMenu";
+import type { MenuItem } from "../../ui/ContextMenu";
 import { copyText } from "../../clipboard";
-import { joinWrappedLines } from "../../joinWrappedLines";
+import { joinWrappedLines } from "./joinWrappedLines";
 
 /** The PDF reader's right-click menu: the selected text, then the page. */
 export function pdfContextActions(

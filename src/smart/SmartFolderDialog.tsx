@@ -1,7 +1,7 @@
 import { queryKeys } from "../queryKeys";
 import { useEffect, useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AppDialog, FieldError, useSubmit } from "../AppDialog";
+import { AppDialog, FieldError, useSubmit } from "../dialogs/AppDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import type { Collection } from "../generated/Collection";

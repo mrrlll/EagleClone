@@ -1,7 +1,7 @@
 import { queryKeys } from "../queryKeys";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { collectionAncestors, FolderSymbol } from "../folderAppearance";
+import { collectionAncestors, FolderSymbol } from "./folderAppearance";
 import type { Collection } from "../generated/Collection";
 import { invoke } from "../ipc";
 import type { createFolderPick } from "../rename/renameStore";

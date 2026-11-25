@@ -1,6 +1,6 @@
 import { copyText } from "../clipboard";
 import { extension as getExtension, fileName, plainPath } from "../paths";
-import { matchExcerpt } from "../assetMatches";
+import { matchExcerpt } from "../explorer/assetMatches";
 import { createMetadataSaver, edits, same, type Edits } from "./metadataSave";
 import {
   formatDateTime,
@@ -10,7 +10,7 @@ import {
 } from "../format";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import { TagField } from "../tags/TagPicker";
 import type { Asset } from "../generated/Asset";
 import { invoke } from "../ipc";

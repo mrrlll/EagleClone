@@ -8,7 +8,7 @@ import {
   emptySelection,
   selectAt,
   type SelectionState,
-} from "./selectionState";
+} from "./explorer/selectionState";
 type RangeLoader = (args: {
   request: SearchRequest;
   anchorId: string;

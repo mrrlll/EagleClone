@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentProps, type RefObject } from "react";
 import { invoke } from "../ipc";
 import { isDialogOpen } from "../keyboard";
-import { Preview } from "../Preview";
+import { Preview } from "../viewer/Preview";
 import { PluginFrame } from "../plugins/PluginFrame";
 import type { pluginViewer } from "../plugins/plugins";
 import { ReaderPaneHeader } from "../toolbar/Toolbar";
@@ -11,8 +11,8 @@ import type { Asset } from "../generated/Asset";
 import { notifyError as setError } from "./useNotifications";
 import { isVisualMedia } from "./readers";
 
-const FontReader = lazy(() => import("../FontReader"));
-const PdfReader = lazy(() => import("../PdfReader"));
+const FontReader = lazy(() => import("../viewer/FontReader"));
+const PdfReader = lazy(() => import("../viewer/pdf/PdfReader"));
 const DocumentReader = lazy(() => import("../documents/DocumentReader"));
 const SheetView = lazy(() => import("../sheets/SheetView"));
 

@@ -1,13 +1,13 @@
 import { queryKeys } from "../queryKeys";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { Icon } from "../Icon";
-import { TreeLabel } from "../TreeRow";
-import { FolderSymbol } from "../folderAppearance";
+import { Icon } from "../ui/Icon";
+import { TreeLabel } from "../ui/TreeRow";
+import { FolderSymbol } from "../explorer/folderAppearance";
 import type { Collection } from "../generated/Collection";
 import { useSmartFolderDialog } from "./dialogStore";
 import { useSettings } from "../settings/settingsStore";
-import { DropButton } from "../Dragging";
+import { DropButton } from "../explorer/Dragging";
 import { home } from "../app/useLibraryLocation";
 import "./smart-folder.css";
 

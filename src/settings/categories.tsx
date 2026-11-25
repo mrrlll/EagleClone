@@ -1,9 +1,9 @@
 import { shortcutGroups } from "../actions";
 import type { ReactNode } from "react";
-import type { Icon } from "../Icon";
+import type { Icon } from "../ui/Icon";
 import type { AppSettings } from "../generated/AppSettings";
-import { CollectorSettings } from "../Collector";
-import { CacheSettings } from "../CacheSettings";
+import { CollectorSettings } from "../app/Collector";
+import { CacheSettings } from "./CacheSettings";
 import { usePluginCenter } from "../plugins/pluginCenterStore";
 import { sidebarRows } from "../sidebar/rows";
 import { fixedViews } from "../sidebar/ViewsMenu";

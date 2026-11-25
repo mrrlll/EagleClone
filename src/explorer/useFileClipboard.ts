@@ -5,7 +5,7 @@ import { create } from "zustand";
 import type { LibraryLocation } from "../app/useLibraryLocation";
 import { rememberUndo } from "../app/libraryUndo";
 import { notifyError } from "../app/useNotifications";
-import type { MenuItem } from "../ContextMenu";
+import type { MenuItem } from "../ui/ContextMenu";
 import type { FileClipboard } from "../generated/FileClipboard";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";

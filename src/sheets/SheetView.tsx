@@ -15,7 +15,7 @@ import type { SheetBook } from "../generated/SheetBook";
 import type { SheetCell } from "../generated/SheetCell";
 import type { SheetInfo } from "../generated/SheetInfo";
 import type { Structure } from "../generated/Structure";
-import { ContextMenu } from "../ContextMenu";
+import { ContextMenu } from "../ui/ContextMenu";
 import { saveStateLabels, useAutosave } from "../documents/useAutosave";
 import {
   area,

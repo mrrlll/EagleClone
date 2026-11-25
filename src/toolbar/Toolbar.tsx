@@ -1,6 +1,6 @@
-import { IconButton } from "../IconButton";
+import { IconButton } from "../ui/IconButton";
 import type { RefObject } from "react";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import type { ExplorerDisplay } from "../explorer/explorerStore";
 import "./toolbar.css";
 import type { Asset } from "../generated/Asset";

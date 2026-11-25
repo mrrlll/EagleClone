@@ -2,7 +2,7 @@ import { queryKeys } from "../queryKeys";
 import { fileName, stemEnd } from "../paths";
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { NameDialog } from "../NameDialog";
+import { NameDialog } from "../dialogs/NameDialog";
 import type { Asset } from "../generated/Asset";
 import { useRename } from "./renameStore";
 import { renameDiskFolder, runNow } from "../useOperationPlanner";

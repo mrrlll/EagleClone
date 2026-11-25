@@ -1,6 +1,6 @@
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen } from "../keyboard";
-import { jobsQuery } from "../Jobs";
+import { jobsQuery } from "./Jobs";
 import {
   Fragment,
   useState,
@@ -23,15 +23,15 @@ import {
   type ContextTarget,
   type FileAction,
   type FolderControls,
-} from "../ContextActions";
-import { AudioPlayer } from "../AudioPlayer";
+} from "./ContextActions";
+import { AudioPlayer } from "../audio/AudioPlayer";
 import { useAudio } from "../audio/audioStore";
 import { useAudioQueue } from "../audio/useAudioQueue";
 import { useLibraryDrag } from "../explorer/useLibraryDrag";
 import { FilterBar } from "../filters/FilterBar";
 import { matchesShortcut } from "../actions";
-import { runMenuAction } from "../menuSearch";
-import { WindowControls } from "../WindowControls";
+import { runMenuAction } from "../ui/menuSearch";
+import { WindowControls } from "../ui/WindowControls";
 import type { InspectorField } from "../inspector/sectionOrder";
 import type { AnnotationTarget } from "../inspector/InspectorExtras";
 import { rememberUndo, undoLibrary, useLibraryUndo } from "./libraryUndo";
@@ -39,10 +39,10 @@ import { useTrashActions } from "./useTrashActions";
 import { useLibraryKeyboard } from "./useLibraryKeyboard";
 import { settingsAction } from "../sidebar/AppMenu";
 import { newRow } from "../smart/rules";
-import { Preview } from "../Preview";
+import { Preview } from "../viewer/Preview";
 import { usePreferences, usePreferenceStatus } from "../store";
-import { ColumnResizer } from "../ColumnResizer";
-import { organizerSensors, type DragSource } from "../Dragging";
+import { ColumnResizer } from "../ui/ColumnResizer";
+import { organizerSensors, type DragSource } from "../explorer/Dragging";
 import { recordRender } from "../measurement";
 import { Sidebar } from "../sidebar/Sidebar";
 import { Toolbar } from "../toolbar/Toolbar";

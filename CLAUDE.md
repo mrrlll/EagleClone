@@ -14,7 +14,7 @@ Eagle を手本にした、Windows 用の参照型画像カタログ。Tauri 2 +
 
 - パッケージマネージャーは pnpm（`packageManager` で固定）。Bun は使わない。
 - 整形は Prettier。Biome と ESLint は使わない。
-  - 整形は、自分が変えたファイルだけにかける。もともと整っていないファイル（`src/Subfolders.tsx`、`src/library-theme.css` など）は、ファイル全体を整形しない。
+  - 整形は、自分が変えたファイルだけにかける。もともと整っていないファイル（`src/explorer/Subfolders.tsx`、`src/library-theme.css` など）は、ファイル全体を整形しない。
 - Rust のビルドとテストには `--locked` を付ける。
 
 ## ビルド

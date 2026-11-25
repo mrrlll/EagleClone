@@ -1,5 +1,5 @@
 import { useDroppable } from "@dnd-kit/react";
-import { organizerCollision, type LocationDropTarget } from "../Dragging";
+import { organizerCollision, type LocationDropTarget } from "./Dragging";
 import type { ExplorerEdge, ExplorerPaneId } from "./explorerStore";
 
 const edges: ExplorerEdge[] = ["top", "bottom", "left", "right", "center"];

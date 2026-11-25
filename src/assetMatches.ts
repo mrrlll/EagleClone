@@ -1,5 +1,5 @@
 import type { Asset } from "./generated/Asset";
-export const normalizeSearch = (text: string) =>
+const normalizeSearch = (text: string) =>
   text.normalize("NFKC").toLowerCase();
 
 export function matchingFields(

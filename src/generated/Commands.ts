@@ -17,7 +17,6 @@ import type { CollectorPage } from "./CollectorPage";
 import type { DisplayPreferences } from "./DisplayPreferences";
 import type { DocumentBackup } from "./DocumentBackup";
 import type { DocumentRef } from "./DocumentRef";
-import type { DuplicateGroup } from "./DuplicateGroup";
 import type { DuplicatePage } from "./DuplicatePage";
 import type { FileClipboard } from "./FileClipboard";
 import type { Filter } from "./Filter";
@@ -87,7 +86,6 @@ export type Commands = {
   discard_collector: { args: { id: string }; result: void; error: AppError };
   discard_screen_capture: { args: { id: string }; result: void; error: never };
   duplicate_page: { args: { id: string; offset: number }; result: DuplicatePage; error: AppError };
-  duplicate_result: { args: { id: string }; result: Array<DuplicateGroup>; error: AppError };
   empty_trash: { args: Record<string, never>; result: number; error: AppError };
   execute_operation: { args: { id: string }; result: OperationPlan; error: AppError };
   file_clipboard_sequence: { args: Record<string, never>; result: number; error: never };

@@ -276,23 +276,6 @@ impl JobManager {
         };
         self.submit(request)
     }
-    pub fn duplicate_result(&self, id: &str) -> Result<Vec<DuplicateGroup>> {
-        let records = self.records.lock().unwrap_or_else(|e| e.into_inner());
-        let record = records.get(id).ok_or_else(|| {
-            anyhow::anyhow!(crate::error::AppError::new(
-                crate::error::ErrorCode::NotFound,
-                "処理が見つかりません"
-            ))
-        })?;
-        ensure!(
-            record.info.state.terminal() && matches!(record.request, JobRequest::Duplicates),
-            crate::error::AppError::new(
-                crate::error::ErrorCode::Busy,
-                "重複検出がまだ完了していません"
-            )
-        );
-        Ok(record.duplicates.clone())
-    }
     /// A group from the last successful duplicate scan in this session.
     pub fn recent_duplicates(&self, asset_id: &str) -> Vec<crate::Asset> {
         let records = self.records.lock().unwrap_or_else(|e| e.into_inner());

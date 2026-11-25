@@ -9,7 +9,7 @@ import {
   selectAt,
   type SelectionState,
 } from "./selectionState";
-export type RangeLoader = (args: {
+type RangeLoader = (args: {
   request: SearchRequest;
   anchorId: string;
   targetId: string;

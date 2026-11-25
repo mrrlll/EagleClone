@@ -25,7 +25,7 @@ type Context = {
   onError: (message: string) => void;
 };
 
-export type Category = {
+type Category = {
   id: string;
   label: string;
   icon: React.ComponentProps<typeof Icon>["name"];

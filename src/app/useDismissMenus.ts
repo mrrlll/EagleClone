@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 const openMenus =
-  ".library-menu[open], .view-menu[open], .filter-menu[open], .membership-picker[open]";
+  ".library-menu[open], .view-menu[open], .membership-picker[open]";
 
 /** Closes `<details>` menus on outside press or Escape. Dialogs keep their own handling. */
 export function useDismissMenus() {

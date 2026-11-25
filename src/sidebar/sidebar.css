@@ -270,25 +270,7 @@
   min-height: var(--row-height);
   overflow: hidden auto;
 }
-.tags-scroll {
-  max-height: 216px;
-}
 .sidebar .navigation-message {
-  color: var(--fg-muted);
-  font-size: var(--text-s);
-}
-.tag-navigation > input {
-  width: 100%;
-  height: var(--row-height);
-  margin-bottom: var(--space-1);
-  background: var(--bg-field);
-  border-color: var(--border-subtle);
-  font-size: var(--text-m);
-}
-.tag-navigation > small,
-.tag-navigation > button {
-  display: block;
-  padding: var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-s);
 }

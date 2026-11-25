@@ -108,24 +108,7 @@
   background: #6178a7;
   outline: 1px solid var(--accent-hover);
 }
-.selection-toolbar {
-  padding: 8px 24px;
-  border-bottom: 1px solid var(--border);
-  color: var(--fg-secondary);
-  flex-shrink: 0;
-  min-height: 43px;
-}
-.selection-toolbar button {
-  font-size: 11px;
-  padding: 5px 8px;
-}
 
-.asset-rating {
-  color: #d1b884;
-  font-size: 11px;
-  min-width: 56px;
-  text-align: right;
-}
 .bulk-toggle {
   display: flex;
   flex-direction: row;
@@ -142,15 +125,6 @@
   color: var(--fg-secondary);
   font-size: 12px;
   line-height: 1.7;
-}
-.bulk-inspector {
-  padding: 30px 0;
-  color: var(--fg);
-}
-.bulk-inspector p {
-  font-size: 12px;
-  line-height: 1.9;
-  color: var(--fg-muted);
 }
 :root {
   font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
@@ -193,13 +167,6 @@
 .image-toolbar button {
   padding: 5px 9px;
   font-size: 11px;
-}
-.zoom-value {
-  font-variant-numeric: tabular-nums;
-  min-width: 45px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--fg);
 }
 
 .image-stage {
@@ -354,12 +321,6 @@
   color: #ffced6;
 }
 
-.cache-settings {
-  margin-top: 16px;
-  font-size: 11px !important;
-  color: var(--fg-secondary) !important;
-  padding: 4px 0 !important;
-}
 .file-operations {
   border-top: 1px solid var(--border-strong);
   margin-top: 24px;

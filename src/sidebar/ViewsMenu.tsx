@@ -28,7 +28,7 @@ export function useHiddenViews() {
   return { hidden, toggle };
 }
 
-export type ViewRow = {
+type ViewRow = {
   view: LibraryView;
   icon: React.ComponentProps<typeof Icon>["name"];
   label: string;

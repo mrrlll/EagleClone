@@ -643,6 +643,20 @@ test(
           const replacementBytes = Buffer.from(
             '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#bada55"/></svg>',
           );
+          const confirmLink = async (dialog, choice) => {
+            // The review can appear before the watcher and thumbnail work
+            // finish writing the same library.
+            await browser.waitUntil(
+              async () =>
+                (await ipc("list_jobs")).every((job) =>
+                  ["completed", "failed", "cancelled"].includes(job.state),
+                ),
+              { timeout: 20000, timeoutMsg: "Background jobs did not finish" },
+            );
+            await dialog.$(`input[value="${choice}"]`).click();
+            await dialog.$("button=この内容で確定").click();
+            await dialog.waitForDisplayed({ reverse: true });
+          };
           await writeFile(originalPath, replacementBytes);
           await browser
             .$("button=参照の引き継ぎを確認")
@@ -652,9 +666,7 @@ test(
           await linkDialog.waitForDisplayed();
           await browser.$('input[value="use_replacement"]').waitForDisplayed();
           await browser.saveScreenshot(join(run, "link-review.png"));
-          await browser.$('input[value="use_replacement"]').click();
-          await linkDialog.$("button=この内容で確定").click();
-          await linkDialog.waitForDisplayed({ reverse: true });
+          await confirmLink(linkDialog, "use_replacement");
           const adopted = await ipc("get_asset", { id: first.id });
           assert.ok(adopted.path.endsWith("素材00.svg"));
           assert.equal(adopted.tags, first.tags);
@@ -676,11 +688,7 @@ test(
             .waitForDisplayed({ timeout: 20_000 });
           await browser.$("button=参照の引き継ぎを確認").click();
           await browser.$('input[value="keep_renamed"]').waitForDisplayed();
-          await browser.$('input[value="keep_renamed"]').click();
-          await browser.$('[role="dialog"]').$("button=この内容で確定").click();
-          await browser
-            .$('[role="dialog"]')
-            .waitForDisplayed({ reverse: true });
+          await confirmLink(browser.$('[role="dialog"]'), "keep_renamed");
           assert.ok(
             (await ipc("get_asset", { id: first.id })).path.endsWith(
               "別の外部改名.svg",
@@ -704,11 +712,7 @@ test(
             /監視対象外/,
           );
           await browser.saveScreenshot(join(run, "outside-root-review.png"));
-          await browser.$('input[value="keep_renamed"]').click();
-          await browser.$('[role="dialog"]').$("button=この内容で確定").click();
-          await browser
-            .$('[role="dialog"]')
-            .waitForDisplayed({ reverse: true });
+          await confirmLink(browser.$('[role="dialog"]'), "keep_renamed");
           const followed = await ipc("get_asset", { id: first.id });
           assert.ok(followed.path.endsWith("監視対象外\\同じFile ID.svg"));
           assert.equal(followed.tags, first.tags);

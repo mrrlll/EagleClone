@@ -12,7 +12,7 @@
  */
 import viewerCss from "pdfjs-dist/web/pdf_viewer.css?inline";
 
-export function scopePdfViewerCss(css: string, scope = ".pdf-reader") {
+function scopePdfViewerCss(css: string, scope = ".pdf-reader") {
   return `@scope (${scope}) {\n${css.replace(/:root\b/g, ":scope")}\n}\n`;
 }
 

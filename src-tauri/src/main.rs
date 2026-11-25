@@ -526,7 +526,6 @@ async fn freeze_range(
 }
 use catalog::{
     collections::{Collection, CollectionCount},
-    duplicates::DuplicateGroup,
     search::{Filter, SearchRequest},
     tag_groups::TagGroup,
 };
@@ -1150,13 +1149,6 @@ async fn prioritize_assets(
     jobs.prioritize(ids).await.map_err(command_error)
 }
 #[tauri::command]
-fn duplicate_result(
-    jobs: State<'_, Arc<JobManager>>,
-    id: String,
-) -> Result<Vec<DuplicateGroup>, AppError> {
-    jobs.duplicate_result(&id).map_err(command_error)
-}
-#[tauri::command]
 fn recent_duplicates(jobs: State<'_, Arc<JobManager>>, id: String) -> Vec<catalog::Asset> {
     jobs.recent_duplicates(&id)
 }
@@ -1685,7 +1677,6 @@ fn main() {
             retry_job,
             prioritize_assets,
             retry_asset_thumbnail,
-            duplicate_result,
             recent_duplicates,
             duplicate_page,
             get_asset,

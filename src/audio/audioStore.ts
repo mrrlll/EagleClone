@@ -7,7 +7,7 @@ export const seekStep = 5;
 export type Repeat = "off" | "all" | "one";
 
 /** What the player remembers between files and across restarts. */
-export interface AudioPrefs {
+interface AudioPrefs {
   volume: number;
   muted: boolean;
   repeat: Repeat;
@@ -45,7 +45,7 @@ export function readPrefs(raw: string | null): AudioPrefs {
 }
 
 /** Short sounds (effects) stop at the end unless continuous play is chosen. */
-export const shortSound = 30_000;
+const shortSound = 30_000;
 export function advances(prefs: AudioPrefs, durationMs: number | null) {
   if (prefs.repeat === "all") return true;
   if (prefs.autoAdvance != null) return prefs.autoAdvance;
@@ -59,7 +59,7 @@ export const nextRepeat: Record<Repeat, Repeat> = {
 };
 
 /** The player's commands, for keys pressed outside it. */
-export interface AudioControls {
+interface AudioControls {
   toggle(): void;
   seekBy(seconds: number): void;
   toggleMute(): void;

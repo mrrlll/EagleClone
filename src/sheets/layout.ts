@@ -1,8 +1,8 @@
 /** Row and column positions for the sheet grid. */
 import type { SheetInfo } from "../generated/SheetInfo";
 
-export const ROW_HEIGHT = 20;
-export const COLUMN_WIDTH = 64;
+const ROW_HEIGHT = 20;
+const COLUMN_WIDTH = 64;
 export const HEADER_HEIGHT = 22;
 export const ROW_HEADER_WIDTH = 46;
 

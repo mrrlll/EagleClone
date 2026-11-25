@@ -2,6 +2,7 @@ import { matchesShortcut } from "./actions";
 import { readLocal, writeLocal } from "./persist";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog } from "./AppDialog";
 import type { MenuItem } from "./ContextMenu";
 import { Icon } from "./Icon";
 import {
@@ -106,97 +107,84 @@ export function CommandPalette({
   }
 
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content
-          className="command-palette"
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
+    <AppDialog
+      onClose={onClose}
+      className="command-palette"
+      aria-describedby={undefined}
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        if (document.activeElement instanceof HTMLElement)
+          previousFocus.current = document.activeElement;
+        input.current?.focus();
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        if (
+          document.activeElement === document.body &&
+          previousFocus.current?.isConnected
+        )
+          previousFocus.current.focus({ preventScroll: true });
+      }}
+      onEscapeKeyDown={(event) => {
+        if (event.isComposing || event.keyCode === 229) event.preventDefault();
+      }}
+    >
+      <Dialog.Title>コマンドパレット</Dialog.Title>
+      <input
+        ref={input}
+        role="combobox"
+        aria-label="移動先や操作を検索"
+        aria-controls={list}
+        aria-expanded="true"
+        aria-activedescendant={index >= 0 ? `${list}-${index}` : undefined}
+        placeholder="移動先や操作を検索…"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setCursor(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            if (document.activeElement instanceof HTMLElement)
-              previousFocus.current = document.activeElement;
-            input.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
+            if (matches.length)
+              setCursor(
+                (index +
+                  (event.key === "ArrowDown" ? 1 : -1) +
+                  matches.length) %
+                  matches.length,
+              );
+          } else if (event.key === "Enter" && index >= 0) {
             event.preventDefault();
-            if (
-              document.activeElement === document.body &&
-              previousFocus.current?.isConnected
-            )
-              previousFocus.current.focus({ preventScroll: true });
-          }}
-          onEscapeKeyDown={(event) => {
-            if (event.isComposing || event.keyCode === 229)
-              event.preventDefault();
-          }}
-        >
-          <Dialog.Title>コマンドパレット</Dialog.Title>
-          <input
-            ref={input}
-            role="combobox"
-            aria-label="移動先や操作を検索"
-            aria-controls={list}
-            aria-expanded="true"
-            aria-activedescendant={index >= 0 ? `${list}-${index}` : undefined}
-            placeholder="移動先や操作を検索…"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setCursor(0);
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229)
-                return;
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                if (matches.length)
-                  setCursor(
-                    (index +
-                      (event.key === "ArrowDown" ? 1 : -1) +
-                      matches.length) %
-                      matches.length,
-                  );
-              } else if (event.key === "Enter" && index >= 0) {
-                event.preventDefault();
-                choose(matches[index]);
-              }
-            }}
-          />
+            choose(matches[index]);
+          }
+        }}
+      />
+      <div id={list} role="listbox" aria-label="検索結果" aria-busy={loading}>
+        {matches.map((item, i) => (
           <div
-            id={list}
-            role="listbox"
-            aria-label="検索結果"
-            aria-busy={loading}
+            key={`${item.id}:${item.label}`}
+            ref={i === index ? active : undefined}
+            id={`${list}-${i}`}
+            role="option"
+            aria-selected={i === index}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(item)}
           >
-            {matches.map((item, i) => (
-              <div
-                key={`${item.id}:${item.label}`}
-                ref={i === index ? active : undefined}
-                id={`${list}-${i}`}
-                role="option"
-                aria-selected={i === index}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => choose(item)}
-              >
-                {item.icon && <Icon name={item.icon} />}
-                <span>{item.label}</span>
-                {item.detail && (
-                  <small title={item.detail}>{item.detail}</small>
-                )}
-                {item.shortcut && <kbd>{item.shortcut}</kbd>}
-              </div>
-            ))}
+            {item.icon && <Icon name={item.icon} />}
+            <span>{item.label}</span>
+            {item.detail && <small title={item.detail}>{item.detail}</small>}
+            {item.shortcut && <kbd>{item.shortcut}</kbd>}
           </div>
-          {loadError ? (
-            <p role="status">{loadError}</p>
-          ) : !matches.length ? (
-            <p role="status">
-              {loading ? "移動先を読み込み中…" : "一致する項目はありません"}
-            </p>
-          ) : null}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        ))}
+      </div>
+      {loadError ? (
+        <p role="status">{loadError}</p>
+      ) : !matches.length ? (
+        <p role="status">
+          {loading ? "移動先を読み込み中…" : "一致する項目はありません"}
+        </p>
+      ) : null}
+    </AppDialog>
   );
 }

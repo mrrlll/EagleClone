@@ -2,6 +2,7 @@ import { queryKeys } from "./queryKeys";
 import { fileName } from "./paths";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog, FieldError } from "./AppDialog";
 import { invoke } from "./ipc";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -244,143 +245,129 @@ export function FileOperations({
           ))}
         </details>
       )}
-      <Dialog.Root
+      <AppDialog
         open={visible}
-        onOpenChange={(value) => {
-          if (!value) void close();
+        onClose={() => void close()}
+        busy={busy}
+        className="operation-dialog"
+        onInteractOutside={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          returnFocus.current?.focus();
         }}
       >
-        <Dialog.Portal>
-          <Dialog.Overlay className="modal-overlay" />
-          <Dialog.Content
-            className="operation-dialog"
-            onEscapeKeyDown={(e) => {
-              if (busy) e.preventDefault();
-            }}
-            onInteractOutside={(e) => {
-              if (busy) e.preventDefault();
-            }}
-            onCloseAutoFocus={(e) => {
+        <Dialog.Title>
+          {rename
+            ? "実ファイル名の変更"
+            : plan
+              ? names[plan.kind]
+              : "元ファイルの操作"}
+        </Dialog.Title>
+        <Dialog.Description>
+          {rename
+            ? "表示名と実ファイル名は別々に管理されます。"
+            : plan?.kind === "trash"
+              ? "元ファイルを Windows のごみ箱に移します。タグやメモは保持します。"
+              : plan?.kind === "relink"
+                ? "選択した画像を元の項目へ結び直します。原本は移動しません。"
+                : plan?.kind === "copy"
+                  ? "移動先にコピーを作ります。内容を確認してから実行してください。"
+                  : "元ファイルの場所が変わります。内容を確認してから実行してください。"}
+        </Dialog.Description>
+        <FieldError message={error} />
+        {rename ? (
+          <form
+            onSubmit={(e) => {
               e.preventDefault();
-              returnFocus.current?.focus();
+              if (asset)
+                void prepare({
+                  kind: "rename",
+                  asset_id: asset.id,
+                  filename,
+                });
             }}
           >
-            <Dialog.Title>
-              {rename
-                ? "実ファイル名の変更"
-                : plan
-                  ? names[plan.kind]
-                  : "元ファイルの操作"}
-            </Dialog.Title>
-            <Dialog.Description>
-              {rename
-                ? "表示名と実ファイル名は別々に管理されます。"
-                : plan?.kind === "trash"
-                  ? "元ファイルを Windows のごみ箱に移します。タグやメモは保持します。"
-                  : plan?.kind === "relink"
-                    ? "選択した画像を元の項目へ結び直します。原本は移動しません。"
-                    : plan?.kind === "copy"
-                      ? "移動先にコピーを作ります。内容を確認してから実行してください。"
-                      : "元ファイルの場所が変わります。内容を確認してから実行してください。"}
-            </Dialog.Description>
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-            {rename ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (asset)
-                    void prepare({
-                      kind: "rename",
-                      asset_id: asset.id,
-                      filename,
-                    });
-                }}
-              >
-                <label>
-                  ファイル名
-                  <input
-                    autoFocus
-                    value={filename}
-                    onChange={(e) => setFilename(e.target.value)}
-                    required
-                  />
-                </label>
-                <button type="submit" disabled={busy}>
-                  変更内容を確認
-                </button>
-              </form>
-            ) : (
-              plan && (
-                <>
-                  <p>
-                    {plan.total} 件 · {states[plan.state]}
-                  </p>
-                  <div className="operation-items">
-                    {plan.items.map((item) => (
-                      <div key={item.asset_id}>
-                        <strong>{states[item.state]}</strong>
-                        <p>{item.source}</p>
-                        {item.target && <p>→ {item.target}</p>}
-                        {item.message && (
-                          <p className="operation-message">{item.message}</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  {plan.total > plan.items.length && (
-                    <p>
-                      先頭 {plan.items.length} 件を表示しています。対象は合計{" "}
-                      {plan.total} 件です。
-                    </p>
-                  )}
-                  <div className="dialog-actions">
-                    {!["completed", "cancelled", "executing"].includes(
-                      plan.state,
-                    ) && (
-                      <button disabled={busy} onClick={execute}>
-                        {busy
-                          ? "処理中…"
-                          : plan.kind === "trash"
-                            ? "Windows のごみ箱へ移動する"
-                            : "確認して実行する"}
-                      </button>
-                    )}
-                    {plan.state === "needs_review" && (
-                      <button
-                        disabled={busy}
-                        onClick={async () => {
-                          try {
-                            await cancelPlan(plan.id);
-                            setPlan({ ...plan, state: "cancelled" });
-                            await qc.invalidateQueries({
-                              queryKey: queryKeys.operations(),
-                            });
-                          } catch (e) {
-                            setError(String(e));
-                          }
-                        }}
-                      >
-                        残りの操作を中止
-                      </button>
-                    )}
-                  </div>
-                </>
-              )
-            )}
-            <button
-              className="dialog-close"
-              disabled={busy}
-              onClick={() => void close()}
-            >
-              {plan?.state === "completed" ? "閉じる" : "戻る"}
+            <label>
+              ファイル名
+              <input
+                autoFocus
+                value={filename}
+                onChange={(e) => setFilename(e.target.value)}
+                required
+              />
+            </label>
+            <button type="submit" disabled={busy}>
+              変更内容を確認
             </button>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+          </form>
+        ) : (
+          plan && (
+            <>
+              <p>
+                {plan.total} 件 · {states[plan.state]}
+              </p>
+              <div className="operation-items">
+                {plan.items.map((item) => (
+                  <div key={item.asset_id}>
+                    <strong>{states[item.state]}</strong>
+                    <p>{item.source}</p>
+                    {item.target && <p>→ {item.target}</p>}
+                    {item.message && (
+                      <p className="operation-message">{item.message}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {plan.total > plan.items.length && (
+                <p>
+                  先頭 {plan.items.length} 件を表示しています。対象は合計{" "}
+                  {plan.total} 件です。
+                </p>
+              )}
+              <div className="dialog-actions">
+                {!["completed", "cancelled", "executing"].includes(
+                  plan.state,
+                ) && (
+                  <button disabled={busy} onClick={execute}>
+                    {busy
+                      ? "処理中…"
+                      : plan.kind === "trash"
+                        ? "Windows のごみ箱へ移動する"
+                        : "確認して実行する"}
+                  </button>
+                )}
+                {plan.state === "needs_review" && (
+                  <button
+                    disabled={busy}
+                    onClick={async () => {
+                      try {
+                        await cancelPlan(plan.id);
+                        setPlan({ ...plan, state: "cancelled" });
+                        await qc.invalidateQueries({
+                          queryKey: queryKeys.operations(),
+                        });
+                      } catch (e) {
+                        setError(String(e));
+                      }
+                    }}
+                  >
+                    残りの操作を中止
+                  </button>
+                )}
+              </div>
+            </>
+          )
+        )}
+        <button
+          className="dialog-close"
+          disabled={busy}
+          onClick={() => void close()}
+        >
+          {plan?.state === "completed" ? "閉じる" : "戻る"}
+        </button>
+      </AppDialog>
     </section>
   );
 }

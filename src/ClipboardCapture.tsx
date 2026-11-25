@@ -7,6 +7,7 @@ import {
   type Ref,
 } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog } from "./AppDialog";
 import { Icon } from "./Icon";
 import { invoke } from "./ipc";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -199,75 +200,71 @@ export function ClipboardCapture({ ref }: { ref?: Ref<() => void> }) {
   }
   useImperativeHandle(ref, () => start);
   return (
-    <Dialog.Root open={open} onOpenChange={close}>
-      <Dialog.Trigger asChild>
+    <AppDialog
+      open={open}
+      onOpen={() => close(true)}
+      onClose={() => close(false)}
+      busy={busy}
+      trigger={
         <button type="button" role="menuitem" onClick={start}>
           <Icon name="copy" />
           {clipboardCaptureLabel}
         </button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content
-          className="operation-dialog clipboard-dialog"
-          onEscapeKeyDown={(event) => {
-            if (busy) event.preventDefault();
-          }}
-          onPointerDownOutside={(event) => {
-            if (busy) event.preventDefault();
-          }}
-        >
-          <Dialog.Title>クリップボードから画像を収集</Dialog.Title>
-          <Dialog.Description>
-            コピーした画像をPNGとして新しく保存し、その場所で参照登録します。画像を読み取った後に保存先を選べます。既存ファイルは上書きしません。
-          </Dialog.Description>
-          {busy && <p role="status">処理しています…</p>}
-          {draft && (
-            <p>
-              {draft.width.toLocaleString()} × {draft.height.toLocaleString()}{" "}
-              px · PNG {(draft.bytes / 1024 / 1024).toFixed(1)} MiB
-              <span className="capture-draft-note">
-                読み取り済みの画像は5分間保持します。
-              </span>
-            </p>
-          )}
-          {message && (
-            <p role="status" className="capture-message">
-              {message}
-            </p>
-          )}
-          <div className="collection-actions">
-            <button disabled={busy || !draft} onClick={() => void store()}>
-              PNGの保存先を選ぶ
-            </button>
-            <button disabled={busy} onClick={() => void prepare()}>
-              クリップボードを読み直す
-            </button>
-          </div>
-          <details>
-            <summary>取り込みの復旧（{pending.data?.length ?? 0} 件）</summary>
-            <p>
-              保存と登録の途中で終了した場合は、起動時に再開します。登録が未完了の場合はここから再試行できます。
-            </p>
-            <button disabled={busy} onClick={() => void recover()}>
-              未完了の取り込みを再試行
-            </button>
-            {pending.error && <p role="alert">{String(pending.error)}</p>}
-            {pending.data?.map((record) => (
-              <CaptureRecord
-                key={record.key}
-                record={record}
-                busy={busy}
-                perform={perform}
-              />
-            ))}
-            {pending.data?.length === 0 && <p>未完了の収集はありません。</p>}
-          </details>
-          <Dialog.Close asChild>
-            <button disabled={busy}>閉じる</button>
-          </Dialog.Close>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+      }
+      className="operation-dialog clipboard-dialog"
+      onPointerDownOutside={(event) => {
+        if (busy) event.preventDefault();
+      }}
+    >
+      <Dialog.Title>クリップボードから画像を収集</Dialog.Title>
+      <Dialog.Description>
+        コピーした画像をPNGとして新しく保存し、その場所で参照登録します。画像を読み取った後に保存先を選べます。既存ファイルは上書きしません。
+      </Dialog.Description>
+      {busy && <p role="status">処理しています…</p>}
+      {draft && (
+        <p>
+          {draft.width.toLocaleString()} × {draft.height.toLocaleString()} px ·
+          PNG {(draft.bytes / 1024 / 1024).toFixed(1)} MiB
+          <span className="capture-draft-note">
+            読み取り済みの画像は5分間保持します。
+          </span>
+        </p>
+      )}
+      {message && (
+        <p role="status" className="capture-message">
+          {message}
+        </p>
+      )}
+      <div className="collection-actions">
+        <button disabled={busy || !draft} onClick={() => void store()}>
+          PNGの保存先を選ぶ
+        </button>
+        <button disabled={busy} onClick={() => void prepare()}>
+          クリップボードを読み直す
+        </button>
+      </div>
+      <details>
+        <summary>取り込みの復旧（{pending.data?.length ?? 0} 件）</summary>
+        <p>
+          保存と登録の途中で終了した場合は、起動時に再開します。登録が未完了の場合はここから再試行できます。
+        </p>
+        <button disabled={busy} onClick={() => void recover()}>
+          未完了の取り込みを再試行
+        </button>
+        {pending.error && <p role="alert">{String(pending.error)}</p>}
+        {pending.data?.map((record) => (
+          <CaptureRecord
+            key={record.key}
+            record={record}
+            busy={busy}
+            perform={perform}
+          />
+        ))}
+        {pending.data?.length === 0 && <p>未完了の収集はありません。</p>}
+      </details>
+      <Dialog.Close asChild>
+        <button disabled={busy}>閉じる</button>
+      </Dialog.Close>
+    </AppDialog>
   );
 }

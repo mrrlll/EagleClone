@@ -1,6 +1,7 @@
 import { queryKeys } from "./queryKeys";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog, FieldError } from "./AppDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
@@ -94,116 +95,94 @@ export function LinkReviews({
           </button>
         </div>
       )}
-      <Dialog.Root
+      <AppDialog
         open={open}
-        onOpenChange={(value) => {
-          if (!busy) setOpen(value);
+        onClose={() => setOpen(false)}
+        busy={busy}
+        className="operation-dialog link-review-dialog"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          (
+            trigger.current ??
+            document.querySelector<HTMLElement>('[aria-label="画像一覧"]')
+          )?.focus();
+        }}
+        onInteractOutside={(e) => {
+          if (busy) e.preventDefault();
         }}
       >
-        <Dialog.Portal>
-          <Dialog.Overlay className="modal-overlay" />
-          <Dialog.Content
-            className="operation-dialog link-review-dialog"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              (
-                trigger.current ??
-                document.querySelector<HTMLElement>('[aria-label="画像一覧"]')
-              )?.focus();
-            }}
-            onEscapeKeyDown={(e) => {
-              if (busy) e.preventDefault();
-            }}
-            onInteractOutside={(e) => {
-              if (busy) e.preventDefault();
-            }}
-          >
-            <Dialog.Title>参照の引き継ぎを確認</Dialog.Title>
-            <Dialog.Description>
-              外部改名の後、以前のパスに別の画像が現れました。置換保存か新規画像かを確認して、タグ・メモ・分類を引き継ぐ場所を選んでください。
-            </Dialog.Description>
-            {(error || page.error) && (
-              <p role="alert" className="error">
-                {error || String(page.error)}
+        <Dialog.Title>参照の引き継ぎを確認</Dialog.Title>
+        <Dialog.Description>
+          外部改名の後、以前のパスに別の画像が現れました。置換保存か新規画像かを確認して、タグ・メモ・分類を引き継ぐ場所を選んでください。
+        </Dialog.Description>
+        <FieldError message={error || (page.error && String(page.error))} />
+        {(page.isPending || (page.isFetching && !item)) && <p>読み込み中…</p>}
+        {item && (
+          <>
+            <p className="path">以前のパス: {item.old_path}</p>
+            <fieldset className="link-candidates" disabled={busy}>
+              <legend>引き継ぎ先</legend>
+              <Candidate
+                value="keep_renamed"
+                choice={choice}
+                onSelect={setChoice}
+                candidate={item.previous}
+                title="現在の参照先を維持する"
+                description="元のパスに現れた画像は、別の新規画像として扱います。"
+              />
+              <Candidate
+                value="use_replacement"
+                choice={choice}
+                onSelect={setChoice}
+                candidate={item.replacement}
+                title="元のパスに現れた画像へ引き継ぐ"
+                description="編集後の画像として、既存ID・タグ・メモ・分類を引き継ぎます。"
+              />
+            </fieldset>
+            {choice === "use_replacement" && (
+              <p className="link-explanation">
+                元ファイルの内容や場所は変更しません。現在の参照先にあるファイルも、分類のない別項目として残します。引き継ぎ先に追加済みのタグ・メモ・所属は統合し、評価は高い方を残します。表示名は従来の名前を使い、引き継ぎ先の独自の表示名はメモに残します。
+                画像の注釈は、現在の参照先の画像が残る場合はその画像側に保持します。
               </p>
             )}
-            {(page.isPending || (page.isFetching && !item)) && (
-              <p>読み込み中…</p>
-            )}
-            {item && (
-              <>
-                <p className="path">以前のパス: {item.old_path}</p>
-                <fieldset className="link-candidates" disabled={busy}>
-                  <legend>引き継ぎ先</legend>
-                  <Candidate
-                    value="keep_renamed"
-                    choice={choice}
-                    onSelect={setChoice}
-                    candidate={item.previous}
-                    title="現在の参照先を維持する"
-                    description="元のパスに現れた画像は、別の新規画像として扱います。"
-                  />
-                  <Candidate
-                    value="use_replacement"
-                    choice={choice}
-                    onSelect={setChoice}
-                    candidate={item.replacement}
-                    title="元のパスに現れた画像へ引き継ぐ"
-                    description="編集後の画像として、既存ID・タグ・メモ・分類を引き継ぎます。"
-                  />
-                </fieldset>
-                {choice === "use_replacement" && (
-                  <p className="link-explanation">
-                    元ファイルの内容や場所は変更しません。現在の参照先にあるファイルも、分類のない別項目として残します。引き継ぎ先に追加済みのタグ・メモ・所属は統合し、評価は高い方を残します。表示名は従来の名前を使い、引き継ぎ先の独自の表示名はメモに残します。
-                    画像の注釈は、現在の参照先の画像が残る場合はその画像側に保持します。
-                  </p>
-                )}
-                <div className="dialog-actions">
-                  <button
-                    disabled={!choice || busy}
-                    onClick={() => void resolve()}
-                  >
-                    {busy ? "反映しています…" : "この内容で確定"}
-                  </button>
-                  <button
-                    disabled={busy || (!offset && !index)}
-                    onClick={() => next(-1)}
-                  >
-                    前の確認
-                  </button>
-                  <span>
-                    {offset + index + 1} / {page.data?.total.toLocaleString()}{" "}
-                    件
-                  </span>
-                  <button
-                    disabled={
-                      busy || offset + index + 1 >= (page.data?.total ?? 0)
-                    }
-                    onClick={() => next(1)}
-                  >
-                    保留して次へ
-                  </button>
-                </div>
-              </>
-            )}
             <div className="dialog-actions">
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setChoice(null);
-                  setError("");
-                  void page.refetch();
-                }}
-              >
-                更新して再確認
+              <button disabled={!choice || busy} onClick={() => void resolve()}>
+                {busy ? "反映しています…" : "この内容で確定"}
               </button>
-              <button disabled={busy} onClick={() => setOpen(false)}>
-                あとで確認
+              <button
+                disabled={busy || (!offset && !index)}
+                onClick={() => next(-1)}
+              >
+                前の確認
+              </button>
+              <span>
+                {offset + index + 1} / {page.data?.total.toLocaleString()} 件
+              </span>
+              <button
+                disabled={busy || offset + index + 1 >= (page.data?.total ?? 0)}
+                onClick={() => next(1)}
+              >
+                保留して次へ
               </button>
             </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+          </>
+        )}
+        <div className="dialog-actions">
+          <button
+            disabled={busy}
+            onClick={() => {
+              setChoice(null);
+              setError("");
+              void page.refetch();
+            }}
+          >
+            更新して再確認
+          </button>
+          <button disabled={busy} onClick={() => setOpen(false)}>
+            あとで確認
+          </button>
+        </div>
+      </AppDialog>
     </>
   );
 }

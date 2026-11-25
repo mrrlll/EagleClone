@@ -2,6 +2,7 @@ import { isEditableTarget } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog } from "./AppDialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
 import type { Asset } from "./generated/Asset";
@@ -466,420 +467,405 @@ export function Annotations({
       ? shape.geometry.text
       : `${shape.geometry.kind === "rectangle" ? "矩形" : "手描き"} ${index + 1}`;
   return (
-    <Dialog.Root
+    <AppDialog
       open={open && !!asset}
-      onOpenChange={(value) => {
-        if (!value) void safely(onClose);
+      onClose={() => void safely(onClose)}
+      overlayClassName="modal-overlay annotation-backdrop"
+      className="annotation-dialog"
+      onPointerDownOutside={(event) => event.preventDefault()}
+      onEscapeKeyDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (gesture.current) {
+          gesture.current = null;
+          setDraft(null);
+        } else void safely(onClose);
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (
+          isEditableTarget(event.target as HTMLElement, "input,textarea,select")
+        )
+          return;
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.key.toLowerCase() === "z"
+        ) {
+          event.preventDefault();
+          if (!busy) event.shiftKey ? redo() : undo();
+        }
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.key.toLowerCase() === "y"
+        ) {
+          event.preventDefault();
+          if (!busy) redo();
+        }
+        if (event.key === "Delete" && selected && !busy) {
+          event.preventDefault();
+          commit(history.present.filter((shape) => shape.id !== selected));
+          setSelected(null);
+        }
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay annotation-backdrop" />
-        <Dialog.Content
-          className="annotation-dialog"
-          onPointerDownOutside={(event) => event.preventDefault()}
-          onEscapeKeyDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (gesture.current) {
-              gesture.current = null;
-              setDraft(null);
-            } else void safely(onClose);
-          }}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if (
-              isEditableTarget(event.target as HTMLElement, "input,textarea,select")
-            )
-              return;
-            if (
-              (event.ctrlKey || event.metaKey) &&
-              event.key.toLowerCase() === "z"
-            ) {
-              event.preventDefault();
-              if (!busy) event.shiftKey ? redo() : undo();
-            }
-            if (
-              (event.ctrlKey || event.metaKey) &&
-              event.key.toLowerCase() === "y"
-            ) {
-              event.preventDefault();
-              if (!busy) redo();
-            }
-            if (event.key === "Delete" && selected && !busy) {
-              event.preventDefault();
-              commit(history.present.filter((shape) => shape.id !== selected));
-              setSelected(null);
-            }
-          }}
+      <div className="image-toolbar">
+        <Dialog.Title>画像の注釈 — {asset?.name}</Dialog.Title>
+        <span role="status">{dirty ? "未保存" : message}</span>
+        <button
+          onClick={() => void save()}
+          disabled={
+            busy ||
+            loading ||
+            !layer ||
+            !natural.width ||
+            (!dirty && !layer.stale)
+          }
         >
-          <div className="image-toolbar">
-            <Dialog.Title>画像の注釈 — {asset?.name}</Dialog.Title>
-            <span role="status">{dirty ? "未保存" : message}</span>
-            <button
-              onClick={() => void save()}
-              disabled={
-                busy ||
-                loading ||
-                !layer ||
-                !natural.width ||
-                (!dirty && !layer.stale)
-              }
-            >
-              保存
-            </button>
-            <button
-              aria-label="注釈を閉じる"
-              onClick={() => void safely(onClose)}
-              disabled={busy}
-            >
-              ×
-            </button>
-          </div>
-          <Dialog.Description className="preview-help">
-            注釈はライブラリに保存されます。ホイールで拡大縮小、Ctrl+Zで元に戻す、Deleteで選択した注釈を削除できます。
-          </Dialog.Description>
-          {error && (
-            <div className="annotation-error" role="alert">
-              {error}{" "}
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void load(offset, layer?.revision ? layer.id : null)
-                }
-              >
-                編集を破棄して読み直す
-              </button>
-              <button onClick={onClose}>編集を破棄して閉じる</button>
-            </div>
-          )}
-          {layer?.stale && (
-            <label className="annotation-warning">
-              <span>
-                参照画像が変わっています。注釈の位置を確認してください。
-              </span>
-              <span>
-                <input
-                  type="checkbox"
-                  checked={acceptChange}
-                  onChange={(event) => {
-                    setAcceptChange(event.target.checked);
-                    setDirty(true);
-                  }}
-                />
-                位置を確認しました
-              </span>
-            </label>
-          )}
-          <div className="annotation-workspace">
-            <div className="annotation-sidebar">
-              <fieldset disabled={busy || loading}>
-                <label>
-                  注釈レイヤー
-                  <select
-                    aria-label="注釈レイヤー"
-                    value={layer?.id ?? ""}
-                    onChange={(event) => {
-                      const id = event.target.value;
-                      void safely(() => {
-                        void load(offset, id);
-                      });
-                    }}
-                  >
-                    {layer &&
-                      !page?.layers.some((item) => item.id === layer.id) && (
-                        <option value={layer.id}>{layer.name}（新規）</option>
-                      )}
-                    {page?.layers.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                        {item.stale ? "（画像変更）" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  onClick={() =>
-                    void safely(() => {
-                      void load(offset, null);
-                    })
-                  }
-                >
-                  新しいレイヤー
-                </button>
-                <div>
-                  <button
-                    disabled={offset === 0}
-                    onClick={() =>
-                      void safely(() => {
-                        void load(Math.max(0, offset - 64));
-                      })
-                    }
-                  >
-                    前のレイヤー
-                  </button>
-                  <button
-                    disabled={!page || offset + 64 >= page.total}
-                    onClick={() =>
-                      void safely(() => {
-                        void load(offset + 64);
-                      })
-                    }
-                  >
-                    次のレイヤー
-                  </button>
-                </div>
-                <label>
-                  名前
-                  <input
-                    aria-label="注釈名"
-                    disabled={!layer}
-                    maxLength={128}
-                    value={layer?.name ?? ""}
-                    onChange={(event) => {
-                      if (layer)
-                        setLayer({ ...layer, name: event.target.value });
-                      setDirty(true);
-                    }}
-                  />
-                </label>
-                <div className="annotation-tools">
-                  {(Object.keys(toolNames) as Tool[]).map((key) => (
-                    <button
-                      key={key}
-                      aria-pressed={tool === key}
-                      onClick={() => {
-                        setTool(key);
-                        gesture.current = null;
-                        setDraft(null);
-                      }}
-                    >
-                      {toolNames[key]}
-                    </button>
-                  ))}
-                </div>
-                <label>
-                  色
-                  <input
-                    type="color"
-                    aria-label="注釈の色"
-                    value={color}
-                    onChange={(event) => {
-                      setColor(event.target.value);
-                      if (selected)
-                        commit(
-                          history.present.map((shape) =>
-                            shape.id === selected
-                              ? { ...shape, color: event.target.value }
-                              : shape,
-                          ),
-                        );
-                    }}
-                  />
-                </label>
-                <label>
-                  線の太さ
-                  <select
-                    aria-label="注釈の線の太さ"
-                    value={thickness}
-                    onChange={(event) => {
-                      const value = Number(event.target.value);
-                      setThickness(value);
-                      if (selected)
-                        commit(
-                          history.present.map((shape) =>
-                            shape.id === selected
-                              ? { ...shape, thickness: value }
-                              : shape,
-                          ),
-                        );
-                    }}
-                  >
-                    {[1, 2, 3, 4, 8, 12, 16].map((value) => (
-                      <option key={value}>{value}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  ラベルの文字
-                  <input
-                    aria-label="注釈の文字"
-                    maxLength={2000}
-                    value={labelText}
-                    onChange={(event) => {
-                      setLabelText(event.target.value);
-                      if (selected)
-                        commit(
-                          history.present.map((shape) =>
-                            shape.id === selected &&
-                            shape.geometry.kind === "label"
-                              ? {
-                                  ...shape,
-                                  geometry: {
-                                    ...shape.geometry,
-                                    text: event.target.value,
-                                  },
-                                }
-                              : shape,
-                          ),
-                        );
-                    }}
-                  />
-                </label>
-                <div>
-                  <button disabled={!history.past.length} onClick={undo}>
-                    元に戻す
-                  </button>
-                  <button disabled={!history.future.length} onClick={redo}>
-                    やり直す
-                  </button>
-                </div>
-                <button
-                  disabled={!selected}
-                  onClick={() => {
-                    commit(
-                      history.present.filter((shape) => shape.id !== selected),
-                    );
-                    setSelected(null);
-                  }}
-                >
-                  選択した注釈を削除
-                </button>
-                <p>{history.present.length} / 1000 項目</p>
-                <div className="annotation-items">
-                  {history.present.map((shape, index) => (
-                    <button
-                      key={shape.id}
-                      aria-pressed={selected === shape.id}
-                      onClick={() => {
-                        setSelected(shape.id);
-                        setTool("select");
-                        setColor(shape.color);
-                        setThickness(shape.thickness);
-                        if (shape.geometry.kind === "label")
-                          setLabelText(shape.geometry.text);
-                      }}
-                    >
-                      {title(shape, index)}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  disabled={!layer?.revision}
-                  onClick={async () => {
-                    if (!layer || busy) return;
-                    setBusy(true);
-                    try {
-                      await invoke("delete_annotation_layer", {
-                        assetId: layer.asset_id,
-                        id: layer.id,
-                        revision: layer.revision,
-                      });
-                      void queryClient.invalidateQueries();
-                      await load(0);
-                    } catch (e) {
-                      setError(String(e));
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  このレイヤーを削除
-                </button>
-              </fieldset>
-            </div>
-            <div className="annotation-main">
-              <div className="annotation-zoom">
-                <button
-                  onClick={() =>
-                    setView((current) => zoomAt(current, 0.8, { x: 0, y: 0 }))
-                  }
-                >
-                  縮小
-                </button>
-                <span>{Math.round(view.scale * 100)}%</span>
-                <button
-                  onClick={() =>
-                    setView((current) => zoomAt(current, 1.25, { x: 0, y: 0 }))
-                  }
-                >
-                  拡大
-                </button>
-                <button
-                  onClick={() =>
-                    setView({ x: 0, y: 0, scale: fitScale(natural, viewport) })
-                  }
-                >
-                  画面に合わせる
-                </button>
-              </div>
-              <div
-                ref={setStage}
-                className="image-stage annotation-stage"
-                tabIndex={0}
-                data-tool={tool}
-                onPointerDown={(event) => startShape(event)}
-                onPointerMove={moveShape}
-                onPointerUp={finish}
-                onPointerCancel={() => {
-                  gesture.current = null;
-                  setDraft(null);
+          保存
+        </button>
+        <button
+          aria-label="注釈を閉じる"
+          onClick={() => void safely(onClose)}
+          disabled={busy}
+        >
+          ×
+        </button>
+      </div>
+      <Dialog.Description className="preview-help">
+        注釈はライブラリに保存されます。ホイールで拡大縮小、Ctrl+Zで元に戻す、Deleteで選択した注釈を削除できます。
+      </Dialog.Description>
+      {error && (
+        <div className="annotation-error" role="alert">
+          {error}{" "}
+          <button
+            disabled={busy}
+            onClick={() => void load(offset, layer?.revision ? layer.id : null)}
+          >
+            編集を破棄して読み直す
+          </button>
+          <button onClick={onClose}>編集を破棄して閉じる</button>
+        </div>
+      )}
+      {layer?.stale && (
+        <label className="annotation-warning">
+          <span>参照画像が変わっています。注釈の位置を確認してください。</span>
+          <span>
+            <input
+              type="checkbox"
+              checked={acceptChange}
+              onChange={(event) => {
+                setAcceptChange(event.target.checked);
+                setDirty(true);
+              }}
+            />
+            位置を確認しました
+          </span>
+        </label>
+      )}
+      <div className="annotation-workspace">
+        <div className="annotation-sidebar">
+          <fieldset disabled={busy || loading}>
+            <label>
+              注釈レイヤー
+              <select
+                aria-label="注釈レイヤー"
+                value={layer?.id ?? ""}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  void safely(() => {
+                    void load(offset, id);
+                  });
                 }}
               >
-                {url && !loading && (
-                  <>
-                    <img
-                      className="full-image"
-                      draggable={false}
-                      src={url}
-                      alt={asset?.name}
-                      style={{
-                        width: natural.width || info?.width,
-                        height: natural.height || info?.height,
-                        transform,
-                      }}
-                      onLoad={(event) =>
-                        setNatural({
-                          width: event.currentTarget.naturalWidth,
-                          height: event.currentTarget.naturalHeight,
-                        })
-                      }
-                      onError={() =>
-                        setError("参照画像を表示できません。読み直してください")
-                      }
-                    />
-                    {natural.width > 0 && (
-                      <svg
-                        ref={svg}
-                        className="annotation-overlay"
-                        aria-label="注釈の描画面"
-                        viewBox={`0 0 ${natural.width} ${natural.height}`}
-                        style={{
-                          width: natural.width,
-                          height: natural.height,
-                          transform,
-                          pointerEvents: tool === "pan" ? "none" : "auto",
-                        }}
-                      >
-                        {shapes.map(draw)}
-                        {draft &&
-                          !history.present.some(
-                            (shape) => shape.id === draft.id,
-                          ) &&
-                          draw(draft)}
-                      </svg>
-                    )}
-                  </>
-                )}
-                {loading && (
-                  <div className="preview-status" role="status">
-                    注釈を読み込んでいます…
-                  </div>
-                )}
-              </div>
+                {layer &&
+                  !page?.layers.some((item) => item.id === layer.id) && (
+                    <option value={layer.id}>{layer.name}（新規）</option>
+                  )}
+                {page?.layers.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.stale ? "（画像変更）" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              onClick={() =>
+                void safely(() => {
+                  void load(offset, null);
+                })
+              }
+            >
+              新しいレイヤー
+            </button>
+            <div>
+              <button
+                disabled={offset === 0}
+                onClick={() =>
+                  void safely(() => {
+                    void load(Math.max(0, offset - 64));
+                  })
+                }
+              >
+                前のレイヤー
+              </button>
+              <button
+                disabled={!page || offset + 64 >= page.total}
+                onClick={() =>
+                  void safely(() => {
+                    void load(offset + 64);
+                  })
+                }
+              >
+                次のレイヤー
+              </button>
             </div>
+            <label>
+              名前
+              <input
+                aria-label="注釈名"
+                disabled={!layer}
+                maxLength={128}
+                value={layer?.name ?? ""}
+                onChange={(event) => {
+                  if (layer) setLayer({ ...layer, name: event.target.value });
+                  setDirty(true);
+                }}
+              />
+            </label>
+            <div className="annotation-tools">
+              {(Object.keys(toolNames) as Tool[]).map((key) => (
+                <button
+                  key={key}
+                  aria-pressed={tool === key}
+                  onClick={() => {
+                    setTool(key);
+                    gesture.current = null;
+                    setDraft(null);
+                  }}
+                >
+                  {toolNames[key]}
+                </button>
+              ))}
+            </div>
+            <label>
+              色
+              <input
+                type="color"
+                aria-label="注釈の色"
+                value={color}
+                onChange={(event) => {
+                  setColor(event.target.value);
+                  if (selected)
+                    commit(
+                      history.present.map((shape) =>
+                        shape.id === selected
+                          ? { ...shape, color: event.target.value }
+                          : shape,
+                      ),
+                    );
+                }}
+              />
+            </label>
+            <label>
+              線の太さ
+              <select
+                aria-label="注釈の線の太さ"
+                value={thickness}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  setThickness(value);
+                  if (selected)
+                    commit(
+                      history.present.map((shape) =>
+                        shape.id === selected
+                          ? { ...shape, thickness: value }
+                          : shape,
+                      ),
+                    );
+                }}
+              >
+                {[1, 2, 3, 4, 8, 12, 16].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              ラベルの文字
+              <input
+                aria-label="注釈の文字"
+                maxLength={2000}
+                value={labelText}
+                onChange={(event) => {
+                  setLabelText(event.target.value);
+                  if (selected)
+                    commit(
+                      history.present.map((shape) =>
+                        shape.id === selected && shape.geometry.kind === "label"
+                          ? {
+                              ...shape,
+                              geometry: {
+                                ...shape.geometry,
+                                text: event.target.value,
+                              },
+                            }
+                          : shape,
+                      ),
+                    );
+                }}
+              />
+            </label>
+            <div>
+              <button disabled={!history.past.length} onClick={undo}>
+                元に戻す
+              </button>
+              <button disabled={!history.future.length} onClick={redo}>
+                やり直す
+              </button>
+            </div>
+            <button
+              disabled={!selected}
+              onClick={() => {
+                commit(
+                  history.present.filter((shape) => shape.id !== selected),
+                );
+                setSelected(null);
+              }}
+            >
+              選択した注釈を削除
+            </button>
+            <p>{history.present.length} / 1000 項目</p>
+            <div className="annotation-items">
+              {history.present.map((shape, index) => (
+                <button
+                  key={shape.id}
+                  aria-pressed={selected === shape.id}
+                  onClick={() => {
+                    setSelected(shape.id);
+                    setTool("select");
+                    setColor(shape.color);
+                    setThickness(shape.thickness);
+                    if (shape.geometry.kind === "label")
+                      setLabelText(shape.geometry.text);
+                  }}
+                >
+                  {title(shape, index)}
+                </button>
+              ))}
+            </div>
+            <button
+              disabled={!layer?.revision}
+              onClick={async () => {
+                if (!layer || busy) return;
+                setBusy(true);
+                try {
+                  await invoke("delete_annotation_layer", {
+                    assetId: layer.asset_id,
+                    id: layer.id,
+                    revision: layer.revision,
+                  });
+                  void queryClient.invalidateQueries();
+                  await load(0);
+                } catch (e) {
+                  setError(String(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              このレイヤーを削除
+            </button>
+          </fieldset>
+        </div>
+        <div className="annotation-main">
+          <div className="annotation-zoom">
+            <button
+              onClick={() =>
+                setView((current) => zoomAt(current, 0.8, { x: 0, y: 0 }))
+              }
+            >
+              縮小
+            </button>
+            <span>{Math.round(view.scale * 100)}%</span>
+            <button
+              onClick={() =>
+                setView((current) => zoomAt(current, 1.25, { x: 0, y: 0 }))
+              }
+            >
+              拡大
+            </button>
+            <button
+              onClick={() =>
+                setView({ x: 0, y: 0, scale: fitScale(natural, viewport) })
+              }
+            >
+              画面に合わせる
+            </button>
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          <div
+            ref={setStage}
+            className="image-stage annotation-stage"
+            tabIndex={0}
+            data-tool={tool}
+            onPointerDown={(event) => startShape(event)}
+            onPointerMove={moveShape}
+            onPointerUp={finish}
+            onPointerCancel={() => {
+              gesture.current = null;
+              setDraft(null);
+            }}
+          >
+            {url && !loading && (
+              <>
+                <img
+                  className="full-image"
+                  draggable={false}
+                  src={url}
+                  alt={asset?.name}
+                  style={{
+                    width: natural.width || info?.width,
+                    height: natural.height || info?.height,
+                    transform,
+                  }}
+                  onLoad={(event) =>
+                    setNatural({
+                      width: event.currentTarget.naturalWidth,
+                      height: event.currentTarget.naturalHeight,
+                    })
+                  }
+                  onError={() =>
+                    setError("参照画像を表示できません。読み直してください")
+                  }
+                />
+                {natural.width > 0 && (
+                  <svg
+                    ref={svg}
+                    className="annotation-overlay"
+                    aria-label="注釈の描画面"
+                    viewBox={`0 0 ${natural.width} ${natural.height}`}
+                    style={{
+                      width: natural.width,
+                      height: natural.height,
+                      transform,
+                      pointerEvents: tool === "pan" ? "none" : "auto",
+                    }}
+                  >
+                    {shapes.map(draw)}
+                    {draft &&
+                      !history.present.some((shape) => shape.id === draft.id) &&
+                      draw(draft)}
+                  </svg>
+                )}
+              </>
+            )}
+            {loading && (
+              <div className="preview-status" role="status">
+                注釈を読み込んでいます…
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </AppDialog>
   );
 }

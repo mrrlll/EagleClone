@@ -10,6 +10,7 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/react";
 import { invoke } from "../ipc";
+import { AppDialog, FieldError, useSubmit } from "../AppDialog";
 import { Icon } from "../Icon";
 import { ContextMenu, type MenuItem } from "../ContextMenu";
 import { organizerSensors } from "../Dragging";
@@ -736,7 +737,7 @@ export function TagManager({
           />
         )}
         {picker && current && (
-          <TagPicker
+          <TagGroupPicker
             x={picker.x}
             y={picker.y}
             tags={allTags.filter((tag) => !current.tags.includes(tag.name))}
@@ -951,7 +952,7 @@ function InlineEdit({
 }
 
 /** The group header's「＋」: search and add tags to the group. */
-function TagPicker({
+function TagGroupPicker({
   x,
   y,
   tags,
@@ -978,12 +979,12 @@ function TagPicker({
   return (
     <div
       ref={ref}
-      className="tag-picker"
+      className="tag-group-picker"
       role="dialog"
       aria-label="グループにタグを追加"
       style={{ left: Math.min(x, window.innerWidth - 260), top: y }}
     >
-      <div className="tag-picker-search">
+      <div className="tag-group-picker-search">
         <Icon name="search" />
         <input
           autoFocus
@@ -993,7 +994,7 @@ function TagPicker({
           onChange={(e) => setText(e.target.value)}
         />
       </div>
-      <div className="tag-picker-list">
+      <div className="tag-group-picker-list">
         {shown.map((tag) => (
           <button key={tag.name} onClick={() => onPick(tag.name)}>
             <span className="group-dot" />
@@ -1018,71 +1019,54 @@ function MergeDialog({
   onMerge: (target: string) => Promise<void>;
 }) {
   const [target, setTarget] = useState(names[0]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, run } = useSubmit();
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
+    <AppDialog
+      onClose={onClose}
+      busy={busy}
+      className="operation-dialog tag-merge-dialog"
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="operation-dialog tag-merge-dialog">
-          <Dialog.Title>{names.length} 個のタグを統合</Dialog.Title>
-          <Dialog.Description>
-            残すタグを選んでください。ほかのタグが付いたファイルはこのタグになり、ほかのタグはなくなります。
-          </Dialog.Description>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              setError("");
-              try {
-                await onMerge(target);
-                onClose();
-              } catch (e) {
-                setError(String(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <div
-              className="tag-merge-options"
-              role="radiogroup"
-              aria-label="残すタグ"
-            >
-              {names.map((name) => (
-                <label key={name}>
-                  <input
-                    type="radio"
-                    name="merge-target"
-                    checked={target === name}
-                    onChange={() => setTarget(name)}
-                  />
-                  {name}
-                </label>
-              ))}
-            </div>
-            {error && (
-              <p role="alert" className="error">
-                {error}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button type="submit" disabled={busy}>
-                {busy ? "処理中…" : "統合する"}
-              </button>
-              <button type="button" disabled={busy} onClick={onClose}>
-                キャンセル
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+      <Dialog.Title>{names.length} 個のタグを統合</Dialog.Title>
+      <Dialog.Description>
+        残すタグを選んでください。ほかのタグが付いたファイルはこのタグになり、ほかのタグはなくなります。
+      </Dialog.Description>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            await onMerge(target);
+            onClose();
+          });
+        }}
+      >
+        <div
+          className="tag-merge-options"
+          role="radiogroup"
+          aria-label="残すタグ"
+        >
+          {names.map((name) => (
+            <label key={name}>
+              <input
+                type="radio"
+                name="merge-target"
+                checked={target === name}
+                onChange={() => setTarget(name)}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+        <FieldError message={error} />
+        <div className="dialog-actions">
+          <button type="submit" disabled={busy}>
+            {busy ? "処理中…" : "統合する"}
+          </button>
+          <button type="button" disabled={busy} onClick={onClose}>
+            キャンセル
+          </button>
+        </div>
+      </form>
+    </AppDialog>
   );
 }
 
@@ -1099,8 +1083,7 @@ function RenameDialog({
   onRename: (to: string) => Promise<unknown>;
 }) {
   const [draft, setDraft] = useState(from);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, run } = useSubmit();
   const to = draft.trim();
   const merge = to !== from && existing.has(to);
   const problem = !to
@@ -1109,69 +1092,53 @@ function RenameDialog({
       ? "タグ名にカンマは使えません"
       : "";
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
+    <AppDialog
+      onClose={onClose}
+      busy={busy}
+      className="operation-dialog tag-rename-dialog"
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="operation-dialog tag-rename-dialog">
-          <Dialog.Title>タグ名の変更</Dialog.Title>
-          <Dialog.Description>
-            「{from}
-            」が付いたすべてのファイルと、このタグを使うスマートフォルダが新しい名前に変わります。
-          </Dialog.Description>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (problem || busy) return;
-              if (to === from) return onClose();
-              setBusy(true);
-              setError("");
-              try {
-                await onRename(to);
-                onClose();
-              } catch (e) {
-                setError(String(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <label>
-              新しい名前
-              <input
-                aria-label="新しいタグ名"
-                autoFocus
-                value={draft}
-                onFocus={(e) => e.currentTarget.select()}
-                onChange={(e) => setDraft(e.target.value)}
-              />
-            </label>
-            {merge && (
-              <p className="tag-merge-note">
-                「{to}」はすでにあります。保存すると「{from}」は「{to}
-                」に統合され、なくなります。
-              </p>
-            )}
-            {(problem || error) && (
-              <p role="alert" className="error">
-                {error || problem}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button type="submit" disabled={busy || !!problem}>
-                {busy ? "処理中…" : merge ? "統合する" : "保存"}
-              </button>
-              <button type="button" disabled={busy} onClick={onClose}>
-                キャンセル
-              </button>
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+      <Dialog.Title>タグ名の変更</Dialog.Title>
+      <Dialog.Description>
+        「{from}
+        」が付いたすべてのファイルと、このタグを使うスマートフォルダが新しい名前に変わります。
+      </Dialog.Description>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (problem || busy) return;
+          if (to === from) return onClose();
+          void run(async () => {
+            await onRename(to);
+            onClose();
+          });
+        }}
+      >
+        <label>
+          新しい名前
+          <input
+            aria-label="新しいタグ名"
+            autoFocus
+            value={draft}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </label>
+        {merge && (
+          <p className="tag-merge-note">
+            「{to}」はすでにあります。保存すると「{from}」は「{to}
+            」に統合され、なくなります。
+          </p>
+        )}
+        <FieldError message={error || problem} />
+        <div className="dialog-actions">
+          <button type="submit" disabled={busy || !!problem}>
+            {busy ? "処理中…" : merge ? "統合する" : "保存"}
+          </button>
+          <button type="button" disabled={busy} onClick={onClose}>
+            キャンセル
+          </button>
+        </div>
+      </form>
+    </AppDialog>
   );
 }

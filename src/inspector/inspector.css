@@ -422,13 +422,16 @@
   color: var(--fg);
 }
 
-/* The tag picker (Eagle style): search, then recent / favourite / suggested. */
+/* The tag picker (Eagle style): search, then recent / favourite / suggested.
+   The sizes and the list's button rules were applied by the tag manager's
+   picker of the same class name; they are kept so the picker looks the same. */
 .tag-picker {
   position: fixed;
   z-index: 60;
   display: flex;
   flex-direction: column;
-  width: 320px;
+  width: 240px;
+  max-height: 50vh;
   background: var(--bg-popover);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-l);
@@ -438,9 +441,10 @@
 .tag-picker-search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
 }
 .tag-picker-search > .icon {
   flex: none;
@@ -466,13 +470,34 @@
   background: var(--bg-control-hover);
   color: var(--fg-secondary);
 }
-.tag-picker-clear .icon {
-  width: 11px;
-  height: 11px;
+.tag-picker-search .icon {
+  width: 14px;
+  height: 14px;
 }
 .tag-picker-list {
   overflow: auto;
-  padding: 6px 8px 10px;
+  padding: var(--space-1);
+}
+.tag-picker-list button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 26px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+.tag-picker-list button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+.tag-picker-list p {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--fg-muted);
 }
 .tag-picker-list section + section {
   margin-top: 6px;

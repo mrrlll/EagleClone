@@ -2,6 +2,7 @@ import { queryKeys } from "../queryKeys";
 import { formatDateTime } from "../format";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog } from "../AppDialog";
 import { useQuery } from "@tanstack/react-query";
 import { openDialog } from "../openDialog";
 import { Icon } from "../Icon";
@@ -167,136 +168,129 @@ export function PluginCenter({
     else onNotify(`プラグイン「${id}」を追加しました`);
   };
   return (
-    <Dialog.Root
-      open={center.open}
-      onOpenChange={(open) => !open && center.close()}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="plugin-center" aria-describedby={undefined}>
-          <nav className="plugin-center-nav">
-            <Dialog.Title>プラグインセンター</Dialog.Title>
-            <div className="plugin-center-search">
-              <Icon name="search" />
-              <input
-                aria-label="プラグインを検索"
-                placeholder="プラグインを検索..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-            {categories.map((c) => (
-              <button
-                key={c}
-                className="nav-row"
-                aria-current={category === c ? "page" : undefined}
-                onClick={() => center.show(c)}
-              >
-                <Icon name={icons[c]} />
-                {label(c)}
+    <>
+      <AppDialog
+        open={center.open}
+        onClose={center.close}
+        className="plugin-center"
+        aria-describedby={undefined}
+      >
+        <nav className="plugin-center-nav">
+          <Dialog.Title>プラグインセンター</Dialog.Title>
+          <div className="plugin-center-search">
+            <Icon name="search" />
+            <input
+              aria-label="プラグインを検索"
+              placeholder="プラグインを検索..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          {categories.map((c) => (
+            <button
+              key={c}
+              className="nav-row"
+              aria-current={category === c ? "page" : undefined}
+              onClick={() => center.show(c)}
+            >
+              <Icon name={icons[c]} />
+              {label(c)}
+            </button>
+          ))}
+          <hr />
+          <button
+            className="nav-row"
+            onClick={() => install(false).catch(fail)}
+          >
+            <Icon name="folder" />
+            フォルダから追加…
+          </button>
+          <button className="nav-row" onClick={() => install(true).catch(fail)}>
+            <Icon name="download" />
+            zip から追加…
+          </button>
+          <button
+            className="nav-row"
+            onClick={() =>
+              actions.reload
+                .mutateAsync()
+                .then(() => onNotify("プラグインを読み込み直しました"), fail)
+            }
+          >
+            <Icon name="refresh" />
+            読み込み直す
+          </button>
+        </nav>
+        <section className="plugin-center-main">
+          <header>
+            <h2>{label(category)}</h2>
+            <Dialog.Close asChild>
+              <button aria-label="閉じる">
+                <Icon name="close" />
               </button>
+            </Dialog.Close>
+          </header>
+          {category === "dev" && (
+            <DeveloperOptions onError={onError} onNotify={onNotify} />
+          )}
+          <ul className="plugin-center-list" aria-label="プラグイン一覧">
+            {list.map((plugin) => (
+              <PluginRow
+                key={plugin.manifest.id}
+                plugin={plugin}
+                onToggle={(enabled) => toggle(plugin, enabled)}
+                onOpen={() =>
+                  runPlugin(plugin, selection).then(() => center.close(), fail)
+                }
+                onRemove={() =>
+                  setConfirm({
+                    title:
+                      plugin.source === "dev"
+                        ? `${plugin.manifest.name}の読み込みをやめますか？`
+                        : `${plugin.manifest.name}を削除しますか？`,
+                    message:
+                      plugin.source === "dev"
+                        ? "開発用フォルダはそのまま残ります。"
+                        : "プラグインのフォルダをごみ箱へ移動し、プラグインが保存したデータを消します。登録済みのファイルとタグは残ります。",
+                    action:
+                      plugin.source === "dev" ? "読み込みをやめる" : "削除",
+                    run: () => actions.remove.mutateAsync(plugin.manifest.id),
+                  })
+                }
+                onDevTools={() =>
+                  invoke("open_plugin_devtools", {
+                    id: plugin.manifest.id,
+                  }).catch(fail)
+                }
+              />
             ))}
-            <hr />
-            <button
-              className="nav-row"
-              onClick={() => install(false).catch(fail)}
-            >
-              <Icon name="folder" />
-              フォルダから追加…
-            </button>
-            <button
-              className="nav-row"
-              onClick={() => install(true).catch(fail)}
-            >
-              <Icon name="download" />
-              zip から追加…
-            </button>
-            <button
-              className="nav-row"
-              onClick={() =>
-                actions.reload
-                  .mutateAsync()
-                  .then(() => onNotify("プラグインを読み込み直しました"), fail)
-              }
-            >
-              <Icon name="refresh" />
-              読み込み直す
-            </button>
-          </nav>
-          <section className="plugin-center-main">
-            <header>
-              <h2>{label(category)}</h2>
-              <Dialog.Close asChild>
-                <button aria-label="閉じる">
-                  <Icon name="close" />
-                </button>
-              </Dialog.Close>
-            </header>
-            {category === "dev" && (
-              <DeveloperOptions onError={onError} onNotify={onNotify} />
+            {list.length === 0 && (
+              <li className="plugin-center-empty">
+                {needle
+                  ? "一致するプラグインはありません"
+                  : "プラグインはありません。フォルダや zip から追加できます。"}
+              </li>
             )}
-            <ul className="plugin-center-list" aria-label="プラグイン一覧">
-              {list.map((plugin) => (
-                <PluginRow
-                  key={plugin.manifest.id}
-                  plugin={plugin}
-                  onToggle={(enabled) => toggle(plugin, enabled)}
-                  onOpen={() =>
-                    runPlugin(plugin, selection).then(
-                      () => center.close(),
-                      fail,
-                    )
-                  }
-                  onRemove={() =>
-                    setConfirm({
-                      title:
-                        plugin.source === "dev"
-                          ? `${plugin.manifest.name}の読み込みをやめますか？`
-                          : `${plugin.manifest.name}を削除しますか？`,
-                      message:
-                        plugin.source === "dev"
-                          ? "開発用フォルダはそのまま残ります。"
-                          : "プラグインのフォルダをごみ箱へ移動し、プラグインが保存したデータを消します。登録済みのファイルとタグは残ります。",
-                      action:
-                        plugin.source === "dev" ? "読み込みをやめる" : "削除",
-                      run: () => actions.remove.mutateAsync(plugin.manifest.id),
-                    })
-                  }
-                  onDevTools={() =>
-                    invoke("open_plugin_devtools", {
-                      id: plugin.manifest.id,
-                    }).catch(fail)
-                  }
-                />
-              ))}
-              {list.length === 0 && (
-                <li className="plugin-center-empty">
-                  {needle
-                    ? "一致するプラグインはありません"
-                    : "プラグインはありません。フォルダや zip から追加できます。"}
-                </li>
-              )}
-            </ul>
-            {!!plugins.data?.problems.length && (
-              <div className="plugin-problems" role="alert">
-                <strong>読み込めなかったプラグイン</strong>
-                <ul>
-                  {plugins.data.problems.map((p) => (
-                    <li key={p.dir + p.message}>
-                      <code>{p.dir}</code>
-                      <span>{p.message}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
-        </Dialog.Content>
-      </Dialog.Portal>
+          </ul>
+          {!!plugins.data?.problems.length && (
+            <div className="plugin-problems" role="alert">
+              <strong>読み込めなかったプラグイン</strong>
+              <ul>
+                {plugins.data.problems.map((p) => (
+                  <li key={p.dir + p.message}>
+                    <code>{p.dir}</code>
+                    <span>{p.message}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      </AppDialog>
       {confirm && (
         <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
       )}
-    </Dialog.Root>
+    </>
   );
 }
 

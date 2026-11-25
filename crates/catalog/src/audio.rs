@@ -1,7 +1,6 @@
-use crate::{video, Catalog};
+use crate::{media_tool, video, Catalog};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
-use serde_json::Value;
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -30,8 +29,24 @@ pub struct AudioInfo {
     pub has_artwork: bool,
 }
 pub(crate) fn information(path: &Path, cancel: Option<&AtomicBool>) -> Result<AudioInfo> {
-    let bytes=video::run(Command::new(video::tool("ffprobe")?).args(["-v","error","-show_entries","stream=codec_type,codec_name,sample_rate,channels,duration:stream_disposition=attached_pic:format=duration:format_tags=title,artist,album","-of","json","-protocol_whitelist","file","-format_whitelist",DEMUXERS,"-i"]).arg(path),Duration::from_secs(15),cancel,1024*1024)?;
-    let json: Value = serde_json::from_slice(&bytes)?;
+    let json = media_tool::probe_json(
+        Command::new(media_tool::tool("ffprobe")?)
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name,sample_rate,channels,duration:stream_disposition=attached_pic:format=duration:format_tags=title,artist,album",
+                "-of",
+                "json",
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                DEMUXERS,
+                "-i",
+            ])
+            .arg(path),
+        cancel,
+    )?;
     let streams = json["streams"]
         .as_array()
         .context("音声トラックがありません")?;
@@ -98,8 +113,8 @@ pub(crate) fn thumbnail(
 ) -> Result<video::VideoInfo> {
     let info = information(path, cancel)?;
     let artwork = if info.has_artwork {
-        video::run(
-            input(&mut Command::new(video::tool("ffmpeg")?), path).args([
+        media_tool::run(
+            input(&mut Command::new(media_tool::tool("ffmpeg")?), path).args([
                 "-map",
                 "0:v:0",
                 "-an",
@@ -165,17 +180,13 @@ const SAMPLE_BUDGET: f64 = 2_000_000.;
 
 /// The loudest sample in each slice of the sound, 0-255, scaled so that the
 /// loudest slice is 255 (quiet recordings still show their shape).
-pub(crate) fn peaks(
-    path: &Path,
-    info: &AudioInfo,
-    cancel: Option<&AtomicBool>,
-) -> Result<Vec<u8>> {
+pub(crate) fn peaks(path: &Path, info: &AudioInfo, cancel: Option<&AtomicBool>) -> Result<Vec<u8>> {
     let seconds = info.duration_ms.unwrap_or(0.) / 1000.;
     ensure!(seconds > 0., "音声の長さがわかりません");
     ensure!(seconds <= 5_000., "波形を作れる長さを超えています");
     let rate = (SAMPLE_BUDGET / seconds).clamp(200., 8000.).round() as u32;
-    let bytes = video::run(
-        input(&mut Command::new(video::tool("ffmpeg")?), path).args([
+    let bytes = media_tool::run(
+        input(&mut Command::new(media_tool::tool("ffmpeg")?), path).args([
             "-map",
             "0:a:0",
             "-vn",
@@ -280,13 +291,14 @@ pub(crate) fn playable(path: &Path, cache: &Path, info: &AudioInfo) -> Result<(P
         return Ok((path.into(), mime.into()));
     }
     ensure!(
-        info.duration_ms.is_some_and(|duration|duration <= 5_000_000.),
+        info.duration_ms
+            .is_some_and(|duration| duration <= 5_000_000.),
         "この音声は変換上限を超えています。外部アプリで開いてください"
     );
     if !cache.exists() {
         let temporary = cache.with_extension("partial.wav");
-        let result = video::run(
-            input(&mut Command::new(video::tool("ffmpeg")?), path)
+        let result = media_tool::run(
+            input(&mut Command::new(media_tool::tool("ffmpeg")?), path)
                 .args([
                     "-map",
                     "0:a:0",
@@ -316,7 +328,10 @@ pub(crate) fn playable(path: &Path, cache: &Path, info: &AudioInfo) -> Result<(P
             let _ = std::fs::remove_file(&temporary);
             result?;
         }
-        if std::fs::metadata(&temporary)?.len() >= 1_073_741_824 {let _=std::fs::remove_file(&temporary);anyhow::bail!("音声の変換サイズが上限を超えました");}
+        if std::fs::metadata(&temporary)?.len() >= 1_073_741_824 {
+            let _ = std::fs::remove_file(&temporary);
+            anyhow::bail!("音声の変換サイズが上限を超えました");
+        }
         std::fs::rename(temporary, cache)?;
     }
     Ok((cache.into(), "audio/wav".into()))

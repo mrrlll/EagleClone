@@ -123,21 +123,7 @@ impl Catalog {
             stem.to_owned()
         };
         for number in 1..=200_001 {
-            let suffix = if number == 1 {
-                String::new()
-            } else {
-                format!(" ({number})")
-            };
-            let tail = format!("{suffix}{extension}");
-            let mut units = tail.encode_utf16().count();
-            let prefix: String = stem
-                .chars()
-                .take_while(|c| {
-                    units += c.len_utf16();
-                    units <= 255
-                })
-                .collect();
-            let candidate = parent.join(format!("{prefix}{tail}"));
+            let candidate = parent.join(crate::naming::bounded_filename(&stem, &extension, number));
             let key = candidate.to_string_lossy();
             if reserved.contains(&key.to_lowercase()) {
                 continue;

@@ -33,14 +33,7 @@ fn system_fonts() -> Arc<resvg::usvg::fontdb::Database> {
 /// `<stem><suffix>.png` in `dir`, or `<stem><suffix> (2).png` and so on when
 /// that name is taken.
 pub fn free_name(dir: &Path, stem: &str, suffix: &str) -> PathBuf {
-    let first = dir.join(format!("{stem}{suffix}.png"));
-    if !first.exists() {
-        return first;
-    }
-    (2..)
-        .map(|n| dir.join(format!("{stem}{suffix} ({n}).png")))
-        .find(|p| !p.exists())
-        .expect("an unused name")
+    crate::naming::free_path(dir, &format!("{stem}{suffix}"), ".png")
 }
 
 /// Draws the SVG at `source` `scale` times its own size into a new PNG at

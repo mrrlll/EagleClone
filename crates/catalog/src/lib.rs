@@ -7,6 +7,7 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 pub mod annotations;
+pub mod audio;
 pub mod cache;
 pub mod capture;
 pub mod collections;
@@ -15,38 +16,39 @@ pub mod colors;
 pub mod documents;
 pub mod duplicates;
 pub mod error;
+#[cfg(windows)]
+pub mod file_clipboard;
+pub mod fonts;
 mod formats;
+mod inbox;
 pub mod jobs;
 pub mod linking;
 pub mod links;
 mod media;
+mod media_tool;
+mod naming;
 pub mod navigation;
 pub mod operations;
-#[cfg(windows)]
-pub mod file_clipboard;
+pub mod plugin_files;
+pub mod plugins;
 pub mod preferences;
 pub mod preview;
 mod recovery;
 mod render_queue;
 pub mod screenshot;
-pub mod plugins;
-pub mod plugin_files;
 pub mod search;
 pub mod selection;
 pub mod sheets;
+pub mod sources;
+mod storage;
+pub mod tag_groups;
 pub mod tags;
 mod text_backups;
 pub mod text_files;
-pub mod trash;
-pub mod tag_groups;
-mod used;
-pub mod sources;
-mod storage;
 mod tracking;
+pub mod trash;
+mod used;
 pub mod video;
-pub mod audio;
-pub mod fonts;
-mod inbox;
 pub mod watch;
 #[derive(Clone, Serialize, Deserialize, Debug, Default, PartialEq, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -416,10 +418,17 @@ impl Catalog {
                     plugins::run_thumbnail(plugin, &source_path, &target, cancelled.as_deref())
                         .map(|(w, h)| (i64::from(w), i64::from(h), None))
                 } else if is_text {
-                    documents::text_thumbnail(&source_path, image_file, &target).map(|(w, h)| (w, h, None))
+                    documents::text_thumbnail(&source_path, image_file, &target)
+                        .map(|(w, h)| (w, h, None))
                 } else if is_sheet {
-                    documents::sheet_thumbnail(&source_path, image_file, &target).map(|(w, h)| (w, h, None))
-                } else if is_audio {audio::thumbnail(&source_path,image_file,&target,cancelled.as_deref()).map(|info|(info.width,info.height,Some(info)))} else if is_font {fonts::thumbnail(image_file,&target).map(|(w,h)|(w,h,None))} else if is_video {
+                    documents::sheet_thumbnail(&source_path, image_file, &target)
+                        .map(|(w, h)| (w, h, None))
+                } else if is_audio {
+                    audio::thumbnail(&source_path, image_file, &target, cancelled.as_deref())
+                        .map(|info| (info.width, info.height, Some(info)))
+                } else if is_font {
+                    fonts::thumbnail(image_file, &target).map(|(w, h)| (w, h, None))
+                } else if is_video {
                     video::thumbnail(&source_path, image_file, &target, cancelled.as_deref())
                         .map(|info| (info.width, info.height, Some(info)))
                 } else {

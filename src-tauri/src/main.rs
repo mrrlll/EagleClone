@@ -20,20 +20,27 @@ fn bridge_job_events(app: &tauri::AppHandle, cat: &Catalog, jobs: &JobManager) {
             let mut ids = std::collections::HashSet::new();
             let mut refresh = false;
             match thumbnails.recv().await {
-                Ok(id) => { ids.insert(id); }
+                Ok(id) => {
+                    ids.insert(id);
+                }
                 Err(RecvError::Lagged(_)) => refresh = true,
                 Err(RecvError::Closed) => break,
             }
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             for _ in 0..4096 {
                 match thumbnails.try_recv() {
-                    Ok(id) => { ids.insert(id); }
+                    Ok(id) => {
+                        ids.insert(id);
+                    }
                     Err(TryRecvError::Lagged(_)) => refresh = true,
                     Err(TryRecvError::Empty | TryRecvError::Closed) => break,
                 }
             }
             let ids: Vec<_> = ids.into_iter().collect();
-            let _ = app.emit("assets-changed", serde_json::json!({ "ids": ids, "refresh": refresh }));
+            let _ = app.emit(
+                "assets-changed",
+                serde_json::json!({ "ids": ids, "refresh": refresh }),
+            );
         }
     });
 }
@@ -42,20 +49,19 @@ fn command_error(error: impl Into<anyhow::Error>) -> AppError {
     AppError::from(error.into())
 }
 
+mod autostart;
 mod clipboard_capture;
 mod plugin_host;
 mod plugin_runtime;
 mod screenshot_capture;
+mod sync;
 mod tray;
-mod autostart;
 #[tauri::command]
 async fn prepare_screen_capture(
     cat: State<'_, SharedCatalog>,
     window: tauri::WebviewWindow,
 ) -> Result<catalog::screenshot::ScreenDraft, AppError> {
-    screenshot_capture::prepare(&cat, window)
-        .await
-        .map_err(command_error)
+    Ok(screenshot_capture::prepare(&cat, window).await?)
 }
 /// 環境設定 → スクリーンショット → 自動的に「Screenshot」タグを追加.
 /// The image is already saved and listed, so a failure here is only a warning.
@@ -96,9 +102,7 @@ async fn save_screen_capture(
     rect: catalog::screenshot::CaptureRect,
     path: String,
 ) -> Result<catalog::capture::SavedCapture, AppError> {
-    let saved = screenshot_capture::save(&cat, &id, rect, std::path::Path::new(&path))
-        .await
-        .map_err(command_error)?;
+    let saved = screenshot_capture::save(&cat, &id, rect, std::path::Path::new(&path)).await?;
     tag_capture(&cat, &jobs, &saved).await;
     if let Err(error) = jobs.submit(JobRequest::Changes {
         paths: vec![saved.path.clone()],
@@ -111,7 +115,7 @@ async fn save_screen_capture(
 async fn pending_capture_records(
     cat: State<'_, SharedCatalog>,
 ) -> Result<Vec<catalog::capture::PendingCapture>, AppError> {
-    cat.pending_capture_records().await.map_err(command_error)
+    Ok(cat.pending_capture_records().await?)
 }
 #[tauri::command]
 async fn retry_capture_record(
@@ -120,10 +124,7 @@ async fn retry_capture_record(
     key: String,
     confirm_legacy: bool,
 ) -> Result<catalog::capture::SavedCapture, AppError> {
-    let saved = cat
-        .retry_capture_record(&key, confirm_legacy)
-        .await
-        .map_err(command_error)?;
+    let saved = cat.retry_capture_record(&key, confirm_legacy).await?;
     if let Err(error) = jobs.submit(JobRequest::Changes {
         paths: vec![saved.path.clone()],
     }) {
@@ -133,16 +134,14 @@ async fn retry_capture_record(
 }
 #[tauri::command]
 async fn forget_capture_record(cat: State<'_, SharedCatalog>, key: String) -> Result<(), AppError> {
-    cat.forget_capture_record(&key).await.map_err(command_error)
+    Ok(cat.forget_capture_record(&key).await?)
 }
 #[tauri::command]
 async fn choose_capture_destination(
     app: tauri::AppHandle,
     filename: String,
 ) -> Result<Option<String>, AppError> {
-    clipboard_capture::destination(app, filename)
-        .await
-        .map_err(command_error)
+    Ok(clipboard_capture::destination(app, filename).await?)
 }
 mod collector_setup;
 
@@ -150,9 +149,7 @@ mod collector_setup;
 async fn prepare_clipboard_capture(
     cat: State<'_, SharedCatalog>,
 ) -> Result<catalog::capture::ClipboardDraft, AppError> {
-    clipboard_capture::prepare(&cat)
-        .await
-        .map_err(command_error)
+    Ok(clipboard_capture::prepare(&cat).await?)
 }
 #[tauri::command]
 async fn discard_clipboard_capture(id: String) {
@@ -165,9 +162,7 @@ async fn save_clipboard_capture(
     id: String,
     path: String,
 ) -> Result<catalog::capture::SavedCapture, AppError> {
-    let saved = clipboard_capture::save(&cat, &id, std::path::Path::new(&path))
-        .await
-        .map_err(command_error)?;
+    let saved = clipboard_capture::save(&cat, &id, std::path::Path::new(&path)).await?;
     tag_capture(&cat, &jobs, &saved).await;
     if let Err(error) = jobs.submit(JobRequest::Changes {
         paths: vec![saved.path.clone()],
@@ -183,7 +178,7 @@ async fn recover_capture_imports(
     cat: State<'_, SharedCatalog>,
     jobs: State<'_, Arc<JobManager>>,
 ) -> Result<catalog::capture::CaptureRecovery, AppError> {
-    let report = cat.recover_captures().await.map_err(command_error)?;
+    let report = cat.recover_captures().await?;
     if !report.paths.is_empty() {
         if let Err(error) = jobs.submit(JobRequest::Changes {
             paths: report.paths.clone(),
@@ -200,16 +195,13 @@ async fn collector_entries(
     asset_id: Option<String>,
     offset: i64,
 ) -> Result<catalog::collector::CollectorPage, AppError> {
-    cat.collector_entries(asset_id.as_deref(), offset)
-        .await
-        .map_err(command_error)
+    Ok(cat.collector_entries(asset_id.as_deref(), offset).await?)
 }
 #[tauri::command]
 async fn collector_folder(cat: State<'_, SharedCatalog>) -> Result<Option<String>, AppError> {
     Ok(cat
         .collector_folder()
-        .await
-        .map_err(command_error)?
+        .await?
         .map(|p| p.to_string_lossy().to_string()))
 }
 #[tauri::command]
@@ -217,15 +209,15 @@ async fn set_collector_folder(
     cat: State<'_, SharedCatalog>,
     path: String,
 ) -> Result<String, AppError> {
-    cat.set_collector_folder(&path).await.map_err(command_error)
+    Ok(cat.set_collector_folder(&path).await?)
 }
 #[tauri::command]
 async fn retry_collector(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
-    cat.retry_collector(&id).await.map_err(command_error)
+    Ok(cat.retry_collector(&id).await?)
 }
 #[tauri::command]
 async fn discard_collector(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
-    cat.discard_collector(&id).await.map_err(command_error)
+    Ok(cat.discard_collector(&id).await?)
 }
 #[tauri::command]
 async fn open_collector_page(
@@ -234,7 +226,7 @@ async fn open_collector_page(
     id: String,
 ) -> Result<(), AppError> {
     use tauri_plugin_opener::OpenerExt;
-    let url = cat.collector_page_url(&id).await.map_err(command_error)?;
+    let url = cat.collector_page_url(&id).await?;
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(command_error)
@@ -262,9 +254,7 @@ async fn setup_browser_collector(
     cat: State<'_, SharedCatalog>,
     uninstall: bool,
 ) -> Result<String, AppError> {
-    collector_setup::setup(&cat.directory, uninstall)
-        .await
-        .map_err(command_error)
+    Ok(collector_setup::setup(&cat.directory, uninstall).await?)
 }
 
 use catalog::jobs::{JobInfo, JobManager, JobRequest};
@@ -276,9 +266,7 @@ async fn annotation_layers(
     asset_id: String,
     offset: i64,
 ) -> Result<catalog::annotations::AnnotationPage, AppError> {
-    cat.annotation_layers(&asset_id, offset)
-        .await
-        .map_err(command_error)
+    Ok(cat.annotation_layers(&asset_id, offset).await?)
 }
 #[tauri::command]
 async fn annotation_layer(
@@ -286,9 +274,7 @@ async fn annotation_layer(
     asset_id: String,
     id: String,
 ) -> Result<catalog::annotations::AnnotationLayer, AppError> {
-    cat.annotation_layer(&asset_id, &id)
-        .await
-        .map_err(command_error)
+    Ok(cat.annotation_layer(&asset_id, &id).await?)
 }
 #[tauri::command]
 async fn save_annotation_layer(
@@ -296,9 +282,9 @@ async fn save_annotation_layer(
     layer: catalog::annotations::AnnotationLayer,
     accept_source_change: bool,
 ) -> Result<catalog::annotations::AnnotationLayer, AppError> {
-    cat.save_annotation_layer(layer, accept_source_change)
-        .await
-        .map_err(command_error)
+    Ok(cat
+        .save_annotation_layer(layer, accept_source_change)
+        .await?)
 }
 #[tauri::command]
 async fn delete_annotation_layer(
@@ -307,17 +293,17 @@ async fn delete_annotation_layer(
     id: String,
     revision: u32,
 ) -> Result<(), AppError> {
-    cat.delete_annotation_layer(&asset_id, &id, revision)
-        .await
-        .map_err(command_error)
+    Ok(cat
+        .delete_annotation_layer(&asset_id, &id, revision)
+        .await?)
 }
 #[tauri::command]
 async fn clear_preferences(cat: State<'_, SharedCatalog>) -> Result<(), AppError> {
-    cat.clear_display_preferences().await.map_err(command_error)
+    Ok(cat.clear_display_preferences().await?)
 }
 #[tauri::command]
 async fn ui_state(cat: State<'_, SharedCatalog>, key: String) -> Result<Option<String>, AppError> {
-    cat.ui_state(&key).await.map_err(command_error)
+    Ok(cat.ui_state(&key).await?)
 }
 #[tauri::command]
 async fn save_ui_state(
@@ -325,7 +311,7 @@ async fn save_ui_state(
     key: String,
     value: String,
 ) -> Result<(), AppError> {
-    cat.save_ui_state(&key, &value).await.map_err(command_error)
+    Ok(cat.save_ui_state(&key, &value).await?)
 }
 /// What the 環境設定 screen shows. ログイン時に起動 is read from Windows, so
 /// it is right even when the Run value was changed elsewhere.
@@ -333,7 +319,7 @@ async fn save_ui_state(
 async fn get_settings(
     cat: State<'_, SharedCatalog>,
 ) -> Result<catalog::preferences::AppSettings, AppError> {
-    let mut settings = cat.settings().await.map_err(command_error)?;
+    let mut settings = cat.settings().await?;
     settings.general.autostart = autostart::enabled();
     Ok(settings)
 }
@@ -345,9 +331,9 @@ async fn save_settings(
 ) -> Result<catalog::preferences::AppSettings, AppError> {
     // Windows first: when it refuses, nothing is saved.
     if settings.general.autostart != autostart::enabled() {
-        autostart::set(settings.general.autostart).map_err(command_error)?;
+        autostart::set(settings.general.autostart)?;
     }
-    let saved = cat.save_settings(settings).await.map_err(command_error)?;
+    let saved = cat.save_settings(settings).await?;
     apply_settings(&app, &saved);
     use tauri::Emitter;
     let _ = app.emit("settings-changed", &saved);
@@ -366,27 +352,25 @@ fn apply_settings(app: &tauri::AppHandle, settings: &catalog::preferences::AppSe
 async fn get_preferences(
     cat: State<'_, SharedCatalog>,
 ) -> Result<Option<catalog::preferences::DisplayPreferences>, AppError> {
-    cat.display_preferences().await.map_err(command_error)
+    Ok(cat.display_preferences().await?)
 }
 #[tauri::command]
 async fn save_preferences(
     cat: State<'_, SharedCatalog>,
     preferences: catalog::preferences::DisplayPreferences,
 ) -> Result<(), AppError> {
-    cat.save_display_preferences(preferences)
-        .await
-        .map_err(command_error)
+    Ok(cat.save_display_preferences(preferences).await?)
 }
 #[tauri::command]
 async fn link_review_count(cat: State<'_, SharedCatalog>) -> Result<u32, AppError> {
-    cat.link_review_count().await.map_err(command_error)
+    Ok(cat.link_review_count().await?)
 }
 #[tauri::command]
 async fn link_reviews(
     cat: State<'_, SharedCatalog>,
     offset: i64,
 ) -> Result<LinkReviewPage, AppError> {
-    cat.link_reviews(offset).await.map_err(command_error)
+    Ok(cat.link_reviews(offset).await?)
 }
 #[tauri::command]
 async fn resolve_link_review(
@@ -396,10 +380,7 @@ async fn resolve_link_review(
     choice: LinkChoice,
 ) -> Result<catalog::Asset, AppError> {
     let previous_path = expected.previous.asset.path.clone();
-    let asset = cat
-        .resolve_link_review(expected, choice)
-        .await
-        .map_err(command_error)?;
+    let asset = cat.resolve_link_review(expected, choice).await?;
     if let Err(error) = jobs.submit(JobRequest::Changes {
         paths: vec![previous_path, asset.path.clone()],
     }) {
@@ -411,7 +392,7 @@ async fn resolve_link_review(
 }
 #[tauri::command]
 async fn get_asset(cat: State<'_, SharedCatalog>, id: String) -> Result<catalog::Asset, AppError> {
-    cat.asset(&id).await.map_err(command_error)
+    Ok(cat.asset(&id).await?)
 }
 #[tauri::command]
 async fn open_viewer_window(
@@ -423,14 +404,16 @@ async fn open_viewer_window(
     // On Windows a webview must be built from an async command. Serialize
     // requests so repeated opens cannot race to create the same label.
     let _guard = opening.lock().await;
-    let asset = cat.asset(&asset_id).await.map_err(command_error)?;
+    let asset = cat.asset(&asset_id).await?;
     if asset.missing
         || !(matches!(
             asset.kind,
             catalog::MediaKind::Font | catalog::MediaKind::Document | catalog::MediaKind::Sheet
         ) || asset.path.to_ascii_lowercase().ends_with(".pdf"))
     {
-        return Err(command_error(anyhow::anyhow!("このファイルは別ウィンドウで開けません。")));
+        return Err(command_error(anyhow::anyhow!(
+            "このファイルは別ウィンドウで開けません。"
+        )));
     }
     let safe_id = asset_id
         .chars()
@@ -445,13 +428,14 @@ async fn open_viewer_window(
     let query = tauri::Url::parse_with_params("http://localhost/", [("viewer", &asset_id)])
         .map_err(command_error)?;
     let page = format!("index.html?{}", query.query().unwrap_or_default());
-    let mut builder = tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
-        .title(&asset.name)
-        .inner_size(960.0, 800.0)
-        .decorations(false)
-        .shadow(true)
-        .theme(Some(tauri::Theme::Dark))
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
+            .title(&asset.name)
+            .inner_size(960.0, 800.0)
+            .decorations(false)
+            .shadow(true)
+            .theme(Some(tauri::Theme::Dark))
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     let runtime = app.state::<plugin_runtime::SharedRuntime>();
     if let Some(dir) = runtime.webview_data.lock().unwrap().clone() {
         builder = builder.data_directory(dir);
@@ -467,14 +451,14 @@ async fn asset_palette(
     cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<Vec<catalog::colors::PaletteColor>, AppError> {
-    cat.asset_palette(&id).await.map_err(command_error)
+    Ok(cat.asset_palette(&id).await?)
 }
 #[tauri::command]
 async fn plan_operation(
     cat: State<'_, SharedCatalog>,
     request: OperationRequest,
 ) -> Result<OperationPlan, AppError> {
-    cat.plan_operation(request).await.map_err(command_error)
+    Ok(cat.plan_operation(request).await?)
 }
 #[tauri::command]
 async fn execute_operation(
@@ -482,23 +466,22 @@ async fn execute_operation(
     jobs: State<'_, Arc<JobManager>>,
     id: String,
 ) -> Result<OperationPlan, AppError> {
-    let plan = cat.execute_operation(&id).await.map_err(command_error)?;
+    let plan = cat.execute_operation(&id).await?;
     let paths = if plan.kind == "move" || plan.kind == "copy" {
-        cat.move_change_paths(&id).await.map_err(command_error)?
+        cat.move_change_paths(&id).await?
     } else {
         plan.items.iter().filter_map(|i| i.target.clone()).collect()
     };
-    jobs.submit(JobRequest::Changes { paths })
-        .map_err(command_error)?;
+    jobs.submit(JobRequest::Changes { paths })?;
     Ok(plan)
 }
 #[tauri::command]
 async fn cancel_operation(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
-    cat.cancel_operation(&id).await.map_err(command_error)
+    Ok(cat.cancel_operation(&id).await?)
 }
 #[tauri::command]
 async fn pending_operations(cat: State<'_, SharedCatalog>) -> Result<Vec<OperationPlan>, AppError> {
-    cat.pending_operations().await.map_err(command_error)
+    Ok(cat.pending_operations().await?)
 }
 use catalog::selection::{MetadataPatch, Selection, SelectionSummary};
 #[tauri::command]
@@ -509,10 +492,9 @@ async fn freeze_range(
     target_id: String,
     add_to: Option<Selection>,
 ) -> Result<Selection, AppError> {
-    let result = cat
+    let result = Ok(cat
         .freeze_range(request, anchor_id, target_id, add_to)
-        .await
-        .map_err(command_error);
+        .await?);
     #[cfg(any(debug_assertions, feature = "test-support"))]
     if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
         if let Some(delay) = std::env::var("EAGLECLONE_TEST_RANGE_DELAY_MS")
@@ -537,18 +519,14 @@ async fn selection_summary(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<SelectionSummary, AppError> {
-    cat.selection_summary(&selection)
-        .await
-        .map_err(command_error)
+    Ok(cat.selection_summary(&selection).await?)
 }
 #[tauri::command]
 async fn selection_formats(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<Vec<String>, AppError> {
-    cat.selection_formats(&selection)
-        .await
-        .map_err(command_error)
+    Ok(cat.selection_formats(&selection).await?)
 }
 
 #[tauri::command]
@@ -556,7 +534,7 @@ async fn selection_info(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<catalog::selection::SelectionInfo, AppError> {
-    cat.selection_info(&selection).await.map_err(command_error)
+    Ok(cat.selection_info(&selection).await?)
 }
 
 #[tauri::command]
@@ -565,7 +543,7 @@ async fn selection_format_ids(
     selection: Selection,
     format: String,
 ) -> Result<Vec<String>, AppError> {
-    cat.selection_format_ids(&selection, &format).await.map_err(command_error)
+    Ok(cat.selection_format_ids(&selection, &format).await?)
 }
 
 #[tauri::command]
@@ -575,28 +553,30 @@ async fn set_selection_tag(
     tag: String,
     add: bool,
 ) -> Result<Vec<String>, AppError> {
-    cat.set_selection_tag(&selection, &tag, add).await.map_err(command_error)
+    Ok(cat.set_selection_tag(&selection, &tag, add).await?)
 }
 #[tauri::command]
 async fn selection_preview(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<Vec<catalog::Asset>, AppError> {
-    cat.selection_preview(selection)
-        .await
-        .map_err(command_error)
+    Ok(cat.selection_preview(selection).await?)
 }
 #[tauri::command]
 async fn rate_selection(
-    cat: State<'_, SharedCatalog>, selection: Selection, rating: i32,
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+    rating: i32,
 ) -> Result<Vec<Vec<String>>, AppError> {
-    cat.rate_selection(selection, rating).await.map_err(command_error)
+    Ok(cat.rate_selection(selection, rating).await?)
 }
 #[tauri::command]
 async fn undo_rating(
-    cat: State<'_, SharedCatalog>, expected: i32, previous: Vec<Vec<String>>,
+    cat: State<'_, SharedCatalog>,
+    expected: i32,
+    previous: Vec<Vec<String>>,
 ) -> Result<u32, AppError> {
-    cat.undo_rating(expected, previous).await.map_err(command_error)
+    Ok(cat.undo_rating(expected, previous).await?)
 }
 #[tauri::command]
 async fn update_selection(
@@ -604,36 +584,32 @@ async fn update_selection(
     selection: Selection,
     patch: MetadataPatch,
 ) -> Result<u32, AppError> {
-    cat.update_selection(selection, patch)
-        .await
-        .map_err(command_error)
+    Ok(cat.update_selection(selection, patch).await?)
 }
 #[tauri::command]
 async fn trash_selection(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<Vec<String>, AppError> {
-    cat.trash_selection(selection).await.map_err(command_error)
+    Ok(cat.trash_selection(selection).await?)
 }
 #[tauri::command]
 async fn restore_selection(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<u32, AppError> {
-    cat.restore_selection(selection)
-        .await
-        .map_err(command_error)
+    Ok(cat.restore_selection(selection).await?)
 }
 #[tauri::command]
 async fn purge_selection(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<u32, AppError> {
-    cat.purge_selection(selection).await.map_err(command_error)
+    Ok(cat.purge_selection(selection).await?)
 }
 #[tauri::command]
 async fn empty_trash(cat: State<'_, SharedCatalog>) -> Result<u32, AppError> {
-    cat.empty_trash().await.map_err(command_error)
+    Ok(cat.empty_trash().await?)
 }
 #[tauri::command]
 async fn rename_tag(
@@ -641,11 +617,11 @@ async fn rename_tag(
     from: String,
     to: String,
 ) -> Result<u32, AppError> {
-    cat.rename_tag(from, to).await.map_err(command_error)
+    Ok(cat.rename_tag(from, to).await?)
 }
 #[tauri::command]
 async fn delete_tag(cat: State<'_, SharedCatalog>, name: String) -> Result<u32, AppError> {
-    cat.delete_tag(name).await.map_err(command_error)
+    Ok(cat.delete_tag(name).await?)
 }
 #[tauri::command]
 async fn assign_selection(
@@ -654,34 +630,29 @@ async fn assign_selection(
     selection: Selection,
     remove: bool,
 ) -> Result<u32, AppError> {
-    cat.assign_selection(id, selection, remove)
-        .await
-        .map_err(command_error)
+    Ok(cat.assign_selection(id, selection, remove).await?)
 }
 #[tauri::command]
 async fn leave_inbox(cat: State<'_, SharedCatalog>, selection: Selection) -> Result<u32, AppError> {
-    cat.leave_inbox(selection).await.map_err(command_error)
+    Ok(cat.leave_inbox(selection).await?)
 }
 #[tauri::command]
 async fn font_info(
     cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<catalog::fonts::FontInfo, AppError> {
-    cat.font_info(&id).await.map_err(command_error)
+    Ok(cat.font_info(&id).await?)
 }
 #[tauri::command]
 async fn audio_info(
     cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<catalog::audio::AudioInfo, AppError> {
-    cat.audio_info(&id).await.map_err(command_error)
+    Ok(cat.audio_info(&id).await?)
 }
 #[tauri::command]
-async fn audio_waveform(
-    cat: State<'_, SharedCatalog>,
-    id: String,
-) -> Result<Vec<u8>, AppError> {
-    cat.audio_waveform(&id).await.map_err(command_error)
+async fn audio_waveform(cat: State<'_, SharedCatalog>, id: String) -> Result<Vec<u8>, AppError> {
+    Ok(cat.audio_waveform(&id).await?)
 }
 #[tauri::command]
 async fn create_subfolder(
@@ -690,9 +661,9 @@ async fn create_subfolder(
     name: String,
     unique_name: Option<bool>,
 ) -> Result<catalog::navigation::FolderEntry, AppError> {
-    cat.create_subfolder_with_numbering(parent, name, unique_name.unwrap_or(false))
-        .await
-        .map_err(command_error)
+    Ok(cat
+        .create_subfolder_with_numbering(parent, name, unique_name.unwrap_or(false))
+        .await?)
 }
 /// Renames a real folder, then lets the library follow it (as for a folder
 /// renamed in Explorer) before returning, so the lists show the new paths.
@@ -703,18 +674,13 @@ async fn rename_folder(
     path: String,
     name: String,
 ) -> Result<String, AppError> {
-    let renamed = cat
-        .rename_folder(path.clone(), name)
-        .await
-        .map_err(command_error)?;
+    let renamed = cat.rename_folder(path.clone(), name).await?;
     if renamed == path {
         return Ok(renamed);
     }
-    let id = jobs
-        .submit(JobRequest::Changes {
-            paths: vec![path, renamed.clone()],
-        })
-        .map_err(command_error)?;
+    let id = jobs.submit(JobRequest::Changes {
+        paths: vec![path, renamed.clone()],
+    })?;
     // Large folders keep following in the background after this.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while std::time::Instant::now() < deadline {
@@ -735,7 +701,7 @@ async fn selection_paths(
     cat: State<'_, SharedCatalog>,
     selection: Selection,
 ) -> Result<String, AppError> {
-    cat.selection_paths(selection).await.map_err(command_error)
+    Ok(cat.selection_paths(selection).await?)
 }
 #[tauri::command]
 async fn write_file_clipboard(
@@ -746,24 +712,36 @@ async fn write_file_clipboard(
     cut: bool,
 ) -> Result<catalog::file_clipboard::FileClipboard, AppError> {
     let paths = if let Some(folder) = folder {
-        let folder = cat.validated_folder(folder).await.map_err(command_error)?;
+        let folder = cat.validated_folder(folder).await?;
         vec![folder.to_string_lossy().into_owned()]
     } else if let Some(selection) = selection {
-        cat.selection_paths(selection).await.map_err(command_error)?
-            .lines().filter(|path| !path.is_empty()).map(str::to_owned).collect()
+        cat.selection_paths(selection)
+            .await?
+            .lines()
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned)
+            .collect()
     } else {
         Vec::new()
     };
     let shell: Vec<_> = paths.iter().map(|path| shell_path(path)).collect();
     let owner = window.hwnd().map_err(command_error)?.0 as usize;
-    let sequence = tokio::task::spawn_blocking(move || catalog::file_clipboard::write(owner, &shell, cut))
-        .await.map_err(command_error)?.map_err(command_error)?;
-    Ok(catalog::file_clipboard::FileClipboard { paths, cut, image: false, sequence })
+    let sequence =
+        tokio::task::spawn_blocking(move || catalog::file_clipboard::write(owner, &shell, cut))
+            .await
+            .map_err(command_error)??;
+    Ok(catalog::file_clipboard::FileClipboard {
+        paths,
+        cut,
+        image: false,
+        sequence,
+    })
 }
 #[tauri::command]
 async fn read_file_clipboard() -> Result<catalog::file_clipboard::FileClipboard, AppError> {
-    tokio::task::spawn_blocking(catalog::file_clipboard::read)
-        .await.map_err(command_error)?.map_err(command_error)
+    Ok(tokio::task::spawn_blocking(catalog::file_clipboard::read)
+        .await
+        .map_err(command_error)??)
 }
 #[tauri::command]
 fn file_clipboard_sequence() -> u32 {
@@ -772,8 +750,11 @@ fn file_clipboard_sequence() -> u32 {
 #[tauri::command]
 async fn clear_file_cut(window: tauri::WebviewWindow, sequence: u32) -> Result<(), AppError> {
     let owner = window.hwnd().map_err(command_error)?.0 as usize;
-    tokio::task::spawn_blocking(move || catalog::file_clipboard::clear_cut(owner, sequence))
-        .await.map_err(command_error)?.map_err(command_error)
+    Ok(
+        tokio::task::spawn_blocking(move || catalog::file_clipboard::clear_cut(owner, sequence))
+            .await
+            .map_err(command_error)??,
+    )
 }
 #[tauri::command]
 async fn undo_file_paste(
@@ -781,8 +762,8 @@ async fn undo_file_paste(
     jobs: State<'_, Arc<JobManager>>,
     id: String,
 ) -> Result<(), AppError> {
-    let paths = cat.undo_paste(&id).await.map_err(command_error)?;
-    jobs.submit(JobRequest::Changes { paths }).map_err(command_error)?;
+    let paths = cat.undo_paste(&id).await?;
+    jobs.submit(JobRequest::Changes { paths })?;
     Ok(())
 }
 #[tauri::command]
@@ -792,16 +773,19 @@ async fn paste_registered_files(
     paths: Vec<String>,
     collection_id: Option<String>,
 ) -> Result<(), AppError> {
-    let (asset_ids, paths) = cat.clipboard_membership(paths).await.map_err(command_error)?;
+    let (asset_ids, paths) = cat.clipboard_membership(paths).await?;
     if let Some(id) = collection_id.as_ref().filter(|_| !asset_ids.is_empty()) {
-        cat.assign_collection(id.clone(), asset_ids, false).await.map_err(command_error)?;
+        cat.assign_collection(id.clone(), asset_ids, false).await?;
     }
     if !paths.is_empty() {
         let request = match collection_id {
-            Some(collection_id) => JobRequest::RegisterToCollection { paths, collection_id },
+            Some(collection_id) => JobRequest::RegisterToCollection {
+                paths,
+                collection_id,
+            },
             None => JobRequest::Register { paths },
         };
-        jobs.submit(request).map_err(command_error)?;
+        jobs.submit(request)?;
     }
     Ok(())
 }
@@ -824,8 +808,7 @@ async fn start_file_drag(
 ) -> Result<usize, AppError> {
     let paths: Vec<std::path::PathBuf> = cat
         .selection_paths(selection)
-        .await
-        .map_err(command_error)?
+        .await?
         .split("\r\n")
         .filter(|p| !p.is_empty())
         .map(shell_path)
@@ -892,7 +875,7 @@ async fn open_folder(
     cat: State<'_, SharedCatalog>,
     path: String,
 ) -> Result<(), AppError> {
-    let path = cat.validated_folder(path).await.map_err(command_error)?;
+    let path = cat.validated_folder(path).await?;
     app.opener()
         .open_path(path.to_string_lossy().to_string(), None::<&str>)
         .map_err(command_error)
@@ -902,24 +885,24 @@ async fn list_folders(
     cat: State<'_, SharedCatalog>,
     path: String,
 ) -> Result<Vec<catalog::navigation::FolderEntry>, AppError> {
-    cat.folders(path).await.map_err(command_error)
+    Ok(cat.folders(path).await?)
 }
 #[tauri::command]
 async fn list_tags(
     cat: State<'_, SharedCatalog>,
 ) -> Result<Vec<catalog::navigation::TagEntry>, AppError> {
-    cat.tags().await.map_err(command_error)
+    Ok(cat.tags().await?)
 }
 #[tauri::command]
 async fn navigation_folders(cat: State<'_, SharedCatalog>) -> Result<Vec<String>, AppError> {
-    cat.navigation_folders().await.map_err(command_error)
+    Ok(cat.navigation_folders().await?)
 }
 #[tauri::command]
 async fn related_tags(
     cat: State<'_, SharedCatalog>,
     tags: Vec<String>,
 ) -> Result<Vec<String>, AppError> {
-    cat.related_tags(tags, 12).await.map_err(command_error)
+    Ok(cat.related_tags(tags, 12).await?)
 }
 use tauri_plugin_opener::OpenerExt;
 #[tauri::command]
@@ -929,9 +912,9 @@ async fn preview_info(
     animate: bool,
     page: Option<u32>,
 ) -> Result<catalog::preview::PreviewInfo, AppError> {
-    cat.preview_page_info(&id, animate, page.unwrap_or(0))
-        .await
-        .map_err(command_error)
+    Ok(cat
+        .preview_page_info(&id, animate, page.unwrap_or(0))
+        .await?)
 }
 #[tauri::command]
 async fn open_asset(
@@ -940,41 +923,41 @@ async fn open_asset(
     id: String,
     reveal: bool,
 ) -> Result<(), AppError> {
-    let path = cat.validated_source(&id).await.map_err(command_error)?;
+    let path = cat.validated_source(&id).await?;
     if reveal {
         app.opener().reveal_item_in_dir(path).map_err(command_error)
     } else {
         app.opener()
             .open_path(path.to_string_lossy().to_string(), None::<&str>)
             .map_err(command_error)?;
-        cat.mark_used(&id).await.map_err(command_error)
+        Ok(cat.mark_used(&id).await?)
     }
 }
 #[tauri::command]
 async fn mark_used(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
-    cat.mark_used(&id).await.map_err(command_error)
+    Ok(cat.mark_used(&id).await?)
 }
 #[tauri::command]
 async fn tag_groups(cat: State<'_, SharedCatalog>) -> Result<Vec<TagGroup>, AppError> {
-    cat.tag_groups().await.map_err(command_error)
+    Ok(cat.tag_groups().await?)
 }
 #[tauri::command]
 async fn save_tag_group(
     cat: State<'_, SharedCatalog>,
     group: TagGroup,
 ) -> Result<TagGroup, AppError> {
-    cat.save_tag_group(group).await.map_err(command_error)
+    Ok(cat.save_tag_group(group).await?)
 }
 #[tauri::command]
 async fn reorder_tag_groups(
     cat: State<'_, SharedCatalog>,
     ids: Vec<String>,
 ) -> Result<(), AppError> {
-    cat.reorder_tag_groups(ids).await.map_err(command_error)
+    Ok(cat.reorder_tag_groups(ids).await?)
 }
 #[tauri::command]
 async fn tag_favorites(cat: State<'_, SharedCatalog>) -> Result<Vec<String>, AppError> {
-    cat.tag_favorites().await.map_err(command_error)
+    Ok(cat.tag_favorites().await?)
 }
 #[tauri::command]
 async fn set_tag_favorite(
@@ -982,13 +965,11 @@ async fn set_tag_favorite(
     tags: Vec<String>,
     favorite: bool,
 ) -> Result<(), AppError> {
-    cat.set_tag_favorite(tags, favorite)
-        .await
-        .map_err(command_error)
+    Ok(cat.set_tag_favorite(tags, favorite).await?)
 }
 #[tauri::command]
 async fn delete_tag_group(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
-    cat.delete_tag_group(id).await.map_err(command_error)
+    Ok(cat.delete_tag_group(id).await?)
 }
 #[tauri::command]
 async fn assign_tag_group(
@@ -997,23 +978,21 @@ async fn assign_tag_group(
     tags: Vec<String>,
     remove: bool,
 ) -> Result<(), AppError> {
-    cat.assign_tag_group(id, tags, remove)
-        .await
-        .map_err(command_error)
+    Ok(cat.assign_tag_group(id, tags, remove).await?)
 }
 #[tauri::command]
 async fn read_text_file(
     cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<catalog::text_files::TextFile, AppError> {
-    cat.read_text(&id).await.map_err(command_error)
+    Ok(cat.read_text(&id).await?)
 }
 #[tauri::command]
 async fn list_document_backups(
     cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<Vec<catalog::text_files::DocumentBackup>, AppError> {
-    cat.document_backups(&id).await.map_err(command_error)
+    Ok(cat.document_backups(&id).await?)
 }
 #[tauri::command]
 async fn restore_document_backup(
@@ -1022,7 +1001,9 @@ async fn restore_document_backup(
     version: String,
     revision: String,
 ) -> Result<String, AppError> {
-    cat.restore_document_backup(&id, &version, &revision).await.map_err(command_error)
+    Ok(cat
+        .restore_document_backup(&id, &version, &revision)
+        .await?)
 }
 #[tauri::command]
 async fn write_text_file(
@@ -1031,9 +1012,7 @@ async fn write_text_file(
     text: String,
     revision: Option<String>,
 ) -> Result<String, AppError> {
-    cat.write_text(&id, text, revision)
-        .await
-        .map_err(command_error)
+    Ok(cat.write_text(&id, text, revision).await?)
 }
 #[tauri::command]
 async fn resolve_document_refs(
@@ -1041,16 +1020,14 @@ async fn resolve_document_refs(
     id: String,
     refs: Vec<catalog::links::DocumentRef>,
 ) -> Result<Vec<Option<catalog::links::LinkedAsset>>, AppError> {
-    cat.resolve_document_refs(&id, refs)
-        .await
-        .map_err(command_error)
+    Ok(cat.resolve_document_refs(&id, refs).await?)
 }
 #[tauri::command]
 async fn sheet_open(
     cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<catalog::sheets::SheetBook, AppError> {
-    cat.sheet_open(&id).await.map_err(command_error)
+    Ok(cat.sheet_open(&id).await?)
 }
 #[tauri::command]
 async fn sheet_cells(
@@ -1058,9 +1035,7 @@ async fn sheet_cells(
     session: String,
     range: catalog::sheets::CellRange,
 ) -> Result<Vec<catalog::sheets::SheetCell>, AppError> {
-    cat.sheet_cells(&session, range)
-        .await
-        .map_err(command_error)
+    Ok(cat.sheet_cells(&session, range).await?)
 }
 #[tauri::command]
 async fn sheet_set(
@@ -1069,9 +1044,7 @@ async fn sheet_set(
     sheet: u32,
     edits: Vec<catalog::sheets::CellEdit>,
 ) -> Result<Vec<catalog::sheets::SheetInfo>, AppError> {
-    cat.sheet_set(&session, sheet, edits)
-        .await
-        .map_err(command_error)
+    Ok(cat.sheet_set(&session, sheet, edits).await?)
 }
 #[tauri::command]
 async fn sheet_restructure(
@@ -1079,9 +1052,7 @@ async fn sheet_restructure(
     session: String,
     change: catalog::sheets::Structure,
 ) -> Result<Vec<catalog::sheets::SheetInfo>, AppError> {
-    cat.sheet_restructure(&session, change)
-        .await
-        .map_err(command_error)
+    Ok(cat.sheet_restructure(&session, change).await?)
 }
 #[tauri::command]
 async fn sheet_save(
@@ -1089,7 +1060,7 @@ async fn sheet_save(
     session: String,
     force: bool,
 ) -> Result<String, AppError> {
-    cat.sheet_save(&session, force).await.map_err(command_error)
+    Ok(cat.sheet_save(&session, force).await?)
 }
 #[tauri::command]
 fn sheet_close(cat: State<'_, SharedCatalog>, session: String) {
@@ -1099,13 +1070,13 @@ fn sheet_close(cat: State<'_, SharedCatalog>, session: String) {
 async fn cache_stats(
     cat: State<'_, SharedCatalog>,
 ) -> Result<catalog::cache::CacheStats, AppError> {
-    cat.cache_stats().await.map_err(command_error)
+    Ok(cat.cache_stats().await?)
 }
 #[tauri::command]
 async fn clear_cache(
     cat: State<'_, SharedCatalog>,
 ) -> Result<catalog::cache::CacheStats, AppError> {
-    cat.maintain_cache(0).await.map_err(command_error)
+    Ok(cat.maintain_cache(0).await?)
 }
 #[tauri::command]
 fn list_jobs(jobs: State<'_, Arc<JobManager>>) -> Vec<JobInfo> {
@@ -1113,9 +1084,15 @@ fn list_jobs(jobs: State<'_, Arc<JobManager>>) -> Vec<JobInfo> {
 }
 #[tauri::command]
 fn reveal_job_failure(
-    app: tauri::AppHandle, jobs: State<'_, Arc<JobManager>>, id: String, index: usize,
+    app: tauri::AppHandle,
+    jobs: State<'_, Arc<JobManager>>,
+    id: String,
+    index: usize,
 ) -> Result<(), AppError> {
-    let path = jobs.list().into_iter().find(|job| job.id == id)
+    let path = jobs
+        .list()
+        .into_iter()
+        .find(|job| job.id == id)
         .and_then(|job| job.failures.into_iter().nth(index))
         .filter(|failure| !failure.path.is_empty())
         .map(|failure| std::path::PathBuf::from(failure.path))
@@ -1123,30 +1100,34 @@ fn reveal_job_failure(
     if path.exists() {
         app.opener().reveal_item_in_dir(path).map_err(command_error)
     } else {
-        let parent = path.ancestors().skip(1).find(|parent| parent.is_dir())
+        let parent = path
+            .ancestors()
+            .skip(1)
+            .find(|parent| parent.is_dir())
             .ok_or_else(|| command_error(anyhow::anyhow!("ファイルの場所が見つかりません")))?;
-        app.opener().open_path(parent.to_string_lossy().to_string(), None::<&str>)
+        app.opener()
+            .open_path(parent.to_string_lossy().to_string(), None::<&str>)
             .map_err(command_error)
     }
 }
 #[tauri::command]
 fn cancel_job(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<(), AppError> {
-    jobs.cancel(&id).map_err(command_error)
+    Ok(jobs.cancel(&id)?)
 }
 #[tauri::command]
 fn retry_job(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<String, AppError> {
-    jobs.retry(&id).map_err(command_error)
+    Ok(jobs.retry(&id)?)
 }
 #[tauri::command]
 fn retry_asset_thumbnail(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<String, AppError> {
-    jobs.submit(JobRequest::Refresh { ids: vec![id] }).map_err(command_error)
+    Ok(jobs.submit(JobRequest::Refresh { ids: vec![id] })?)
 }
 #[tauri::command]
 async fn prioritize_assets(
     jobs: State<'_, Arc<JobManager>>,
     ids: Vec<String>,
 ) -> Result<(), AppError> {
-    jobs.prioritize(ids).await.map_err(command_error)
+    Ok(jobs.prioritize(ids).await?)
 }
 #[tauri::command]
 fn recent_duplicates(jobs: State<'_, Arc<JobManager>>, id: String) -> Vec<catalog::Asset> {
@@ -1158,7 +1139,7 @@ fn duplicate_page(
     id: String,
     offset: u32,
 ) -> Result<catalog::duplicates::DuplicatePage, AppError> {
-    jobs.duplicate_page(&id, offset).map_err(command_error)
+    Ok(jobs.duplicate_page(&id, offset)?)
 }
 #[tauri::command]
 async fn search_assets(
@@ -1166,37 +1147,35 @@ async fn search_assets(
     request: SearchRequest,
     known_total: Option<i64>,
 ) -> Result<Page, AppError> {
-    cat.search_with_total(request, known_total).await.map_err(command_error)
+    Ok(cat.search_with_total(request, known_total).await?)
 }
 #[tauri::command]
 async fn thumbnail_updates(
     cat: State<'_, SharedCatalog>,
     ids: Vec<String>,
 ) -> Result<Vec<catalog::search::ThumbnailUpdate>, AppError> {
-    cat.thumbnail_updates(ids).await.map_err(command_error)
+    Ok(cat.thumbnail_updates(ids).await?)
 }
 #[tauri::command]
 async fn collections(cat: State<'_, SharedCatalog>) -> Result<Vec<Collection>, AppError> {
-    cat.collections().await.map_err(command_error)
+    Ok(cat.collections().await?)
 }
 #[tauri::command]
 async fn collection_counts(
     cat: State<'_, SharedCatalog>,
 ) -> Result<Vec<CollectionCount>, AppError> {
-    cat.collection_counts().await.map_err(command_error)
+    Ok(cat.collection_counts().await?)
 }
 #[tauri::command]
 async fn count_assets(cat: State<'_, SharedCatalog>, filter: Filter) -> Result<i64, AppError> {
-    cat.count(&filter).await.map_err(command_error)
+    Ok(cat.count(&filter).await?)
 }
 #[tauri::command]
 async fn asset_collections(
     cat: State<'_, SharedCatalog>,
     asset_id: String,
 ) -> Result<Vec<Collection>, AppError> {
-    cat.asset_collections(&asset_id)
-        .await
-        .map_err(command_error)
+    Ok(cat.asset_collections(&asset_id).await?)
 }
 #[tauri::command]
 async fn save_collection(
@@ -1204,9 +1183,9 @@ async fn save_collection(
     collection: Collection,
     unique_name: Option<bool>,
 ) -> Result<Collection, AppError> {
-    cat.save_collection_with_numbering(collection, unique_name.unwrap_or(false))
-        .await
-        .map_err(command_error)
+    Ok(cat
+        .save_collection_with_numbering(collection, unique_name.unwrap_or(false))
+        .await?)
 }
 #[tauri::command]
 async fn rename_collection(
@@ -1214,7 +1193,7 @@ async fn rename_collection(
     id: String,
     name: String,
 ) -> Result<(), AppError> {
-    cat.rename_collection(id, name).await.map_err(command_error)
+    Ok(cat.rename_collection(id, name).await?)
 }
 #[tauri::command]
 async fn assign_collection(
@@ -1223,17 +1202,15 @@ async fn assign_collection(
     asset_ids: Vec<String>,
     remove: bool,
 ) -> Result<(), AppError> {
-    cat.assign_collection(id, asset_ids, remove)
-        .await
-        .map_err(command_error)
+    Ok(cat.assign_collection(id, asset_ids, remove).await?)
 }
 #[tauri::command]
 async fn delete_collection(cat: State<'_, SharedCatalog>, id: String) -> Result<(), AppError> {
-    cat.delete_collection(id).await.map_err(command_error)
+    Ok(cat.delete_collection(id).await?)
 }
 #[tauri::command]
 fn find_duplicates(jobs: State<'_, Arc<JobManager>>) -> Result<String, AppError> {
-    jobs.submit(JobRequest::Duplicates).map_err(command_error)
+    Ok(jobs.submit(JobRequest::Duplicates)?)
 }
 #[tauri::command]
 async fn query_assets(
@@ -1242,11 +1219,11 @@ async fn query_assets(
     offset: i64,
     source: Option<String>,
 ) -> Result<Page, AppError> {
-    cat.query(text, offset, source).await.map_err(command_error)
+    Ok(cat.query(text, offset, source).await?)
 }
 #[tauri::command]
 async fn sources(cat: State<'_, SharedCatalog>) -> Result<Vec<Source>, AppError> {
-    cat.sources().await.map_err(command_error)
+    Ok(cat.sources().await?)
 }
 #[tauri::command]
 async fn register_sources(
@@ -1255,17 +1232,20 @@ async fn register_sources(
     collection_id: Option<String>,
 ) -> Result<String, AppError> {
     let request = match collection_id {
-        Some(collection_id) => JobRequest::RegisterToCollection { paths, collection_id },
+        Some(collection_id) => JobRequest::RegisterToCollection {
+            paths,
+            collection_id,
+        },
         None => JobRequest::Register { paths },
     };
-    jobs.submit(request).map_err(command_error)
+    Ok(jobs.submit(request)?)
 }
 #[tauri::command]
 async fn source_removal(
     cat: State<'_, SharedCatalog>,
     path: String,
 ) -> Result<catalog::sources::SourceRemoval, AppError> {
-    cat.source_removal(&path).await.map_err(command_error)
+    Ok(cat.source_removal(&path).await?)
 }
 #[tauri::command]
 async fn remove_source(
@@ -1290,14 +1270,17 @@ async fn remove_source(
             "フォルダの読み込み中は参照元を外せません。完了してからもう一度お試しください",
         ));
     }
-    let removed = cat.remove_source(&path).await.map_err(command_error)?;
+    let removed = cat.remove_source(&path).await?;
     use tauri::Emitter;
-    let _ = app.emit("assets-changed", serde_json::json!({ "ids": [], "refresh": true }));
+    let _ = app.emit(
+        "assets-changed",
+        serde_json::json!({ "ids": [], "refresh": true }),
+    );
     Ok(removed)
 }
 #[tauri::command]
 fn rescan(jobs: State<'_, Arc<JobManager>>) -> Result<String, AppError> {
-    jobs.submit(JobRequest::Rescan).map_err(command_error)
+    Ok(jobs.submit(JobRequest::Rescan)?)
 }
 #[tauri::command]
 async fn update_metadata(
@@ -1308,9 +1291,7 @@ async fn update_metadata(
     note: String,
     rating: i64,
 ) -> Result<(), AppError> {
-    cat.update(id, name, tags, note, rating)
-        .await
-        .map_err(command_error)
+    Ok(cat.update(id, name, tags, note, rating).await?)
 }
 /// Plugin windows may call `plugin_call` and nothing else of the app.
 fn guard_plugins(

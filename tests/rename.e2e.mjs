@@ -11,7 +11,6 @@ import { studies, withApp } from "./support/app.mjs";
 await withApp(
   "rename",
   {
-    port: 4551,
     build: (folder) =>
       new Map([
         ...studies(folder, 2),

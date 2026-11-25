@@ -8,7 +8,6 @@ const defaultName = "新しいフォルダー";
 await withApp(
   "create-explorer-folder",
   {
-    port: 4583,
     build: (folder) => studies(join(folder, "Second source folder"), 1),
   },
   async ({ browser, check, ipc, originals, run }) => {

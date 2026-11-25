@@ -22,7 +22,6 @@ const svg = (fill) =>
 await withApp(
   "explorer-split",
   {
-    port: 4581,
     build: (root) =>
       new Map([
         [join(root, left, leftImage), svg("#c58b71")],

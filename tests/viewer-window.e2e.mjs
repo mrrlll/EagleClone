@@ -5,7 +5,6 @@ import { outlinedPdf, studies, twoPagePdf, withApp } from "./support/app.mjs";
 await withApp(
   "viewer-window",
   {
-    port: 4571,
     build: (folder) =>
       new Map([
         ...studies(join(folder, "資料"), 1),

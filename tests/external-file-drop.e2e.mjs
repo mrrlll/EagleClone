@@ -1,3 +1,4 @@
+import { operationDialog } from "./support/ui.mjs";
 import assert from "node:assert/strict";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,7 +7,6 @@ import { studies, withApp } from "./support/app.mjs";
 await withApp(
   "external-file-drop",
   {
-    port: 4587,
     build: async (root) => {
       await mkdir(join(root, "Archive"));
       await mkdir(join(root, "Other"));
@@ -44,7 +44,7 @@ await withApp(
     const pane = (id) => browser.$(`[data-explorer-pane="${id}"]`);
     const canvas = (id = "primary") => pane(id).$(".canvas");
     const card = () => pane("primary").$('[aria-label="Archiveを開く"]');
-    const dialog = () => browser.$(".operation-dialog");
+    const dialog = () => operationDialog(browser);
     const save = (name) => browser.saveScreenshot(join(run, name));
 
     async function emit(type, element, paths) {

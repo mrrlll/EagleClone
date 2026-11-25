@@ -1,3 +1,4 @@
+import { operationDialog } from "./support/ui.mjs";
 import assert from "node:assert/strict";
 import { access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,7 +7,6 @@ import { studies, withApp } from "./support/app.mjs";
 await withApp(
   "subfolder-drop",
   {
-    port: 4585,
     build: async (root) => {
       await mkdir(join(root, "Archive"));
       await mkdir(join(root, "Other", "Inbox"), { recursive: true });
@@ -28,7 +28,7 @@ await withApp(
       pane(id).$(`.subfolder-card[aria-label="${name}を開く"]`);
     const tile = (asset) =>
       pane("primary").$(`.tile[data-asset-id="${asset.id}"]`);
-    const dialog = () => browser.$(".operation-dialog");
+    const dialog = () => operationDialog(browser);
     const save = (file) => browser.saveScreenshot(join(run, file));
     const wait = (condition, timeoutMsg) =>
       browser.waitUntil(condition, { timeout: 10000, timeoutMsg });

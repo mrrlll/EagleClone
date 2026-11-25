@@ -6,7 +6,6 @@ import { fixture, outlinedPdf, studies, withApp } from "./support/app.mjs";
 await withApp(
   "media-viewer-layout",
   {
-    port: 4575,
     build: async (folder) =>
       new Map([
         ...studies(folder, 1),

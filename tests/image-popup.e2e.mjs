@@ -12,7 +12,6 @@ const popupTitle = (browser) =>
 await withApp(
   "image-popup",
   {
-    port: 4513,
     build: async (folder) =>
       new Map([
         ...studies(folder, 12),

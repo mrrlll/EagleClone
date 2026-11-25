@@ -4,9 +4,11 @@
 import { runFolder } from "./run-folder.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { remote } from "webdriverio";
+import { ports } from "./ports.mjs";
+import { clearAndType } from "./ui.mjs";
 
 export const root = resolve(import.meta.dirname, "../..");
 
@@ -32,6 +34,22 @@ export function studies(folder, count = 24) {
     );
   }
   return files;
+}
+
+/** Four related SVGs, including one in a nested child folder. */
+export function referenceStudies(sources) {
+  const originals = new Map();
+  for (let i = 0; i < 4; i++) {
+    const path =
+      i === 3
+        ? join(sources, "Child", "Nested.svg")
+        : join(sources, `Study-${i}.svg`);
+    const bytes = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="300"><rect width="240" height="300" fill="${["#a7bbba", "#bc9d8b", "#8d9baf", "#b9ae93"][i]}"/><circle cx="120" cy="140" r="70" fill="#354952"/></svg>`,
+    );
+    originals.set(path, bytes);
+  }
+  return originals;
 }
 
 /** A two-page PDF with a nested outline: "Chapter one" › "Second section". */
@@ -99,168 +117,223 @@ export const fixture = (name) =>
   readFile(join(root, "crates/catalog/tests/fixtures", name));
 
 /**
- * Runs `body` against a fresh app whose library has `files` (path → bytes,
- * under `originals`) registered. `build(originals)` returns that map.
- * Checks are listed with `check(...)`; originals must come out unchanged.
+ * Runs `body` against a fresh app. `build(originals)` returns the original
+ * paths and bytes. They are registered by default and checked after `body`.
+ * Use `register: false` to manage registration in the test, and
+ * `autoOpen: false` when setup must happen before opening the window.
  */
-export async function withApp(name, { port, build }, body) {
-  const run = await runFolder(`${name}-`);
-  const data = join(run, "library");
-  const originals = join(run, "Studio Studies");
-  await mkdir(data);
-  await mkdir(originals);
-  const files = await build(originals);
-  for (const [path, bytes] of files) {
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes);
-  }
-  const driver = spawn(
-    join(process.env.USERPROFILE, ".cargo/bin/tauri-driver.exe"),
-    [
-      "--port",
-      String(port),
-      "--native-port",
-      String(port + 1),
-      "--native-driver",
-      join(root, "target/webdriver/msedgedriver.exe"),
-    ],
-    {
-      windowsHide: true,
-      env: { ...process.env, EAGLECLONE_TEST_DATA_DIR: data },
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  let log = "";
-  driver.stdout.on("data", (v) => (log += v));
-  driver.stderr.on("data", (v) => (log += v));
-  const options = {
-    hostname: "127.0.0.1",
-    port,
-    logLevel: "error",
-    connectionRetryCount: 0,
-    connectionRetryTimeout: 30000,
-    capabilities: {
-      "tauri:options": {
-        application: join(root, "target/debug/eagleclone.exe"),
-      },
-    },
-  };
-  const report = { run, checks: [] };
-  const app = {
-    run,
-    data,
-    originals,
-    files,
-    browser: undefined,
-    check: (text) => report.checks.push(text),
-    async ipc(command, args = {}) {
-      const result = await app.browser.executeAsync(
-        (command, args, done) =>
-          window.__TAURI_INTERNALS__.invoke(command, args).then(
-            (value) => done({ value }),
-            (error) => done({ error: error?.message ?? String(error) }),
-          ),
-        command,
-        args,
-      );
-      if (result.error) throw Error(result.error);
-      return result.value;
-    },
-    async open() {
-      app.browser = await remote(options);
-      await app.browser.$("h1").waitForDisplayed({ timeout: 20000 });
-      return app.browser;
-    },
-    /** Closes the window and starts the app again on the same library. */
-    async restart() {
-      await app.browser.deleteSession();
-      return app.open();
-    },
-    async waitTiles(count) {
-      await app.browser.waitUntil(
-        async () => (await app.browser.$$(".tile img")).length >= count,
-        { timeout: 30000 },
-      );
-    },
-    async search(text) {
-      await app.browser.$(".library-header").moveTo();
-      await app.browser.$('[aria-label="画像を検索"]').setValue(text);
-    },
-    /** Empties the search box (Ctrl+A, Backspace). */
-    async clearSearch() {
-      await app.browser.$('[aria-label="画像を検索"]').click();
-      await app.browser.performActions([
-        {
-          type: "key",
-          id: "clear-search",
-          actions: [
-            { type: "keyDown", value: "" },
-            { type: "keyDown", value: "a" },
-            { type: "keyUp", value: "a" },
-            { type: "keyUp", value: "" },
-            { type: "keyDown", value: "" },
-            { type: "keyUp", value: "" },
-          ],
-        },
-      ]);
-      await app.browser.releaseActions();
-    },
-    /**
-     * Hovers `element` until `ready()` holds: a WebDriver pointer move does
-     * not always register as entering it, so the mouse moves again.
-     */
-    async hoverUntil(element, ready, timeoutMsg) {
-      await app.browser.waitUntil(
-        async () => {
-          await element().moveTo({ xOffset: 4, yOffset: 4 });
-          await element().moveTo();
-          return ready();
-        },
-        { timeout: 8000, interval: 300, timeoutMsg },
-      );
-    },
-  };
-  try {
-    for (let n = 0; n < 100; n++) {
-      try {
-        if ((await fetch(`http://127.0.0.1:${port}/status`)).ok) break;
-      } catch {}
-      await new Promise((r) => setTimeout(r, 100));
+export async function withApp(
+  name,
+  {
+    build = () => new Map(),
+    register = true,
+    originalsName = "Studio Studies",
+    env = {},
+    ready = "h1",
+    autoOpen = true,
+    runPrefix = `${name}-`,
+    binary = join(root, "target/debug/eagleclone.exe"),
+  },
+  body,
+) {
+  const port = ports[name];
+  if (!port) throw Error(`Missing WebDriver port for ${name}`);
+  return withTestRun(runPrefix, async (run, check) => {
+    const data = join(run, "library");
+    const originals = join(run, originalsName);
+    await mkdir(data);
+    await mkdir(originals);
+    const files = await build(originals);
+    for (const [path, bytes] of files) {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, bytes);
     }
-    await app.open();
-    const job = await app.ipc("register_sources", { paths: [originals] });
-    await app.browser.waitUntil(
-      async () => {
-        const state = (await app.ipc("list_jobs")).find((j) => j.id === job);
-        return state && ["completed", "failed"].includes(state.state);
+    let driver;
+    let log = "";
+    let driverError;
+    const options = {
+      hostname: "127.0.0.1",
+      port,
+      logLevel: "error",
+      connectionRetryCount: 0,
+      connectionRetryTimeout: 30000,
+      capabilities: {
+        "tauri:options": {
+          application: resolve(binary),
+        },
       },
-      { timeout: 45000 },
-    );
-    const info = (await app.ipc("list_jobs")).find((j) => j.id === job);
-    assert.equal(info.failure_count, 0);
-    await body(app);
-    assert.deepEqual(
-      await app.browser.$$("[role=alert]").map((e) => e.getText()),
-      [],
-      "no error messages left on screen",
-    );
-    for (const [path, bytes] of files)
-      assert.deepEqual(await readFile(path), bytes);
-    report.checks.push("all generated originals unchanged");
+    };
+    const app = {
+      run,
+      data,
+      originals,
+      files,
+      browser: undefined,
+      check,
+      async ipc(command, args = {}) {
+        const result = await app.browser.executeAsync(
+          (command, args, done) =>
+            window.__TAURI_INTERNALS__.invoke(command, args).then(
+              (value) => done({ value }),
+              (error) => done({ error: error?.message ?? String(error) }),
+            ),
+          command,
+          args,
+        );
+        if (result.error) throw Error(result.error);
+        return result.value;
+      },
+      async open() {
+        if (!driver) {
+          driver = spawn(
+            process.env.TAURI_DRIVER ??
+              join(process.env.USERPROFILE, ".cargo/bin/tauri-driver.exe"),
+            [
+              "--port",
+              String(port),
+              "--native-port",
+              String(port + 1),
+              "--native-driver",
+              join(root, "target/webdriver/msedgedriver.exe"),
+            ],
+            {
+              windowsHide: true,
+              env: {
+                ...process.env,
+                ...(typeof env === "function" ? env({ run, data }) : env),
+                EAGLECLONE_TEST_DATA_DIR: data,
+              },
+              stdio: ["ignore", "pipe", "pipe"],
+            },
+          );
+          driver.stdout.on("data", (v) => (log += v));
+          driver.stderr.on("data", (v) => (log += v));
+          driver.on("error", (error) => {
+            driverError = error;
+          });
+          await waitForDriver(port, () => {
+            if (driverError) throw driverError;
+            if (driver.exitCode !== null) throw Error(`Driver stopped: ${log}`);
+          });
+        }
+        app.browser = await remote(options);
+        if (ready)
+          await app.browser.$(ready).waitForDisplayed({ timeout: 20000 });
+        return app.browser;
+      },
+      async close() {
+        if (!app.browser) return;
+        const browser = app.browser;
+        app.browser = undefined;
+        await browser.deleteSession();
+      },
+      /** Closes the window and starts the app again on the same library. */
+      async restart() {
+        await app.close();
+        return app.open();
+      },
+      async waitTiles(count) {
+        await app.browser.waitUntil(
+          async () => (await app.browser.$$(".tile img")).length >= count,
+          { timeout: 30000 },
+        );
+      },
+      async search(text) {
+        await app.browser.$(".library-header").moveTo();
+        await app.browser.$('[aria-label="画像を検索"]').setValue(text);
+      },
+      /** Empties the search box (Ctrl+A, Backspace). */
+      async clearSearch() {
+        await clearAndType(
+          app.browser,
+          app.browser.$('[aria-label="画像を検索"]'),
+        );
+      },
+      /**
+       * Hovers `element` until `ready()` holds: a WebDriver pointer move does
+       * not always register as entering it, so the mouse moves again.
+       */
+      async hoverUntil(element, ready, timeoutMsg) {
+        await app.browser.waitUntil(
+          async () => {
+            await element().moveTo({ xOffset: 4, yOffset: 4 });
+            await element().moveTo();
+            return ready();
+          },
+          { timeout: 8000, interval: 300, timeoutMsg },
+        );
+      },
+    };
+    try {
+      if (autoOpen) await app.open();
+      if (register) {
+        const job = await app.ipc("register_sources", { paths: [originals] });
+        await app.browser.waitUntil(
+          async () => {
+            const state = (await app.ipc("list_jobs")).find(
+              (j) => j.id === job,
+            );
+            return state && ["completed", "failed"].includes(state.state);
+          },
+          { timeout: 45000 },
+        );
+        const info = (await app.ipc("list_jobs")).find((j) => j.id === job);
+        assert.equal(info.failure_count, 0);
+      }
+      await body(app);
+      if (app.browser)
+        assert.deepEqual(
+          await app.browser.$$("[role=alert]").map((e) => e.getText()),
+          [],
+          "no error messages left on screen",
+        );
+      for (const [path, bytes] of files)
+        assert.deepEqual(await readFile(path), bytes);
+      if (files.size) check("all generated originals unchanged");
+    } catch (error) {
+      if (app.browser)
+        await app.browser
+          .saveScreenshot(join(run, "failure.png"))
+          .catch(() => {});
+      throw error;
+    } finally {
+      await app.close().catch(() => {});
+      driver?.kill();
+      await writeFile(join(run, "driver.log"), log);
+    }
+  });
+}
+
+export async function withTestRun(prefix, body) {
+  const run = await runFolder(prefix);
+  const report = { run, checks: [] };
+  try {
+    await body(run, (text) => report.checks.push(text));
     report.status = "passed";
     console.log(JSON.stringify(report));
   } catch (error) {
     report.status = "failed";
     report.error = String(error);
-    if (app.browser)
-      await app.browser
-        .saveScreenshot(join(run, "failure.png"))
-        .catch(() => {});
     throw error;
   } finally {
     await writeFile(join(run, "report.json"), JSON.stringify(report, null, 2));
-    await writeFile(join(run, "driver.log"), log);
-    if (app.browser) await app.browser.deleteSession().catch(() => {});
-    driver.kill();
   }
+}
+
+export async function waitForDriver(port, check = () => {}) {
+  for (let n = 0; n < 150; n++) {
+    check();
+    try {
+      if (
+        (
+          await fetch(`http://127.0.0.1:${port}/status`, {
+            signal: AbortSignal.timeout(1000),
+          })
+        ).ok
+      )
+        return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw Error(`WebDriver did not listen on port ${port}`);
 }

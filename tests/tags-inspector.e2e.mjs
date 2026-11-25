@@ -9,7 +9,7 @@ const editors = ".inspector .metadata-editor, .inspector .multi-inspector";
 
 await withApp(
   "tags-inspector",
-  { port: 4511, build: (folder) => studies(folder, 12) },
+  { build: (folder) => studies(folder, 12) },
   async (app) => {
     const browser = app.browser;
     const { ipc, run } = app;

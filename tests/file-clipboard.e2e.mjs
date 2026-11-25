@@ -1,3 +1,4 @@
+import { operationDialog } from "./support/ui.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { access, mkdir, writeFile } from "node:fs/promises";
@@ -13,7 +14,6 @@ const powershell = (script, fixture) =>
   );
 
 await withApp("file-clipboard", {
-  port: 4591,
   build: async (root) => {
     await mkdir(join(root, "B"));
     return new Map([
@@ -36,7 +36,7 @@ await withApp("file-clipboard", {
   const row = (name) => tree().$("button=" + name);
   const canvas = () => browser.$(".canvas");
   const tile = (item) => browser.$(`.tile[data-asset-id="${item.id}"]`);
-  const dialog = () => browser.$(".operation-dialog");
+  const dialog = () => operationDialog(browser);
   const key = (name) => browser.keys(["Control", name]);
   const menuItem = (label) => browser.$(".catalog-context-menu")
     .$(`.//button[.//span[@class="context-label" and text()="${label}"]]`);

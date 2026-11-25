@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
+import { Tabs } from "./Tabs";
 import type { Asset } from "./generated/Asset";
 const sizes = [12, 18, 24, 36, 48, 60, 72, 96];
 export default function FontReader({
@@ -96,22 +97,18 @@ export default function FontReader({
           外部アプリで開く
         </button>
       </div>
-      <div className="font-tabs" role="tablist" aria-label="フォントの表示">
-        {[
-          ["preview", "プレビュー"],
-          ["waterfall", "サイズ比較"],
-          ["glyphs", "文字一覧"],
-          ["info", "情報"],
-        ].map(([key, label]) => (
-          <button
-            role="tab"
-            aria-selected={tab === key}
-            key={key}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </button>
-        ))}
+      <Tabs
+        className="font-tabs"
+        label="フォントの表示"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: "preview", label: "プレビュー" },
+          { id: "waterfall", label: "サイズ比較" },
+          { id: "glyphs", label: "文字一覧" },
+          { id: "info", label: "情報" },
+        ]}
+      >
         <span />
         <button
           className="font-theme"
@@ -121,7 +118,7 @@ export default function FontReader({
         >
           Aa
         </button>
-      </div>
+      </Tabs>
       {(error || query.error) && (
         <p role="alert" className="error">
           {error || String(query.error)}

@@ -2,6 +2,7 @@ import { queryKeys } from "../queryKeys";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { Icon } from "../Icon";
+import { TreeLabel } from "../TreeRow";
 import { FolderSymbol } from "../folderAppearance";
 import type { Collection } from "../generated/Collection";
 import { useSmartFolderDialog } from "./dialogStore";
@@ -55,10 +56,11 @@ export function SmartFolderPanel({
             onContextMenu={(event) => onContextMenu(event, c)}
           >
             <FolderSymbol id={`collection:${c.id}`} fallback="settings" />
-            <span className="collection-title">{c.name}</span>
-            <small className="folder-count">
-              {showCounts && counts.get(c.id)?.toLocaleString()}
-            </small>
+            <TreeLabel
+              name={c.name}
+              count={counts.get(c.id)}
+              showCount={showCounts}
+            />
           </DropButton>
           <button
             className="collection-row-action"

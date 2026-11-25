@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
+import { Tabs } from "../Tabs";
 import { isCommandPaletteShortcut } from "../CommandPalette";
 import { invoke } from "../ipc";
 import type { PluginInfo } from "../generated/PluginInfo";
@@ -127,18 +128,12 @@ export function PluginToolbar({
               <Icon name="close" />
             </button>
           </div>
-          <div className="plugin-tabs" role="tablist">
-            {tabs.map((t) => (
-              <button
-                key={t}
-                role="tab"
-                aria-selected={tab === t}
-                onClick={() => setTab(t)}
-              >
-                {categoryLabels[t]}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            className="plugin-tabs"
+            value={tab}
+            onChange={setTab}
+            items={tabs.map((t) => ({ id: t, label: categoryLabels[t] }))}
+          />
           <ul className="plugin-panel-list">
             {shown.map((plugin) => (
               <li key={plugin.manifest.id}>

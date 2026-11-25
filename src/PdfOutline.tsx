@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { Icon } from "./Icon";
+import { TreeChevron } from "./TreeRow";
 
 export type OutlineEntry = Awaited<
   ReturnType<PDFDocumentProxy["getOutline"]>
@@ -203,10 +203,7 @@ export function PdfOutline({
                   toggle(id, !open);
                 }}
               >
-                <Icon
-                  name="chevron"
-                  style={{ transform: open ? "rotate(90deg)" : undefined }}
-                />
+                <TreeChevron open={open} />
               </span>
             ) : (
               <span className="outline-indent" />

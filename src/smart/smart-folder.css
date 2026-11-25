@@ -25,6 +25,9 @@
 }
 .smart-dialog .smart-description {
   margin: calc(-1 * var(--space-1)) 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-m);
+  line-height: 1.7;
 }
 .smart-rules {
   min-height: 96px;

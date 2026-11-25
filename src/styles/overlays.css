@@ -39,8 +39,7 @@
   font-size: 14px;
   font-weight: var(--weight-label);
 }
-.operation-dialog > p,
-.smart-dialog .smart-description {
+.operation-dialog > p {
   margin: 0 0 var(--space-3);
   color: var(--fg-muted);
   font-size: var(--text-m);

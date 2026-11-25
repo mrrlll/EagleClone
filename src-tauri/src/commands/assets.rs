@@ -1,0 +1,102 @@
+use crate::*;
+
+#[tauri::command]
+pub(crate) async fn link_review_count(cat: State<'_, SharedCatalog>) -> Result<u32, AppError> {
+    Ok(cat.link_review_count().await?)
+}
+#[tauri::command]
+pub(crate) async fn link_reviews(
+    cat: State<'_, SharedCatalog>,
+    offset: i64,
+) -> Result<LinkReviewPage, AppError> {
+    Ok(cat.link_reviews(offset).await?)
+}
+#[tauri::command]
+pub(crate) async fn resolve_link_review(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    expected: LinkReview,
+    choice: LinkChoice,
+) -> Result<catalog::Asset, AppError> {
+    let previous_path = expected.previous.asset.path.clone();
+    let asset = cat.resolve_link_review(expected, choice).await?;
+    if let Err(error) = jobs.submit(JobRequest::Changes {
+        paths: vec![previous_path, asset.path.clone()],
+    }) {
+        jobs.warning(format!(
+            "参照の確認は反映しました。画像の再読込を再試行してください: {error}"
+        ));
+    }
+    Ok(asset)
+}
+#[tauri::command]
+pub(crate) async fn get_asset(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<catalog::Asset, AppError> {
+    Ok(cat.asset(&id).await?)
+}
+#[tauri::command]
+pub(crate) async fn open_viewer_window(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    opening: State<'_, tokio::sync::Mutex<()>>,
+    asset_id: String,
+) -> Result<(), AppError> {
+    // On Windows a webview must be built from an async command. Serialize
+    // requests so repeated opens cannot race to create the same label.
+    let _guard = opening.lock().await;
+    let asset = cat.asset(&asset_id).await?;
+    if asset.missing
+        || !(matches!(
+            asset.kind,
+            catalog::MediaKind::Font | catalog::MediaKind::Document | catalog::MediaKind::Sheet
+        ) || asset.path.to_ascii_lowercase().ends_with(".pdf"))
+    {
+        return Err(command_error(anyhow::anyhow!(
+            "このファイルは別ウィンドウで開けません。"
+        )));
+    }
+    let safe_id = asset_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>();
+    let label = format!("viewer-{safe_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        window.show().map_err(command_error)?;
+        window.unminimize().map_err(command_error)?;
+        return window.set_focus().map_err(command_error);
+    }
+    let query = tauri::Url::parse_with_params("http://localhost/", [("viewer", &asset_id)])
+        .map_err(command_error)?;
+    let page = format!("index.html?{}", query.query().unwrap_or_default());
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
+            .title(&asset.name)
+            .inner_size(960.0, 800.0)
+            .decorations(false)
+            .shadow(true)
+            .theme(Some(tauri::Theme::Dark))
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    let runtime = app.state::<plugin_runtime::SharedRuntime>();
+    builder = crate::windows::with_shared_webview_data(builder, &runtime);
+    let window = builder.build().map_err(command_error)?;
+    if let Ok(settings) = cat.settings().await {
+        let _ = window.set_zoom(f64::from(settings.general.zoom) / 100.0);
+    }
+    Ok(())
+}
+#[tauri::command]
+pub(crate) async fn asset_palette(
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) -> Result<Vec<catalog::colors::PaletteColor>, AppError> {
+    Ok(cat.asset_palette(&id).await?)
+}
+#[tauri::command]
+pub(crate) async fn plan_operation(
+    cat: State<'_, SharedCatalog>,
+    request: OperationRequest,
+) -> Result<OperationPlan, AppError> {
+    Ok(cat.plan_operation(request).await?)
+}

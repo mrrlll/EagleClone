@@ -267,7 +267,7 @@
 }
 
 /* Group header「＋」picker (docs/reference/eagle-tag-group-add-picker.png) */
-.tag-picker {
+.tag-group-picker {
   position: fixed;
   z-index: 60;
   width: 240px;
@@ -278,8 +278,9 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow-popover);
+  overflow: hidden;
 }
-.tag-picker-search {
+.tag-group-picker-search {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -287,23 +288,26 @@
   border-bottom: 1px solid var(--border);
   color: var(--fg-muted);
 }
-.tag-picker-search .icon {
+.tag-group-picker-search > .icon {
+  flex: none;
   width: 14px;
   height: 14px;
+  color: var(--fg-muted);
 }
-.tag-picker-search input {
+.tag-group-picker-search input {
   flex: 1;
   min-width: 0;
   padding: 0;
   background: transparent;
   border: 0;
   outline: 0;
+  font-size: var(--text-l);
 }
-.tag-picker-list {
+.tag-group-picker-list {
   overflow: auto;
   padding: var(--space-1);
 }
-.tag-picker-list button {
+.tag-group-picker-list button {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -315,15 +319,15 @@
   border-radius: var(--radius-s);
   text-align: left;
 }
-.tag-picker-list button:hover:not(:disabled) {
+.tag-group-picker-list button:hover:not(:disabled) {
   background: var(--accent);
   color: var(--fg-on-accent);
 }
-.tag-picker-list button small {
+.tag-group-picker-list button small {
   color: inherit;
   opacity: 0.7;
 }
-.tag-picker-list p {
+.tag-group-picker-list p {
   margin: 0;
   padding: var(--space-2);
   color: var(--fg-muted);

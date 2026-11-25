@@ -1,6 +1,7 @@
 import { queryKeys } from "../queryKeys";
 import { useEffect, useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog, FieldError, useSubmit } from "../AppDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import type { Collection } from "../generated/Collection";
@@ -217,8 +218,7 @@ export function SmartFolderDialog({
     const rows = toRows(collection?.filter ?? initial);
     return rows.items.length ? rows : { ...rows, items: [newRow("name")] };
   });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, run } = useSubmit();
   const tags = useQuery({
     queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
@@ -251,10 +251,8 @@ export function SmartFolderDialog({
     enabled: !problem,
     retry: false,
   });
-  async function save() {
-    setBusy(true);
-    setError("");
-    try {
+  function save() {
+    return run(async () => {
       const saved = await invoke("save_collection", {
         collection: {
           id: collection?.id ?? "",
@@ -270,100 +268,80 @@ export function SmartFolderDialog({
       );
       onSaved(saved);
       onClose();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
+    <AppDialog
+      onClose={onClose}
+      busy={busy}
+      className="smart-dialog"
+      aria-describedby={undefined}
+      onInteractOutside={(e) => e.preventDefault()}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content
-          className="smart-dialog"
-          aria-describedby={undefined}
-          onInteractOutside={(e) => e.preventDefault()}
-        >
-          <Dialog.Title>
-            {collection ? "スマートフォルダを編集" : "新しいスマートフォルダ"}
-          </Dialog.Title>
-          <Dialog.Close
-            className="dialog-x"
-            aria-label="閉じる"
-            disabled={busy}
-          >
-            ×
-          </Dialog.Close>
-          <form
-            onSubmit={(e) => {
+      <Dialog.Title>
+        {collection ? "スマートフォルダを編集" : "新しいスマートフォルダ"}
+      </Dialog.Title>
+      <Dialog.Close className="dialog-x" aria-label="閉じる" disabled={busy}>
+        ×
+      </Dialog.Close>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!problem && !busy) void save();
+        }}
+      >
+        <label className="smart-name">
+          スマートフォルダ名
+          <input
+            autoFocus
+            required
+            maxLength={256}
+            placeholder="スマートフォルダ名"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <p className="smart-description">
+          スマートフォルダは、条件に一致するファイルを自動で集めます。条件はあとから変更できます。
+        </p>
+        <div
+          className="smart-rules"
+          onKeyDown={(e) => {
+            // Enter while editing a rule should not save a half-built folder.
+            if (e.key === "Enter" && e.target instanceof HTMLInputElement)
               e.preventDefault();
-              if (!problem && !busy) void save();
-            }}
+          }}
+        >
+          <GroupEditor
+            group={group}
+            onChange={setGroup}
+            tags={tagNames}
+            folders={folders}
+          />
+        </div>
+        <FieldError message={error} />
+        <footer className="smart-footer">
+          <span className="smart-count" role="status">
+            {problem
+              ? problem
+              : count.isError
+                ? `条件を確認してください: ${String(count.error)}`
+                : count.data == null || settled !== filter
+                  ? "件数を確認しています…"
+                  : `一致するファイル ${count.data.toLocaleString()} 件`}
+          </span>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || !!problem || !name.trim()}
           >
-            <label className="smart-name">
-              スマートフォルダ名
-              <input
-                autoFocus
-                required
-                maxLength={256}
-                placeholder="スマートフォルダ名"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <p className="smart-description">
-              スマートフォルダは、条件に一致するファイルを自動で集めます。条件はあとから変更できます。
-            </p>
-            <div
-              className="smart-rules"
-              onKeyDown={(e) => {
-                // Enter while editing a rule should not save a half-built folder.
-                if (e.key === "Enter" && e.target instanceof HTMLInputElement)
-                  e.preventDefault();
-              }}
-            >
-              <GroupEditor
-                group={group}
-                onChange={setGroup}
-                tags={tagNames}
-                folders={folders}
-              />
-            </div>
-            {error && (
-              <p role="alert" className="error">
-                {error}
-              </p>
-            )}
-            <footer className="smart-footer">
-              <span className="smart-count" role="status">
-                {problem
-                  ? problem
-                  : count.isError
-                    ? `条件を確認してください: ${String(count.error)}`
-                    : count.data == null || settled !== filter
-                      ? "件数を確認しています…"
-                      : `一致するファイル ${count.data.toLocaleString()} 件`}
-              </span>
-              <button
-                type="submit"
-                className="primary"
-                disabled={busy || !!problem || !name.trim()}
-              >
-                {busy ? "保存中…" : collection ? "保存" : "フォルダの作成"}
-              </button>
-              <button type="button" disabled={busy} onClick={onClose}>
-                キャンセル
-              </button>
-            </footer>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            {busy ? "保存中…" : collection ? "保存" : "フォルダの作成"}
+          </button>
+          <button type="button" disabled={busy} onClick={onClose}>
+            キャンセル
+          </button>
+        </footer>
+      </form>
+    </AppDialog>
   );
 }

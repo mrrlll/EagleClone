@@ -7,6 +7,7 @@ import {
   type Ref,
 } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { AppDialog } from "./AppDialog";
 import { Icon } from "./Icon";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "./ipc";
@@ -151,149 +152,142 @@ export function ScreenshotCapture({ ref }: { ref?: Ref<() => void> }) {
   }
   useImperativeHandle(ref, () => () => void capture());
   return (
-    <Dialog.Root open={open} onOpenChange={close}>
-      <Dialog.Trigger asChild>
+    <AppDialog
+      open={open}
+      onOpen={() => close(true)}
+      onClose={() => close(false)}
+      busy={busy}
+      trigger={
         <button type="button" role="menuitem" onClick={() => void capture()}>
           <Icon name="camera" />
           {screenshotCaptureLabel}
         </button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content
-          className="operation-dialog screenshot-dialog"
-          onEscapeKeyDown={(event) => {
-            if (busy) event.preventDefault();
-          }}
-          onPointerDownOutside={(event) => {
-            if (busy) event.preventDefault();
-          }}
-        >
-          <Dialog.Title>スクリーンショットを収集</Dialog.Title>
-          <Dialog.Description>
-            アプリを一時的に隠して画面を撮影します。撮影画像をドラッグして範囲を選び、PNGとして保存できます。
-          </Dialog.Description>
-          {busy && <p role="status">処理しています…</p>}
-          {message && (
-            <p role="status" className="capture-message">
-              {message}
-            </p>
-          )}
-          {draft && (
-            <>
-              <div className="screen-preview-outer">
-                <div
-                  className="screen-preview"
-                  style={{
-                    width: `min(100%, ${(52 * draft.width) / draft.height}vh)`,
-                  }}
-                  onPointerDown={(event) => {
-                    if (busy || event.button !== 0) return;
-                    event.preventDefault();
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    start.current = point(event);
-                    update(event);
-                  }}
-                  onPointerMove={update}
-                  onPointerUp={(event) => {
-                    update(event);
-                    start.current = null;
-                    if (event.currentTarget.hasPointerCapture(event.pointerId))
-                      event.currentTarget.releasePointerCapture(
-                        event.pointerId,
-                      );
-                  }}
-                  onPointerCancel={() => {
-                    start.current = null;
-                  }}
-                  onLostPointerCapture={() => {
-                    start.current = null;
-                  }}
-                >
-                  <img
-                    ref={image}
-                    src={convertFileSrc(draft.preview_path)}
-                    alt="撮影した画面。ドラッグして保存範囲を選択"
-                    draggable={false}
-                  />
-                  <div
-                    className="screen-selection"
-                    style={{
-                      left: `${(rect.x / draft.width) * 100}%`,
-                      top: `${(rect.y / draft.height) * 100}%`,
-                      width: `${(rect.width / draft.width) * 100}%`,
-                      height: `${(rect.height / draft.height) * 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="screen-coordinates">
-                {(
-                  [
-                    ["x", "左"],
-                    ["y", "上"],
-                    ["width", "幅"],
-                    ["height", "高さ"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key}>
-                    {label}
-                    <input
-                      type="number"
-                      disabled={busy}
-                      aria-label={`撮影範囲の${label}`}
-                      min={key === "width" || key === "height" ? 1 : 0}
-                      step={1}
-                      value={rect[key]}
-                      onChange={(event) =>
-                        setRect(
-                          bounded(
-                            { ...rect, [key]: Number(event.target.value) },
-                            draft.width,
-                            draft.height,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-              <small>
-                {draft.width.toLocaleString()} × {draft.height.toLocaleString()}{" "}
-                px の画面から {rect.width.toLocaleString()} ×{" "}
-                {rect.height.toLocaleString()} px を保存 ·
-                撮影画像は5分間保持します
-              </small>
-            </>
-          )}
-          <div className="collection-actions">
-            <button disabled={busy || !draft} onClick={() => void save()}>
-              選択範囲をPNGで保存
-            </button>
-            <button disabled={busy} onClick={() => void capture()}>
-              撮り直す
-            </button>
-            {draft && (
-              <button
-                disabled={busy}
-                onClick={() =>
-                  setRect({
-                    x: 0,
-                    y: 0,
-                    width: draft.width,
-                    height: draft.height,
-                  })
-                }
-              >
-                画面全体を選ぶ
-              </button>
-            )}
-            <Dialog.Close asChild>
-              <button disabled={busy}>閉じる</button>
-            </Dialog.Close>
+      }
+      className="operation-dialog screenshot-dialog"
+      onPointerDownOutside={(event) => {
+        if (busy) event.preventDefault();
+      }}
+    >
+      <Dialog.Title>スクリーンショットを収集</Dialog.Title>
+      <Dialog.Description>
+        アプリを一時的に隠して画面を撮影します。撮影画像をドラッグして範囲を選び、PNGとして保存できます。
+      </Dialog.Description>
+      {busy && <p role="status">処理しています…</p>}
+      {message && (
+        <p role="status" className="capture-message">
+          {message}
+        </p>
+      )}
+      {draft && (
+        <>
+          <div className="screen-preview-outer">
+            <div
+              className="screen-preview"
+              style={{
+                width: `min(100%, ${(52 * draft.width) / draft.height}vh)`,
+              }}
+              onPointerDown={(event) => {
+                if (busy || event.button !== 0) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                start.current = point(event);
+                update(event);
+              }}
+              onPointerMove={update}
+              onPointerUp={(event) => {
+                update(event);
+                start.current = null;
+                if (event.currentTarget.hasPointerCapture(event.pointerId))
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+              }}
+              onPointerCancel={() => {
+                start.current = null;
+              }}
+              onLostPointerCapture={() => {
+                start.current = null;
+              }}
+            >
+              <img
+                ref={image}
+                src={convertFileSrc(draft.preview_path)}
+                alt="撮影した画面。ドラッグして保存範囲を選択"
+                draggable={false}
+              />
+              <div
+                className="screen-selection"
+                style={{
+                  left: `${(rect.x / draft.width) * 100}%`,
+                  top: `${(rect.y / draft.height) * 100}%`,
+                  width: `${(rect.width / draft.width) * 100}%`,
+                  height: `${(rect.height / draft.height) * 100}%`,
+                }}
+              />
+            </div>
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          <div className="screen-coordinates">
+            {(
+              [
+                ["x", "左"],
+                ["y", "上"],
+                ["width", "幅"],
+                ["height", "高さ"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  type="number"
+                  disabled={busy}
+                  aria-label={`撮影範囲の${label}`}
+                  min={key === "width" || key === "height" ? 1 : 0}
+                  step={1}
+                  value={rect[key]}
+                  onChange={(event) =>
+                    setRect(
+                      bounded(
+                        { ...rect, [key]: Number(event.target.value) },
+                        draft.width,
+                        draft.height,
+                      ),
+                    )
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <small>
+            {draft.width.toLocaleString()} × {draft.height.toLocaleString()} px
+            の画面から {rect.width.toLocaleString()} ×{" "}
+            {rect.height.toLocaleString()} px を保存 · 撮影画像は5分間保持します
+          </small>
+        </>
+      )}
+      <div className="collection-actions">
+        <button disabled={busy || !draft} onClick={() => void save()}>
+          選択範囲をPNGで保存
+        </button>
+        <button disabled={busy} onClick={() => void capture()}>
+          撮り直す
+        </button>
+        {draft && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              setRect({
+                x: 0,
+                y: 0,
+                width: draft.width,
+                height: draft.height,
+              })
+            }
+          >
+            画面全体を選ぶ
+          </button>
+        )}
+        <Dialog.Close asChild>
+          <button disabled={busy}>閉じる</button>
+        </Dialog.Close>
+      </div>
+    </AppDialog>
   );
 }

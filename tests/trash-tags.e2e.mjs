@@ -308,7 +308,7 @@ await withApp(
         (await browser.$(".tag-group-description").getText()) === "紙の資料",
     );
     await browser.$('[aria-label="グループにタグを追加"]').click();
-    const picker = await browser.$(".tag-picker");
+    const picker = await browser.$(".tag-group-picker");
     await picker.waitForDisplayed();
     await picker.$("button*=poster").click();
     await waitRows(["poster 2"], "added from the picker");

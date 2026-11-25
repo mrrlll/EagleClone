@@ -18,7 +18,7 @@ export type ExplorerDisplay = Pick<
   "view" | "size" | "sort" | "descending"
 >;
 
-export const explorerPaneIds = ["primary", "secondary"] as const;
+const explorerPaneIds = ["primary", "secondary"] as const;
 export type ExplorerPaneId = (typeof explorerPaneIds)[number];
 export type ExplorerEdge = "top" | "bottom" | "left" | "right" | "center";
 
@@ -38,7 +38,7 @@ export interface ExplorerPaneState {
   folderPick: ReturnType<typeof createFolderPick>;
 }
 
-export interface ExplorerSplit {
+interface ExplorerSplit {
   direction: "row" | "column";
   // The panes array stores their order. Share is the first pane's percentage.
   share: number;

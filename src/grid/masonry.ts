@@ -1,6 +1,6 @@
 export type { ViewMode } from "../generated/ViewMode";
 
-export interface MasonryCell {
+interface MasonryCell {
   index: number;
   lane: number;
   left: number;
@@ -10,7 +10,7 @@ export interface MasonryCell {
   imageHeight: number;
 }
 
-export interface MasonryLayout {
+interface MasonryLayout {
   cells: MasonryCell[];
   columns: number;
   height: number;

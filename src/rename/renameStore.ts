@@ -4,7 +4,7 @@ import { useFolderAppearance } from "../folderAppearance";
 import { useFolderCovers } from "../folderCovers";
 import { useFolderSubfolders } from "../folderSubfolders";
 
-export type RenameRequest =
+type RenameRequest =
   | { kind: "file"; asset: Asset }
   | { kind: "folder"; path: string };
 

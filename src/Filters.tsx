@@ -1,6 +1,6 @@
 import type { Filter } from "./generated/Filter";
 type Group = Extract<Filter, { kind: "all" | "any" }>;
-export const emptyFilter: Group = { kind: "all", rules: [] };
+const emptyFilter: Group = { kind: "all", rules: [] };
 const names: Record<string, string> = {
   text: "文字",
   tag: "タグ",

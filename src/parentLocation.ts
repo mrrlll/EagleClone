@@ -1,7 +1,7 @@
 import type { Collection } from "./generated/Collection";
 import type { LibraryLocation } from "./app/useLibraryLocation";
 
-export type ParentTarget =
+type ParentTarget =
   | { kind: "folder"; path: string; child: string }
   | { kind: "collection"; collection: Collection };
 

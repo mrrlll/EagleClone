@@ -21,7 +21,7 @@ export const refKey = (ref: DocumentRef) => `${ref.kind}:${ref.target}`;
 export const isWebTarget = (target: string) =>
   /^[a-z][a-z0-9+.-]+:/i.test(target.trim()) && !/^file:/i.test(target.trim());
 
-export const refsLoaded = StateEffect.define<Map<string, LinkedAsset | null>>();
+const refsLoaded = StateEffect.define<Map<string, LinkedAsset | null>>();
 export const refField = StateField.define<ReadonlyMap<string, LinkedAsset | null>>({
   create: () => new Map(),
   update(value, tr) {
@@ -32,8 +32,8 @@ export const refField = StateField.define<ReadonlyMap<string, LinkedAsset | null
 });
 
 /** `[[target|alias]]` and `![[target]]`, outside code. */
-export const wikilinkPattern = /(!?)\[\[([^[\]\n]+?)\]\]/g;
-export interface Wikilink {
+const wikilinkPattern = /(!?)\[\[([^[\]\n]+?)\]\]/g;
+interface Wikilink {
   from: number;
   to: number;
   embed: boolean;
@@ -46,7 +46,7 @@ export interface Wikilink {
   labelFrom: number;
   labelTo: number;
 }
-export function inCode(state: EditorState, pos: number) {
+function inCode(state: EditorState, pos: number) {
   for (let node: ReturnType<typeof syntaxTree>["topNode"] | null = syntaxTree(state).resolveInner(pos, 1); node; node = node.parent)
     if (/^(InlineCode|FencedCode|CodeBlock|CodeText)$/.test(node.name)) return true;
   return false;

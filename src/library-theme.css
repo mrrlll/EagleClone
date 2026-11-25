@@ -297,24 +297,6 @@ summary {
   border-bottom: 1px solid var(--line);
 }
 
-.app .selection-toolbar {
-  min-height: 31px;
-  padding: 3px 16px;
-  border-color: var(--line);
-  background: var(--bg-control);
-  color: var(--fg-secondary);
-  gap: 8px;
-}
-.selection-toolbar > span {
-  margin-right: auto;
-  font-size: 11px;
-}
-.app .selection-toolbar button {
-  font-size: 10px;
-  padding: 3px 6px;
-  background: transparent;
-  border-color: var(--border-strong);
-}
 .app .advanced {
   padding: 0 16px;
   border-bottom: 1px solid var(--border-subtle);
@@ -571,9 +553,6 @@ summary {
 @media (max-width: 1000px) {
   .toolbar-status {
     max-width: 40px;
-  }
-  .selection-toolbar {
-    gap: 4px;
   }
 }
 

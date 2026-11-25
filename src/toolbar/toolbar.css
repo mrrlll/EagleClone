@@ -149,8 +149,7 @@
 
 /* Drop-down panels opened from the toolbar. */
 .library-menu-content,
-.view-menu-content,
-.filter-menu-content {
+.view-menu-content {
   position: absolute;
   z-index: 25;
   top: 34px;
@@ -170,13 +169,7 @@
 .view-menu-content {
   width: 220px;
 }
-.filter-menu-content {
-  width: min(480px, calc(100vw - 60px));
-  max-height: 70vh;
-  overflow: auto;
-}
 .library-header .library-menu-content button,
-.library-header .filter-menu-content button,
 .library-header .sort-direction {
   display: block;
   width: auto;
@@ -185,14 +178,8 @@
   color: var(--fg);
   text-align: left;
 }
-.library-header .filter-menu-content button,
 .library-header .sort-direction {
   background: var(--bg-control);
-}
-.library-header .filter-menu-content .save-smart-folder {
-  margin-top: var(--space-2);
-  color: var(--accent-hover);
-  background: transparent;
 }
 .menu-caption {
   display: block;
@@ -220,12 +207,6 @@
 .sort-controls select {
   flex: 1;
   min-width: 0;
-}
-.filter-menu-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-2);
 }
 
 .app > main {

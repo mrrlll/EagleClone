@@ -38,7 +38,7 @@ import {
 import { tags } from "@lezer/highlight";
 import { livePreview, type LinkHandlers } from "./markdown/livePreview";
 
-export type DocumentFormat = "markdown" | "json" | "text";
+type DocumentFormat = "markdown" | "json" | "text";
 export function documentFormat(path: string): DocumentFormat {
   if (/\.(md|markdown)$/i.test(path)) return "markdown";
   if (/\.json$/i.test(path)) return "json";

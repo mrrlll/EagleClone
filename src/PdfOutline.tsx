@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 export type OutlineEntry = Awaited<
   ReturnType<PDFDocumentProxy["getOutline"]>
 >[number];
-export type OutlineDestination = NonNullable<OutlineEntry["dest"]>;
+type OutlineDestination = NonNullable<OutlineEntry["dest"]>;
 
 type OutlineNode = {
   id: string;

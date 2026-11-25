@@ -24,7 +24,7 @@ export function isSelected(
     selection.ranges.some((r) => index >= r.start && index <= r.end)
   );
 }
-export function mergeRanges(ranges: SelectionRange[]): SelectionRange[] {
+function mergeRanges(ranges: SelectionRange[]): SelectionRange[] {
   const result: SelectionRange[] = [];
   for (const range of [...ranges].sort((a, b) => a.start - b.start)) {
     const last = result.at(-1);

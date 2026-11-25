@@ -9,10 +9,10 @@ import type { Asset } from "../generated/Asset";
  * the outer pages of plugin windows. Plugin files are only on their own
  * origins (`pluginOrigin`).
  */
-export const PLUGIN_ORIGIN = "http://plugin.localhost";
+const PLUGIN_ORIGIN = "http://plugin.localhost";
 
 /** A plugin's own origin, as the app serves it (FNV-1a of the id). */
-export function pluginOrigin(id: string) {
+function pluginOrigin(id: string) {
   let hash = 0xcbf29ce484222325n;
   for (const byte of new TextEncoder().encode(id))
     hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);

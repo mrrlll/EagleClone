@@ -4,7 +4,7 @@ import { studies, withApp } from "./support/app.mjs";
 
 await withApp(
   "inspector-annotations",
-  { port: 4524, build: (folder) => studies(folder, 3) },
+  { build: (folder) => studies(folder, 3) },
   async (app) => {
     const { browser, ipc } = app;
     await app.waitTiles(3);

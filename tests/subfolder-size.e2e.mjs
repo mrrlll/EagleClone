@@ -4,9 +4,8 @@ import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
 
 await withApp(
-  "subfolder-size-after",
+  "subfolder-size",
   {
-    port: 4591,
     build: async (root) => {
       await mkdir(join(root, "Long folder name"));
       await mkdir(join(root, "Empty"));

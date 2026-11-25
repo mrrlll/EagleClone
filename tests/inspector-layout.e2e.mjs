@@ -3,7 +3,7 @@ import { studies, withApp } from "./support/app.mjs";
 
 await withApp(
   "inspector-layout",
-  { port: 4523, build: (folder) => studies(folder, 4) },
+  { build: (folder) => studies(folder, 4) },
   async (app) => {
     const { browser } = app;
     await app.waitTiles(4);

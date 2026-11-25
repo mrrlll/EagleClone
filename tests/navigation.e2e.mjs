@@ -11,7 +11,6 @@ const title = ".location-title strong";
 await withApp(
   "navigation",
   {
-    port: 4515,
     build: (folder) => {
       const files = studies(folder, 12);
       // One exact copy for the duplicate check, one file in a subfolder.

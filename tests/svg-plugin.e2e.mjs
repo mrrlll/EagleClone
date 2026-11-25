@@ -1,3 +1,4 @@
+import { waitToast } from "./support/ui.mjs";
 // The built-in SVG plugin in the real app: turned on in the plugin center,
 // its inspector panel (size, colours), its viewer (zoom, background, source,
 // Escape), and its right-click items (copy the code, export PNGs, tidy the
@@ -39,7 +40,6 @@ const clipboard = () =>
 await withApp(
   "svg-plugin",
   {
-    port: 4561,
     build: (folder) =>
       new Map([
         ...studies(folder, 2),
@@ -53,13 +53,7 @@ await withApp(
     const logo = (await all()).find((a) => a.name === "logo.svg");
     const tile = () => browser.$(`.tile[data-asset-id="${logo.id}"]`);
     const toast = () => browser.$(".toast");
-    const toastSays = (text, timeoutMsg) =>
-      browser.waitUntil(
-        async () =>
-          (await toast().isExisting()) &&
-          (await toast().getText()).includes(text),
-        { timeout: 20000, timeoutMsg },
-      );
+    const toastSays = (text, timeoutMsg) => waitToast(browser, toast, text, timeoutMsg);
 
     // Off at first: SVG opens in the app's own preview, as before.
     await browser.$('[aria-label="プラグイン"]').click();

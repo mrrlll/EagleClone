@@ -31,7 +31,7 @@ removeRunValue();
 try {
   await withApp(
     "settings",
-    { port: 4531, build: (folder) => studies(folder, 6) },
+    { build: (folder) => studies(folder, 6) },
     async (app) => {
       let { browser } = app;
       const { ipc, run } = app;

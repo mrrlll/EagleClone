@@ -8,7 +8,6 @@ import { outlinedPdf, studies, withApp } from "./support/app.mjs";
 await withApp(
   "pdf-reader",
   {
-    port: 4517,
     build: (folder) =>
       new Map([
         ...studies(folder, 4),

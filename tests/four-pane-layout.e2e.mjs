@@ -5,7 +5,6 @@ import { outlinedPdf, withApp } from "./support/app.mjs";
 await withApp(
   "four-pane-layout",
   {
-    port: 4573,
     build: (folder) =>
       new Map([
         [join(folder, "01 最初.txt"), Buffer.from("First reader file")],

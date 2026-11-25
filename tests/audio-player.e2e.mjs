@@ -30,7 +30,6 @@ function wav(seconds, frequency) {
 await withApp(
   "audio-player",
   {
-    port: 4593,
     build: (folder) =>
       new Map([
         [join(folder, "01 Long A.wav"), wav(40, 220)],

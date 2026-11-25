@@ -1,3 +1,4 @@
+import { waitToast } from "./support/ui.mjs";
 // Plugins in the real app: the plugin center and toolbar panel, a window
 // plugin run from a file's menu (and kept from the app's own commands, other
 // plugins' files and storage, other sites and other windows), a permission it lacks, a service that follows
@@ -328,7 +329,6 @@ function zip(entries) {
 await withApp(
   "plugins",
   {
-    port: 4519,
     build: (folder) => {
       const files = studies(folder, 4);
       files.set(join(folder, "photo.demo"), png);
@@ -508,13 +508,7 @@ await withApp(
     const firstId = svgs[0].id;
     const menu = () => browser.$(".catalog-context-menu");
     const toast = () => browser.$(".toast");
-    const toastSays = (text, timeoutMsg) =>
-      browser.waitUntil(
-        async () =>
-          (await toast().isExisting()) &&
-          (await toast().getText()).includes(text),
-        { timeout: 20000, timeoutMsg },
-      );
+    const toastSays = (text, timeoutMsg) => waitToast(browser, toast, text, timeoutMsg);
     const pluginMenu = async (id) => {
       await tile(id).click({ button: "right" });
       await menu().$("button*=プラグイン").click();

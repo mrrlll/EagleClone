@@ -50,8 +50,8 @@ pub(crate) fn raster(
         "avif" => "mov",
         _ => anyhow::bail!("この形式には対応していません"),
     };
-    let info = crate::video::information(&crate::video::run(
-        Command::new(crate::video::tool("ffprobe")?)
+    let info = crate::video::information(&crate::media_tool::probe_json(
+        Command::new(crate::media_tool::tool("ffprobe")?)
             .args([
                 "-v",
                 "error",
@@ -70,17 +70,15 @@ pub(crate) fn raster(
                 "-i",
             ])
             .arg(source),
-        Duration::from_secs(15),
         cancel,
-        1024 * 1024,
     )?)?;
     let scale = format!(
         "scale={}:{}:force_original_aspect_ratio=decrease",
         info.width.min(edge as i64),
         info.height.min(edge as i64)
     );
-    let bytes = crate::video::run(
-        Command::new(crate::video::tool("ffmpeg")?)
+    let bytes = crate::media_tool::run(
+        Command::new(crate::media_tool::tool("ffmpeg")?)
             .args([
                 "-v",
                 "error",
@@ -167,8 +165,8 @@ mod tests {
         let png = dir.path().join("input.png");
         image::RgbImage::from_pixel(16, 12, image::Rgb([40, 160, 100])).save(&png)?;
         let avif = dir.path().join("透明でない画像.avif");
-        crate::video::run(
-            Command::new(crate::video::tool("ffmpeg")?)
+        crate::media_tool::run(
+            Command::new(crate::media_tool::tool("ffmpeg")?)
                 .args(["-v", "error", "-nostdin", "-i"])
                 .arg(&png)
                 .args([

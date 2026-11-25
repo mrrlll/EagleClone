@@ -11,6 +11,7 @@
 use crate::{
     command_error,
     plugin_host::{registry, SharedPlugins},
+    sync::lock,
 };
 use anyhow::Context;
 use catalog::{
@@ -53,10 +54,6 @@ impl Runtime {
             ..Default::default()
         })
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -677,7 +674,7 @@ pub async fn run_plugin(
     } else {
         Page::Service
     };
-    let window = open_page(&app, &plugin, page, page == Page::Window).map_err(command_error)?;
+    let window = open_page(&app, &plugin, page, page == Page::Window)?;
     deliver(&app, window.label(), json!({"type": "run", "menu": menu}));
     Ok(())
 }
@@ -760,9 +757,10 @@ pub fn open_plugin_devtools(app: tauri::AppHandle, id: String) -> Result<(), App
 }
 
 fn arg<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T, AppError> {
-    serde_json::from_value(args.get(key).cloned().unwrap_or(Value::Null))
-        .with_context(|| format!("引数 {key} が正しくありません"))
-        .map_err(command_error)
+    Ok(
+        serde_json::from_value(args.get(key).cloned().unwrap_or(Value::Null))
+            .with_context(|| format!("引数 {key} が正しくありません"))?,
+    )
 }
 
 const MAX_ITEMS: usize = 1000;
@@ -869,10 +867,7 @@ pub async fn plugin_call(
     // The first files of the selection only: it may be the whole library.
     let selected = || async {
         match &selection {
-            Some(selection) => cat
-                .selection_head(selection, MAX_ITEMS)
-                .await
-                .map_err(command_error),
+            Some(selection) => Ok::<_, AppError>(cat.selection_head(selection, MAX_ITEMS).await?),
             None => Ok(vec![]),
         }
     };
@@ -896,12 +891,7 @@ pub async fn plugin_call(
         "context" => {
             let ids = selected().await?;
             let count = match &selection {
-                Some(selection) => {
-                    cat.selection_summary(selection)
-                        .await
-                        .map_err(command_error)?
-                        .count
-                }
+                Some(selection) => cat.selection_summary(selection).await?.count,
                 None => 0,
             };
             json!({
@@ -963,9 +953,7 @@ pub async fn plugin_call(
                     )));
                 }
             }
-            json!(jobs
-                .submit(JobRequest::Register { paths })
-                .map_err(command_error)?)
+            json!(jobs.submit(JobRequest::Register { paths })?)
         }
         "items.selected" => {
             need(PluginPermission::LibraryRead)?;
@@ -975,7 +963,7 @@ pub async fn plugin_call(
             // Text files and SVG: { text, revision, readOnly }.
             need(PluginPermission::LibraryRead)?;
             let id: String = arg(&args, "id")?;
-            let file = cat.read_text(&id).await.map_err(command_error)?;
+            let file = cat.read_text(&id).await?;
             json!({ "text": file.text, "revision": file.revision, "readOnly": file.read_only })
         }
         "items.writeText" => {
@@ -985,10 +973,7 @@ pub async fn plugin_call(
             let id: String = arg(&args, "id")?;
             let text: String = arg(&args, "text")?;
             let revision: Option<String> = arg(&args, "revision")?;
-            let saved = cat
-                .write_text(&id, text, revision)
-                .await
-                .map_err(command_error)?;
+            let saved = cat.write_text(&id, text, revision).await?;
             let _ = app.emit_to("main", "plugin-changed", json!({ "ids": [id] }));
             json!(saved)
         }
@@ -997,16 +982,11 @@ pub async fn plugin_call(
             need(PluginPermission::FilesWrite)?;
             let id: String = arg(&args, "id")?;
             let scale: f32 = arg::<Option<f32>>(&args, "scale")?.unwrap_or(1.0);
-            let path = cat
-                .export_svg_png(&id, scale)
-                .await
-                .map_err(command_error)?;
+            let path = cat.export_svg_png(&id, scale).await?;
             let path = path.to_string_lossy().into_owned();
-            let job = jobs
-                .submit(JobRequest::Register {
-                    paths: vec![path.clone()],
-                })
-                .map_err(command_error)?;
+            let job = jobs.submit(JobRequest::Register {
+                paths: vec![path.clone()],
+            })?;
             json!({ "path": path, "job": job })
         }
         "clipboard.writeText" => {
@@ -1018,8 +998,7 @@ pub async fn plugin_call(
                 catalog::capture::set_clipboard_text(&text)
             })
             .await
-            .map_err(command_error)?
-            .map_err(command_error)?;
+            .map_err(command_error)??;
             Value::Null
         }
         "items.get" => {
@@ -1028,16 +1007,13 @@ pub async fn plugin_call(
         }
         "items.search" => {
             need(PluginPermission::LibraryRead)?;
-            json!(cat
-                .search(search_request(&args)?)
-                .await
-                .map_err(command_error)?)
+            json!(cat.search(search_request(&args)?).await?)
         }
         "items.update" => {
             need(PluginPermission::LibraryWrite)?;
             let id: String = arg(&args, "id")?;
             let patch = args.get("patch").cloned().unwrap_or(Value::Null);
-            let asset = cat.asset(&id).await.map_err(command_error)?;
+            let asset = cat.asset(&id).await?;
             let text = |key: &str, current: &str| {
                 patch
                     .get(key)
@@ -1065,18 +1041,17 @@ pub async fn plugin_call(
                 text("note", &asset.note),
                 rating,
             )
-            .await
-            .map_err(command_error)?;
+            .await?;
             let _ = app.emit_to("main", "plugin-changed", json!({ "ids": [id] }));
-            json!(cat.asset(&id).await.map_err(command_error)?)
+            json!(cat.asset(&id).await?)
         }
         "tags.list" => {
             need(PluginPermission::LibraryRead)?;
-            json!(cat.tags().await.map_err(command_error)?)
+            json!(cat.tags().await?)
         }
         "collections.list" => {
             need(PluginPermission::LibraryRead)?;
-            json!(cat.collections().await.map_err(command_error)?)
+            json!(cat.collections().await?)
         }
         "ui.notify" => {
             let text: String = arg(&args, "text")?;
@@ -1112,7 +1087,7 @@ pub async fn plugin_call(
             let Some(selection) = &selection else {
                 return Ok(Value::Null);
             };
-            let current = cat.selection_head(selection, 2).await.map_err(command_error)?;
+            let current = cat.selection_head(selection, 2).await?;
             if current.len() != 1 || current[0] != asset_id {
                 return Ok(Value::Null);
             }
@@ -1132,11 +1107,15 @@ pub async fn plugin_call(
                 field.value = field.value.chars().take(512).collect();
             }
             fields.retain(|field| !field.label.is_empty());
-            let _ = app.emit_to("main", "plugin-inspector-fields", json!({
-                "pluginId": id,
-                "assetId": asset_id,
-                "fields": fields,
-            }));
+            let _ = app.emit_to(
+                "main",
+                "plugin-inspector-fields",
+                json!({
+                    "pluginId": id,
+                    "assetId": asset_id,
+                    "fields": fields,
+                }),
+            );
             Value::Null
         }
         "window.show" | "window.hide" | "window.close" | "window.setSize" => {

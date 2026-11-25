@@ -108,16 +108,7 @@ impl CollectorReply {
 pub const FOLDER_KEY: &str = "collector-folder";
 /// A name in `folder` that is not taken: "name.png", "name (2).png", ...
 fn free_name(folder: &Path, name: &str) -> PathBuf {
-    let name: String = name
-        .chars()
-        .map(|c| {
-            if r#"<>:"/\|?*"#.contains(c) || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let name = crate::naming::sanitize_filename(name);
     let path = Path::new(&name);
     let stem = path
         .file_stem()
@@ -127,13 +118,7 @@ fn free_name(folder: &Path, name: &str) -> PathBuf {
         .extension()
         .map(|s| format!(".{}", s.to_string_lossy()))
         .unwrap_or_default();
-    let mut candidate = folder.join(format!("{stem}{extension}"));
-    let mut n = 2;
-    while candidate.exists() {
-        candidate = folder.join(format!("{stem} ({n}){extension}"));
-        n += 1;
-    }
-    candidate
+    crate::naming::free_path(folder, &stem, &extension)
 }
 /// Moves without replacing anything; across drives it copies, flushes, and
 /// only then removes the original.

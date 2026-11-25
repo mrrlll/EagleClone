@@ -276,27 +276,6 @@ fn delete_verified_source(
     std::fs::remove_file(source)?;
     Ok(())
 }
-pub(crate) fn validate_filename(name: &str) -> Result<()> {
-    ensure!(
-        !name.is_empty() && name != "." && name != ".." && name.encode_utf16().count() <= 255,
-        "ファイル名の長さが正しくありません"
-    );
-    ensure!(
-        !name.chars().any(|c| c < ' ' || "<>:\"/\\|?*".contains(c)) && !name.ends_with(['.', ' ']),
-        "ファイル名に使えない文字が含まれています"
-    );
-    let stem = name.split('.').next().unwrap().to_ascii_uppercase();
-    ensure!(
-        ![
-            "CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3",
-            "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
-            "LPT6", "LPT7", "LPT8", "LPT9"
-        ]
-        .contains(&stem.as_str()),
-        "Windowsの予約名は使えません"
-    );
-    Ok(())
-}
 #[cfg(windows)]
 pub(crate) fn move_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -438,14 +417,20 @@ impl Catalog {
     pub async fn plan_operation(&self, request: OperationRequest) -> Result<OperationPlan> {
         let _guard = self.mutation_gate.read().await;
         let request = match request {
-            OperationRequest::MovePaths { paths, directory } =>
-                return self.plan_transfer(paths, directory, false, true).await,
-            OperationRequest::PastePaths { paths, directory, cut } =>
-                return self.plan_transfer(paths, directory, true, cut).await,
+            OperationRequest::MovePaths { paths, directory } => {
+                return self.plan_transfer(paths, directory, false, true).await
+            }
+            OperationRequest::PastePaths {
+                paths,
+                directory,
+                cut,
+            } => return self.plan_transfer(paths, directory, true, cut).await,
             other => other,
         };
         let (kind, ids, destination, filename) = match &request {
-            OperationRequest::MovePaths { .. } | OperationRequest::PastePaths { .. } => unreachable!(),
+            OperationRequest::MovePaths { .. } | OperationRequest::PastePaths { .. } => {
+                unreachable!()
+            }
             OperationRequest::MoveSelection {
                 selection,
                 directory,
@@ -462,7 +447,7 @@ impl Catalog {
                 None,
             ),
             OperationRequest::Rename { asset_id, filename } => {
-                validate_filename(filename)?;
+                crate::naming::validate_filename(filename)?;
                 (
                     "rename",
                     vec![asset_id.clone()],
@@ -598,9 +583,9 @@ impl Catalog {
                     source: asset.path,
                     target,
                     state: OperationState::Planned,
-                    message: merge_target.as_ref().map(|_| {
-                        "登録済みの再リンク先のタグ・メモ・フォルダを統合します".into()
-                    }),
+                    message: merge_target
+                        .as_ref()
+                        .map(|_| "登録済みの再リンク先のタグ・メモ・フォルダを統合します".into()),
                 },
                 source_snapshot: snapshot,
                 target_snapshot,
@@ -614,11 +599,20 @@ impl Catalog {
         }
         self.store_operation(kind, planned).await
     }
-    async fn store_operation(&self, kind: &str, planned: Vec<JournalItem>) -> Result<OperationPlan> {
+    async fn store_operation(
+        &self,
+        kind: &str,
+        planned: Vec<JournalItem>,
+    ) -> Result<OperationPlan> {
         let id = uuid::Uuid::new_v4().to_string();
         self.store_operation_as(&id, kind, planned).await
     }
-    async fn store_operation_as(&self, id: &str, kind: &str, planned: Vec<JournalItem>) -> Result<OperationPlan> {
+    async fn store_operation_as(
+        &self,
+        id: &str,
+        kind: &str,
+        planned: Vec<JournalItem>,
+    ) -> Result<OperationPlan> {
         let mut tx = self.db.begin().await?;
         sqlx::query("INSERT INTO operations VALUES(?,?,?,?)")
             .bind(id)
@@ -742,9 +736,13 @@ impl Catalog {
                 .context("操作前の情報がありません")?;
             // An interrupted same-volume move can be identified without deleting any files.
             if let Some(target) = &target {
-                let moved = !source.try_exists()? && target.try_exists()? && owns_destination(item, target);
-                let case_only = kind == "rename" && source != *target
-                    && source.to_string_lossy().eq_ignore_ascii_case(&target.to_string_lossy());
+                let moved =
+                    !source.try_exists()? && target.try_exists()? && owns_destination(item, target);
+                let case_only = kind == "rename"
+                    && source != *target
+                    && source
+                        .to_string_lossy()
+                        .eq_ignore_ascii_case(&target.to_string_lossy());
                 if moved || (case_only && rename_reached_target(item, target)?) {
                     self.set_asset_path(&item.public.asset_id, target).await?;
                     item.public.state = OperationState::Completed;
@@ -1137,14 +1135,21 @@ mod tests {
         let cat = Catalog::open(&dir.path().join("data")).await?;
         cat.register(vec![source.to_string_lossy().into()]).await?;
         let id = cat.query("".into(), 0, None).await?.items[0].id.clone();
-        let plan = cat.plan_operation(OperationRequest::Rename {
-            asset_id: id.clone(), filename: "after.png".into(),
-        }).await?;
+        let plan = cat
+            .plan_operation(OperationRequest::Rename {
+                asset_id: id.clone(),
+                filename: "after.png".into(),
+            })
+            .await?;
         let target = PathBuf::from(plan.items[0].target.as_ref().unwrap());
         std::fs::rename(&source, &target)?;
-        cat.operation_state(&plan.id, OperationState::NeedsReview).await?;
+        cat.operation_state(&plan.id, OperationState::NeedsReview)
+            .await?;
         assert!(cat.cancel_operation(&plan.id).await.is_err());
-        assert_eq!(cat.execute_operation(&plan.id).await?.state, OperationState::Completed);
+        assert_eq!(
+            cat.execute_operation(&plan.id).await?.state,
+            OperationState::Completed
+        );
         assert_eq!(cat.asset(&id).await?.path, target.to_string_lossy());
         Ok(())
     }
@@ -1157,12 +1162,19 @@ mod tests {
         let cat = Catalog::open(&dir.path().join("data")).await?;
         cat.register(vec![source.to_string_lossy().into()]).await?;
         let id = cat.query("".into(), 0, None).await?.items[0].id.clone();
-        let plan = cat.plan_operation(OperationRequest::Rename {
-            asset_id: id, filename: "BEFORE.png".into(),
-        }).await?;
-        cat.operation_state(&plan.id, OperationState::NeedsReview).await?;
+        let plan = cat
+            .plan_operation(OperationRequest::Rename {
+                asset_id: id,
+                filename: "BEFORE.png".into(),
+            })
+            .await?;
+        cat.operation_state(&plan.id, OperationState::NeedsReview)
+            .await?;
         cat.cancel_operation(&plan.id).await?;
-        assert_eq!(cat.operation(&plan.id).await?.state, OperationState::Cancelled);
+        assert_eq!(
+            cat.operation(&plan.id).await?.state,
+            OperationState::Cancelled
+        );
         Ok(())
     }
     async fn prepared() -> Result<(

@@ -16,11 +16,6 @@ pub struct FolderEntry {
     pub previews: Vec<String>,
 }
 
-/// Keep the unsuffixed name first, then use Explorer's numbering.
-pub(crate) fn folder_name_candidates(name: &str) -> impl Iterator<Item = String> + '_ {
-    std::iter::once(name.to_owned()).chain((2..).map(move |n| format!("{name} ({n})")))
-}
-
 /// A plain (not linked) directory outside the app's own folder.
 fn plain_dir(path: &std::path::Path, directory: &std::path::Path) -> bool {
     if crate::storage::is_paste_staging(path) {
@@ -61,7 +56,11 @@ mod tests {
         let data = root.join("catalog-data");
         std::fs::create_dir_all(&leaf)?;
         let cat = Catalog::open(&data).await?;
-        let root = cat.register_source(&root).await?.to_string_lossy().into_owned();
+        let root = cat
+            .register_source(&root)
+            .await?
+            .to_string_lossy()
+            .into_owned();
         assert_eq!(
             cat.navigation_folders().await?,
             [
@@ -80,7 +79,10 @@ pub struct TagEntry {
 }
 impl Catalog {
     /// Separate clipboard paths already covered by the catalogue from paths that need importing.
-    pub async fn clipboard_membership(&self, paths: Vec<String>) -> Result<(Vec<String>, Vec<String>)> {
+    pub async fn clipboard_membership(
+        &self,
+        paths: Vec<String>,
+    ) -> Result<(Vec<String>, Vec<String>)> {
         let roots = self.active_source_paths().await?;
         let mut ids = std::collections::HashSet::new();
         let mut external = Vec::new();
@@ -217,9 +219,10 @@ impl Catalog {
         Ok(rows)
     }
     pub async fn tags(&self) -> Result<Vec<TagEntry>> {
-        let rows: Vec<String> = sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL")
-            .fetch_all(&self.db)
-            .await?;
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL")
+                .fetch_all(&self.db)
+                .await?;
         tokio::task::spawn_blocking(move || {
             let mut counts = std::collections::BTreeMap::<String, u32>::new();
             for row in rows {
@@ -243,9 +246,10 @@ impl Catalog {
     /// Tags that go with `tags`: those most often found on the same files,
     /// then the most used ones. Never one of `tags` itself.
     pub async fn related_tags(&self, tags: Vec<String>, limit: usize) -> Result<Vec<String>> {
-        let rows: Vec<String> = sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL")
-            .fetch_all(&self.db)
-            .await?;
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT tags FROM assets WHERE tags<>'' AND deleted_ms IS NULL")
+                .fetch_all(&self.db)
+                .await?;
         tokio::task::spawn_blocking(move || {
             let given: std::collections::HashSet<&str> = tags.iter().map(|t| t.trim()).collect();
             // (files sharing a tag with `tags`, files overall) per tag.
@@ -272,16 +276,40 @@ impl Catalog {
 }
 
 impl Catalog {
- pub async fn validated_folder(&self,path:String)->Result<PathBuf>{
-   let original=PathBuf::from(path);
-   for ancestor in original.ancestors(){if ancestor.as_os_str().is_empty(){continue;}let meta=std::fs::symlink_metadata(ancestor)?;
-   #[cfg(windows)] {use std::os::windows::fs::MetadataExt;ensure!(meta.file_attributes() & 0x400 == 0,"リンクされたフォルダは操作できません");}
-   #[cfg(not(windows))] ensure!(!meta.file_type().is_symlink(),"リンクされたフォルダは操作できません");}
-   let path=original.canonicalize()?;let roots=self.active_source_paths().await?;
-   ensure!(path.is_dir() && roots.iter().any(|root|path.starts_with(root)) && !path.starts_with(&self.directory),"登録済みフォルダの中から選んでください");Ok(path)
- }
+    pub async fn validated_folder(&self, path: String) -> Result<PathBuf> {
+        let original = PathBuf::from(path);
+        for ancestor in original.ancestors() {
+            if ancestor.as_os_str().is_empty() {
+                continue;
+            }
+            let meta = std::fs::symlink_metadata(ancestor)?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                ensure!(
+                    meta.file_attributes() & 0x400 == 0,
+                    "リンクされたフォルダは操作できません"
+                );
+            }
+            #[cfg(not(windows))]
+            ensure!(
+                !meta.file_type().is_symlink(),
+                "リンクされたフォルダは操作できません"
+            );
+        }
+        let path = original.canonicalize()?;
+        let roots = self.active_source_paths().await?;
+        ensure!(
+            path.is_dir()
+                && roots.iter().any(|root| path.starts_with(root))
+                && !path.starts_with(&self.directory),
+            "登録済みフォルダの中から選んでください"
+        );
+        Ok(path)
+    }
     pub async fn create_subfolder(&self, parent: String, name: String) -> Result<FolderEntry> {
-        self.create_subfolder_with_numbering(parent, name, false).await
+        self.create_subfolder_with_numbering(parent, name, false)
+            .await
     }
 
     pub async fn create_subfolder_with_numbering(
@@ -294,8 +322,8 @@ impl Catalog {
         let parent = self.validated_folder(parent).await?;
         // create_dir reserves the name on disk, including when another program
         // is creating folders at the same time.
-        for candidate in folder_name_candidates(&name) {
-            crate::operations::validate_filename(&candidate)?;
+        for candidate in crate::naming::numbered_candidates(&name, "") {
+            crate::naming::validate_filename(&candidate)?;
             let target = parent.join(&candidate);
             match tokio::fs::create_dir(&target).await {
                 Ok(()) => {
@@ -314,33 +342,84 @@ impl Catalog {
         }
         unreachable!("folder name candidates are unbounded")
     }
- /// Renames a real folder inside a registered folder (or a registered folder
- /// itself) on disk. The library follows it the way it follows a folder
- /// renamed in Explorer: the caller hands both paths to a change job, which
- /// matches the files by their file IDs, so tags and IDs stay.
- /// Returns the new path in the form `path` was given.
- pub async fn rename_folder(&self,path:String,name:String)->Result<String>{
-   let _write=self.mutation_gate.write().await;
-   crate::operations::validate_filename(&name)?;
-   let folder=self.validated_folder(path.clone()).await?;
-   let parent=folder.parent().context("ドライブそのものの名前は変更できません")?;
-   let target=parent.join(&name);
-   let unchanged=folder.file_name().is_some_and(|n|n.to_string_lossy()==name);
-   if unchanged{return Ok(path);}
-   // A change of case only is the same folder to Windows.
-   let case_only=folder.file_name().is_some_and(|n|n.to_string_lossy().eq_ignore_ascii_case(&name));
-   ensure!(case_only||!target.try_exists()?,crate::error::AppError::new(crate::error::ErrorCode::AlreadyExists,"同じ名前のフォルダかファイルがすでにあります"));
-   ensure!(!target.starts_with(&self.directory),"アプリの管理フォルダは指定できません");
-   let (from,to)=(folder.clone(),target.clone());
-   tokio::task::spawn_blocking(move||std::fs::rename(&from,&to)).await?.map_err(|e|{
+    /// Renames a real folder inside a registered folder (or a registered folder
+    /// itself) on disk. The library follows it the way it follows a folder
+    /// renamed in Explorer: the caller hands both paths to a change job, which
+    /// matches the files by their file IDs, so tags and IDs stay.
+    /// Returns the new path in the form `path` was given.
+    pub async fn rename_folder(&self, path: String, name: String) -> Result<String> {
+        let _write = self.mutation_gate.write().await;
+        crate::naming::validate_filename(&name)?;
+        let folder = self.validated_folder(path.clone()).await?;
+        let parent = folder
+            .parent()
+            .context("ドライブそのものの名前は変更できません")?;
+        let target = parent.join(&name);
+        let unchanged = folder
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy() == name);
+        if unchanged {
+            return Ok(path);
+        }
+        // A change of case only is the same folder to Windows.
+        let case_only = folder
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&name));
+        ensure!(
+            case_only || !target.try_exists()?,
+            crate::error::AppError::new(
+                crate::error::ErrorCode::AlreadyExists,
+                "同じ名前のフォルダかファイルがすでにあります"
+            )
+        );
+        ensure!(
+            !target.starts_with(&self.directory),
+            "アプリの管理フォルダは指定できません"
+        );
+        let (from, to) = (folder.clone(), target.clone());
+        tokio::task::spawn_blocking(move||std::fs::rename(&from,&to)).await?.map_err(|e|{
      if e.raw_os_error()==Some(5)||e.raw_os_error()==Some(32){anyhow::anyhow!("フォルダが使用中のため名前を変更できません。中のファイルを開いているアプリを閉じてから再試行してください")}else{anyhow::Error::from(e).context("フォルダの名前を変更できませんでした")}
    })?;
-   let given=PathBuf::from(&path);
-   Ok(given.parent().unwrap_or(parent).join(&name).to_string_lossy().into())
- }
- pub async fn selection_paths(&self,selection:crate::selection::Selection)->Result<String>{
-   let ids=self.resolve_selection(&selection).await?;let mut paths=std::collections::HashMap::new();
-   for chunk in ids.chunks(400){let mut q=sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT id,path FROM assets WHERE id IN (");let mut values=q.separated(",");for id in chunk{values.push_bind(id);}values.push_unseparated(")");for (id,path) in q.build_query_as::<(String,String)>().fetch_all(&self.db).await?{paths.insert(id,path);}}
-   let mut result=String::new();for id in ids{if let Some(path)=paths.get(&id){ensure!(result.len()+path.len()+2<=32*1024*1024,"コピーするパスが多すぎます。選択範囲を絞ってください");if !result.is_empty(){result.push_str("\r\n");}result.push_str(path);}}Ok(result)
- }
+        let given = PathBuf::from(&path);
+        Ok(given
+            .parent()
+            .unwrap_or(parent)
+            .join(&name)
+            .to_string_lossy()
+            .into())
+    }
+    pub async fn selection_paths(&self, selection: crate::selection::Selection) -> Result<String> {
+        let ids = self.resolve_selection(&selection).await?;
+        let mut paths = std::collections::HashMap::new();
+        for chunk in ids.chunks(400) {
+            let mut q =
+                sqlx::QueryBuilder::<sqlx::Sqlite>::new("SELECT id,path FROM assets WHERE id IN (");
+            let mut values = q.separated(",");
+            for id in chunk {
+                values.push_bind(id);
+            }
+            values.push_unseparated(")");
+            for (id, path) in q
+                .build_query_as::<(String, String)>()
+                .fetch_all(&self.db)
+                .await?
+            {
+                paths.insert(id, path);
+            }
+        }
+        let mut result = String::new();
+        for id in ids {
+            if let Some(path) = paths.get(&id) {
+                ensure!(
+                    result.len() + path.len() + 2 <= 32 * 1024 * 1024,
+                    "コピーするパスが多すぎます。選択範囲を絞ってください"
+                );
+                if !result.is_empty() {
+                    result.push_str("\r\n");
+                }
+                result.push_str(path);
+            }
+        }
+        Ok(result)
+    }
 }

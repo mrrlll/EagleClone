@@ -35,9 +35,8 @@ mod tests {
         };
         let name = "新しいフォルダー";
         let parent = cat.save_collection(folder(name, None)).await?;
-        let create = || {
-            cat.save_collection_with_numbering(folder(name, Some(parent.id.clone())), true)
-        };
+        let create =
+            || cat.save_collection_with_numbering(folder(name, Some(parent.id.clone())), true);
         let (a, b) = tokio::try_join!(create(), create())?;
         let mut actual = [a.name, b.name];
         actual.sort();
@@ -171,7 +170,7 @@ impl Catalog {
     pub async fn rename_collection(&self, id: String, name: String) -> Result<()> {
         let _guard = self.mutation_gate.write().await;
         ensure!(!name.trim().is_empty(), "フォルダ名を入力してください");
-        crate::operations::validate_filename(&name)?;
+        crate::naming::validate_filename(&name)?;
         let (current, parent): (String, Option<String>) =
             sqlx::query_as("SELECT name,parent_id FROM collections WHERE id=? AND filter IS NULL")
                 .bind(&id)
@@ -210,15 +209,14 @@ impl Catalog {
         collection.name = collection.name.trim().to_string();
         if collection.id.is_empty() {
             if unique_name {
-                let siblings: Vec<String> = sqlx::query_scalar(
-                    "SELECT name FROM collections WHERE parent_id IS ?",
-                )
-                .bind(&collection.parent_id)
-                .fetch_all(&self.db)
-                .await?;
+                let siblings: Vec<String> =
+                    sqlx::query_scalar("SELECT name FROM collections WHERE parent_id IS ?")
+                        .bind(&collection.parent_id)
+                        .fetch_all(&self.db)
+                        .await?;
                 let names: std::collections::HashSet<_> =
                     siblings.iter().map(String::as_str).collect();
-                let name = crate::navigation::folder_name_candidates(&collection.name)
+                let name = crate::naming::numbered_candidates(&collection.name, "")
                     .find(|candidate| !names.contains(candidate.as_str()))
                     .expect("a finite set of siblings cannot use every name");
                 collection.name = name;

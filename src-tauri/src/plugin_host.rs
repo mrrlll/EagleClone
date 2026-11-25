@@ -1,6 +1,6 @@
 //! The app's side of plugins: where they live, and the commands the plugin
 //! center uses to list, switch, install and remove them.
-use crate::command_error;
+use crate::sync::lock;
 use catalog::{
     error::AppError,
     jobs::{JobManager, JobRequest},
@@ -44,7 +44,7 @@ pub fn load(data: &Path, cat: &SharedCatalog) -> anyhow::Result<SharedPlugins> {
 }
 
 pub(crate) fn registry(plugins: &SharedPlugins) -> std::sync::MutexGuard<'_, PluginRegistry> {
-    plugins.lock().unwrap_or_else(|e| e.into_inner())
+    lock(plugins)
 }
 
 /// After a change: the library takes the new formats, and files of a format
@@ -59,12 +59,8 @@ async fn apply(
         let registry = registry(plugins);
         (registry.formats(), registry.list())
     };
-    if cat
-        .apply_plugin_formats(formats)
-        .await
-        .map_err(command_error)?
-    {
-        jobs.submit(JobRequest::Rescan).map_err(command_error)?;
+    if cat.apply_plugin_formats(formats).await? {
+        jobs.submit(JobRequest::Rescan)?;
     }
     // Services of plugins turned on start; pages of those turned off close.
     crate::plugin_runtime::sync_pages(app);
@@ -85,9 +81,7 @@ pub async fn set_plugin_enabled(
     id: String,
     enabled: bool,
 ) -> Result<PluginList, AppError> {
-    registry(&plugins)
-        .set_enabled(&id, enabled)
-        .map_err(command_error)?;
+    registry(&plugins).set_enabled(&id, enabled)?;
     apply(&app, &plugins, &cat, &jobs).await
 }
 
@@ -98,7 +92,7 @@ pub fn set_plugin_pinned(
     pinned: bool,
 ) -> Result<PluginList, AppError> {
     let mut registry = registry(&plugins);
-    registry.set_pinned(&id, pinned).map_err(command_error)?;
+    registry.set_pinned(&id, pinned)?;
     Ok(registry.list())
 }
 
@@ -111,9 +105,7 @@ pub async fn install_plugin(
     jobs: State<'_, Arc<JobManager>>,
     path: String,
 ) -> Result<String, AppError> {
-    let id = registry(&plugins)
-        .install(&PathBuf::from(path))
-        .map_err(command_error)?;
+    let id = registry(&plugins).install(&PathBuf::from(path))?;
     apply(&app, &plugins, &cat, &jobs).await?;
     crate::plugin_runtime::reload_pages(&app, Some(&[id.clone()]));
     Ok(id)
@@ -132,7 +124,7 @@ pub async fn remove_plugin(
     let installed = registry(&plugins)
         .get(&id)
         .is_some_and(|p| p.source == catalog::plugins::PluginSource::User);
-    registry(&plugins).remove(&id).map_err(command_error)?;
+    registry(&plugins).remove(&id)?;
     let list = apply(&app, &plugins, &cat, &jobs).await?;
     if installed {
         crate::plugin_runtime::forget_plugin(&app, &id).await;
@@ -149,9 +141,7 @@ pub async fn add_dev_plugin(
     jobs: State<'_, Arc<JobManager>>,
     path: String,
 ) -> Result<String, AppError> {
-    let id = registry(&plugins)
-        .add_dev(&PathBuf::from(path))
-        .map_err(command_error)?;
+    let id = registry(&plugins).add_dev(&PathBuf::from(path))?;
     apply(&app, &plugins, &cat, &jobs).await?;
     crate::plugin_runtime::reload_pages(&app, Some(&[id.clone()]));
     Ok(id)
@@ -185,8 +175,8 @@ pub async fn create_plugin_template(
     kinds: Vec<String>,
 ) -> Result<String, AppError> {
     let dir = PathBuf::from(parent).join(&id);
-    catalog::plugins::write_template(&dir, &id, &name, &kinds).map_err(command_error)?;
-    registry(&plugins).add_dev(&dir).map_err(command_error)?;
+    catalog::plugins::write_template(&dir, &id, &name, &kinds)?;
+    registry(&plugins).add_dev(&dir)?;
     apply(&app, &plugins, &cat, &jobs).await?;
     Ok(dir.to_string_lossy().into())
 }

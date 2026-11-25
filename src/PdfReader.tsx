@@ -1,3 +1,5 @@
+import { isEditableTarget, shouldIgnoreKey } from "./keyboard";
+import { copyText } from "./clipboard";
 import {
   useCallback,
   useEffect,
@@ -669,7 +671,7 @@ export default function PdfReader({
     );
   }
   function handleKey(e: KeyboardEvent<HTMLElement>) {
-    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (shouldIgnoreKey(e, "defaultPrevented", "isComposing")) return;
     const target = e.target as HTMLElement;
     const inDocument = container.current?.contains(target);
     const inSearch = target === searchInput.current;
@@ -699,7 +701,7 @@ export default function PdfReader({
       if (
         !ctrl &&
         !e.shiftKey &&
-        !target.closest("input,select") &&
+        !isEditableTarget(target, "input,select") &&
         (key === "arrowleft" || key === "arrowright")
       ) {
         e.preventDefault();
@@ -778,14 +780,14 @@ export default function PdfReader({
                 id: "copy-text",
                 label: "コピー",
                 icon: "copy",
-                run: () => navigator.clipboard.writeText(context.text),
+                run: () => copyText(context.text),
               },
               {
                 id: "copy-text-joined",
                 label: "改行なしでコピー",
                 icon: "copy",
                 run: () =>
-                  navigator.clipboard.writeText(joinWrappedLines(context.text)),
+                  copyText(joinWrappedLines(context.text)),
               },
               {
                 id: "find-text",
@@ -804,7 +806,7 @@ export default function PdfReader({
             label: "このページ番号をコピー",
             icon: "copy",
             run: () =>
-              navigator.clipboard.writeText(
+              copyText(
                 labels?.[context.page - 1] ?? String(context.page),
               ),
           },

@@ -1,3 +1,4 @@
+import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
 import {
   Suspense,
   lazy,
@@ -52,12 +53,12 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       void close();
     });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return;
+      if (event.key !== "Escape" || shouldIgnoreKey(event, "isComposing")) return;
       // The reader handles Escape first, including cell edits and dialogs.
       setTimeout(() => {
         if (
           !event.defaultPrevented &&
-          !document.querySelector('[role="dialog"]')
+          !isDialogOpen()
         )
           void close();
       });

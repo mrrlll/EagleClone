@@ -1,3 +1,4 @@
+import { isEditableTarget } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -486,7 +487,9 @@ export function Annotations({
           }}
           onKeyDown={(event) => {
             event.stopPropagation();
-            if ((event.target as HTMLElement).closest("input,textarea,select"))
+            if (
+              isEditableTarget(event.target as HTMLElement, "input,textarea,select")
+            )
               return;
             if (
               (event.ctrlKey || event.metaKey) &&

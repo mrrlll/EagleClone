@@ -1,3 +1,4 @@
+import { formatClock, formatSpokenDuration } from "./format";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -6,10 +7,8 @@ import { Icon } from "./Icon";
 import type { Asset } from "./generated/Asset";
 import {
   advances,
-  clock,
   nextRepeat,
   setAudioPrefs,
-  spoken,
   useAudio,
   type Repeat,
 } from "./audio/audioStore";
@@ -261,7 +260,7 @@ export function AudioPlayer({
             </button>
           </div>
           <div className="audio-progress">
-            <span className="audio-time">{clock(position)}</span>
+            <span className="audio-time">{formatClock(position)}</span>
             <div
               className="audio-seek"
               data-waveform={peaks ? "" : undefined}
@@ -279,7 +278,7 @@ export function AudioPlayer({
               {peaks && <Waveform peaks={peaks} />}
               <input
                 aria-label="音声の再生位置"
-                aria-valuetext={`${spoken(position)} / ${spoken(length)}`}
+                aria-valuetext={`${formatSpokenDuration(position)} / ${formatSpokenDuration(length)}`}
                 type="range"
                 min="0"
                 max={duration || 1}
@@ -304,7 +303,7 @@ export function AudioPlayer({
                   style={{ left: hover.x }}
                   aria-hidden="true"
                 >
-                  {clock(hover.seconds)}
+                  {formatClock(hover.seconds)}
                 </span>
               )}
             </div>
@@ -314,7 +313,9 @@ export function AudioPlayer({
               title={remaining ? "長さを表示" : "残り時間を表示"}
               onClick={() => setRemaining(!remaining)}
             >
-              {remaining ? `-${clock(length - position)}` : clock(length)}
+              {remaining
+                ? `-${formatClock(length - position)}`
+                : formatClock(length)}
             </button>
           </div>
         </div>

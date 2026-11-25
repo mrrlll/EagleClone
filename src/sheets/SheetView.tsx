@@ -1,3 +1,4 @@
+import { copyText } from "../clipboard";
 import {
   useCallback,
   useEffect,
@@ -346,7 +347,7 @@ export default function SheetView({
         row.push(map.get(`${r}:${c}`) ?? "");
       rows.push(row);
     }
-    await navigator.clipboard.writeText(toTsv(rows));
+    await copyText(toTsv(rows));
   }
   async function paste() {
     const text = await navigator.clipboard.readText();

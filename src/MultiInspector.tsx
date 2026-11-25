@@ -1,3 +1,4 @@
+import { extension, fileName } from "./paths";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -12,10 +13,7 @@ import type { Asset } from "./generated/Asset";
 import { tagGroups } from "./inspector/tagGroups";
 
 function format(asset: Asset) {
-  const filename = asset.path.split(/[\\/]/).at(-1) ?? "";
-  return filename.includes(".")
-    ? (filename.split(".").at(-1)?.toUpperCase() ?? "—")
-    : "—";
+  return extension(fileName(asset.path))?.toUpperCase() ?? "—";
 }
 
 function Compare({ assets }: { assets: Asset[] }) {

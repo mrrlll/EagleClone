@@ -1,3 +1,4 @@
+import { fileName } from "./paths";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { invoke } from "./ipc";
@@ -65,7 +66,7 @@ export function FileOperations({
     if (!externalAction || handledExternal.current) return;
     handledExternal.current = true;
     if (externalAction === "rename" && asset) {
-      setFilename(asset.path.split(/[\\/]/).at(-1) ?? "");
+      setFilename(fileName(asset.path));
       setRename(true);
       setPlan(null);
       show();

@@ -1,3 +1,4 @@
+import { extension } from "../paths";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import type { PluginInfo } from "../generated/PluginInfo";
@@ -170,7 +171,7 @@ export function runsPrograms(plugin: PluginInfo) {
 }
 
 export function extensionOf(path: string) {
-  return path.split(".").at(-1)?.toLowerCase() ?? "";
+  return (extension(path) ?? path).toLowerCase();
 }
 
 /** Extensions added by enabled plugins (for the register dialog). */

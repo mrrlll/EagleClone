@@ -1,3 +1,5 @@
+import { copyText } from "./clipboard";
+import { fileName } from "./paths";
 import { menuAction } from "./actions";
 import { FolderAppearancePicker } from "./FolderAppearancePicker";
 import { useFolderCovers } from "./folderCovers";
@@ -145,7 +147,7 @@ export function ContextActions({
   };
   const copy = async (text: string) => {
     if (!navigator.clipboard) throw Error("クリップボードを利用できません");
-    await navigator.clipboard.writeText(
+    await copyText(
       text.replaceAll("\\\\?\\UNC\\", "\\\\").replaceAll("\\\\?\\", ""),
     );
   };
@@ -414,7 +416,7 @@ export function ContextActions({
     ];
   } else if (target?.kind === "folder") {
     const { path, controls } = target;
-    title = path.split(/[\\/]/).at(-1) || path;
+    title = fileName(path) || path;
     groups = [
       [
         {
@@ -503,7 +505,7 @@ export function ContextActions({
                 icon: "trash" as const,
                 run: async () => {
                   const plan = await invoke("source_removal", { path });
-                  const name = path.split(/[\\/]/).at(-1) || path;
+                  const name = fileName(path) || path;
                   setConfirm({
                     title: `「${name}」を参照元から外しますか？`,
                     message: plan.covered_by

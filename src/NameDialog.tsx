@@ -1,3 +1,4 @@
+import { stemEnd } from "./paths";
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 
@@ -12,12 +13,6 @@ export type NameRequest = {
   preserveWhitespace?: boolean;
   submit: (name: string) => Promise<void>;
 };
-
-/** Where the extension starts, or the end when there is none. */
-export function stemEnd(name: string) {
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? dot : name.length;
-}
 
 export function NameDialog({
   request,

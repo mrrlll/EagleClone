@@ -1,3 +1,5 @@
+import { copyText } from "../clipboard";
+import { extension as getExtension, fileName, plainPath } from "../paths";
 import { matchExcerpt } from "../assetMatches";
 import { createMetadataSaver, edits, same, type Edits } from "./metadataSave";
 import {
@@ -5,7 +7,6 @@ import {
   formatDuration,
   formatFileSize,
   formatRelativeDate,
-  plainPath,
 } from "../format";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -86,10 +87,8 @@ export function MetadataEditor({
   }, []);
   const change = (patch: Partial<Edits>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  const filename = asset.path.split(/[\\/]/).at(-1) ?? "";
-  const extension = filename.includes(".")
-    ? filename.split(".").at(-1)!.toUpperCase()
-    : "—";
+  const filename = fileName(asset.path);
+  const extension = getExtension(filename)?.toUpperCase() ?? "—";
   const displayPath = plainPath(asset.path);
   const pathParts = displayPath.split("\\");
   const [noteFocused, setNoteFocused] = useState(false);
@@ -306,7 +305,7 @@ export function MetadataEditor({
             type="button"
             aria-label="パスをコピー"
             title="パスをコピー"
-            onClick={() => run(navigator.clipboard.writeText(displayPath))}
+            onClick={() => run(copyText(displayPath))}
           >
             <Icon name="copy" />
           </button>

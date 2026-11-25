@@ -1,3 +1,4 @@
+import { copyText } from "../clipboard";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
@@ -7,7 +8,7 @@ import { AssetCollections } from "../AssetCollections";
 import { CollectorSources } from "../Collector";
 import { FileOperations } from "../Operations";
 import { MetadataEditor } from "./MetadataEditor";
-import { plainPath } from "../format";
+import { plainPath } from "../paths";
 import { ContextMenu } from "../ContextMenu";
 import type { Asset } from "../generated/Asset";
 import type { Collection } from "../generated/Collection";
@@ -409,7 +410,7 @@ export function Inspector({
                                   label: format + " をコピー",
                                   detail: value,
                                   run: () =>
-                                    navigator.clipboard.writeText(value),
+                                    copyText(value),
                                 }),
                               ),
                             ]}

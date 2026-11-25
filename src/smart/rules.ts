@@ -1,3 +1,4 @@
+import { fileName } from "../paths";
 import type { Filter } from "../generated/Filter";
 import type { MediaKind } from "../generated/MediaKind";
 import type { SetOp } from "../generated/SetOp";
@@ -433,9 +434,9 @@ export function toRows(filter: Filter | null | undefined): Group {
 export function describeLegacy(filter: Filter): string {
   switch (filter.kind) {
     case "source":
-      return `参照元「${filter.path.split(/[\\/]/).at(-1)}」以下（サブフォルダを含む）`;
+      return `参照元「${fileName(filter.path)}」以下（サブフォルダを含む）`;
     case "directory":
-      return `参照元「${filter.path.split(/[\\/]/).at(-1)}」の直下`;
+      return `参照元「${fileName(filter.path)}」の直下`;
     case "aspect_ratio":
       return `縦横比 ${filter.min}〜${filter.max}`;
     case "not":

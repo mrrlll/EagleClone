@@ -1,3 +1,4 @@
+import { plainPath } from "./paths";
 import { formatDateTime } from "./format";
 import { useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -6,10 +7,6 @@ import { invoke } from "./ipc";
 import type { CollectorPage } from "./generated/CollectorPage";
 import type { CollectorEntry } from "./generated/CollectorEntry";
 import { InspectorSection } from "./inspector/InspectorSection";
-
-/** Paths are kept with the Windows long-path prefix; shown without it. */
-const plainPath = (path: string) =>
-  path.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => (unc ? "\\\\" : ""));
 
 function CaptureLink({
   entry,

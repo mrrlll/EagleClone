@@ -10,6 +10,7 @@ import type { FileClipboard } from "../generated/FileClipboard";
 import type { OperationPlan } from "../generated/OperationPlan";
 import type { Selection } from "../generated/Selection";
 import { invoke } from "../ipc";
+import { useOperationPlanner } from "../useOperationPlanner";
 
 export type ClipboardSource = { selection: Selection } | { folder: string };
 export type ClipboardAction = "copy" | "cut" | "paste";
@@ -45,6 +46,7 @@ export function useFileClipboard(
   const qc = useQueryClient();
   const busy = useRef(false);
   const pending = useRef<{ id: string; clipboard: FileClipboard } | null>(null);
+  const preparePaste = useOperationPlanner(showPlan);
   const cutSequence = useCut((state) => state.sequence);
   useEffect(() => {
     if (cutSequence === null) return;
@@ -83,11 +85,17 @@ export function useFileClipboard(
         return;
       }
       if (location.source) {
-        const plan = await invoke("plan_operation", {
-          request: { kind: "paste_paths", paths: data.paths, directory: location.source, cut: data.cut },
-        });
-        pending.current = { id: plan.id, clipboard: data };
-        showPlan(plan);
+        await preparePaste(
+          {
+            kind: "paste_paths",
+            paths: data.paths,
+            directory: location.source,
+            cut: data.cut,
+          },
+          (plan) => {
+            pending.current = { id: plan.id, clipboard: data };
+          },
+        );
       } else {
         await invoke("paste_registered_files", {
           paths: data.paths,

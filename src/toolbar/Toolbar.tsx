@@ -1,3 +1,4 @@
+import { IconButton } from "../IconButton";
 import type { RefObject } from "react";
 import { Icon } from "../Icon";
 import type { ExplorerDisplay } from "../explorer/explorerStore";
@@ -32,24 +33,20 @@ function ReaderActions({
   const layoutAction = split ? "3ペインに切り替える" : "4ペインに切り替える";
   return (
     <>
-      <button
+      <IconButton
+        icon={split ? "maximize" : "sidebar"}
         className="header-icon"
-        aria-label={layoutAction}
-        title={layoutAction}
+        label={layoutAction}
         disabled={savingPaneLayout}
         onClick={onTogglePaneLayout}
-      >
-        <Icon name={split ? "maximize" : "sidebar"} />
-      </button>
+      />
       {onPopoutReader && (
-        <button
+        <IconButton
+          icon="popout"
           className="header-icon"
-          aria-label="別ウインドウで開く"
-          title="別ウインドウで開く"
+          label="別ウインドウで開く"
           onClick={onPopoutReader}
-        >
-          <Icon name="popout" />
-        </button>
+        />
       )}
     </>
   );
@@ -66,14 +63,13 @@ export function ReaderPaneHeader({
         {name}
       </div>
       <ReaderActions {...actions} split />
-      <button
+      <IconButton
+        icon="close"
         className="header-icon"
-        aria-label="ビューアーを閉じる"
+        label="ビューアーを閉じる"
         title="ビューアーを閉じる（Esc）"
         onClick={onClose}
-      >
-        <Icon name="close" />
-      </button>
+      />
     </header>
   );
 }
@@ -156,14 +152,13 @@ export function Toolbar({
   if (reader) {
     return (
       <header className="library-header" data-tauri-drag-region="deep">
-        <button
+        <IconButton
+          icon="back"
           className="header-icon"
-          aria-label="フォルダの一覧に戻る"
+          label="フォルダの一覧に戻る"
           title="一覧に戻る（Esc）"
           onClick={onCloseReader}
-        >
-          <Icon name="back" />
-        </button>
+        />
         <div className="pdf-location-title">{reader.name}</div>
         <span className="toolbar-spacer" />
         <ReaderActions {...readerActions} />
@@ -252,15 +247,13 @@ export function Toolbar({
             <Icon name="refresh" />
           </button>
         )}
-        <button
+        <IconButton
+          icon="plus"
           className="header-icon"
-          aria-label="ファイルを登録"
-          title="ファイルを登録"
+          label="ファイルを登録"
           disabled={busy}
           onClick={onRegisterFiles}
-        >
-          <Icon name="plus" />
-        </button>
+        />
         <details className="library-menu">
           <summary aria-label="ライブラリの操作" title="ライブラリの操作">
             <Icon name="more" />
@@ -299,15 +292,13 @@ export function Toolbar({
                   ["list", "リスト"],
                 ] as const
               ).map(([view, label]) => (
-                <button
+                <IconButton
+                  icon={view}
                   key={view}
-                  aria-label={label}
-                  title={label}
+                  label={label}
                   aria-pressed={preferences.view === view}
                   onClick={() => preferences.set({ view })}
-                >
-                  <Icon name={view} />
-                </button>
+                />
               ))}
             </div>
 
@@ -349,24 +340,22 @@ export function Toolbar({
             !
           </button>
         )}
-        <button
+        <IconButton
+          icon="inspector"
           className="header-icon"
-          aria-label="情報パネルを切り替え"
+          label="情報パネルを切り替え"
           title="情報パネルを切り替え (Ctrl+I)"
           aria-pressed={inspectorVisible}
           onClick={onToggleInspector}
-        >
-          <Icon name="inspector" />
-        </button>
-        <button
-          aria-label="絞り込み"
+        />
+        <IconButton
+          icon="filter"
+          label="絞り込み"
           title="フィルター"
           aria-pressed={filterBarOpen}
           className={activeFilters ? "has-filters" : ""}
           onClick={onToggleFilterBar}
-        >
-          <Icon name="filter" />
-        </button>
+        />
       </div>
       <div className="library-search" data-tauri-drag-region="false">
         <button

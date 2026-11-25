@@ -1,5 +1,6 @@
+import { useDismiss } from "../useDismiss";
 import { queryKeys } from "../queryKeys";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { Icon } from "../Icon";
@@ -116,27 +117,14 @@ function Popover({
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!ref.current?.contains(target) && !anchor?.contains(target))
-        close.current();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        close.current();
-      }
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("keydown", escape, true);
-    };
-  }, [anchor]);
+  useDismiss(
+    ref,
+    (event) => {
+      if ("key" in event) event.stopPropagation();
+      onClose();
+    },
+    { anchor },
+  );
   const box = anchor?.getBoundingClientRect();
   return (
     <div

@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 import { useSettings, withValue } from "../settings/settingsStore";
 import type { LibraryView } from "../app/useLibraryLocation";
+import { useDismiss } from "../useDismiss";
 
 /**
  * Fixed sidebar rows the user turned off, as in Eagle: from this right-click
@@ -63,23 +64,17 @@ export function ViewsMenu({
       top: Math.max(6, Math.min(y, window.innerHeight - rect.height - 6)),
     });
   }, [x, y]);
-  useEffect(() => {
-    const pointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) onClose();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+  useDismiss(
+    root,
+    (event) => {
+      if ("key" in event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
       onClose();
-    };
-    document.addEventListener("pointerdown", pointer, true);
-    document.addEventListener("keydown", key, true);
-    return () => {
-      document.removeEventListener("pointerdown", pointer, true);
-      document.removeEventListener("keydown", key, true);
-    };
-  }, [onClose]);
+    },
+    { scope: onClose },
+  );
   return createPortal(
     <div
       ref={root}

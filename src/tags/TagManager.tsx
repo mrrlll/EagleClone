@@ -1,3 +1,4 @@
+import { useDismiss } from "../useDismiss";
 import { queryKeys } from "../queryKeys";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -965,22 +966,7 @@ function TagPicker({
 }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) close.current();
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close.current();
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("keydown", escape, true);
-    };
-  }, []);
+  useDismiss(ref, onClose);
   const query = text.normalize("NFKC").toLocaleLowerCase();
   const shown = tags
     .filter(

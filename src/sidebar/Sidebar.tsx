@@ -1,3 +1,4 @@
+import { IconButton } from "../IconButton";
 import { queryKeys } from "../queryKeys";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
@@ -146,21 +147,19 @@ export function Sidebar({
             <img className="brand-mark" src={appIcon} alt="" />
             <span>EagleClone</span>
           </h1>
-          <button
-            aria-label="参照フォルダを追加"
+          <IconButton
+            icon="plus"
+            label="参照フォルダを追加"
             title="参照元のフォルダを追加"
             onClick={onAddFolder}
-          >
-            <Icon name="plus" />
-          </button>
-          <button
-            aria-label="フォルダを再走査"
+          />
+          <IconButton
+            icon="refresh"
+            label="フォルダを再走査"
             title="再走査"
             disabled={busy}
             onClick={onRescan}
-          >
-            <Icon name="refresh" />
-          </button>
+          />
         </div>
         <nav
           className="sidebar-views"
@@ -222,13 +221,11 @@ export function Sidebar({
               <span className="eyebrow folder-heading">
                 参照元{roots.length ? ` (${roots.length})` : ""}
               </span>
-              <button
-                aria-label="参照元のフォルダを追加"
-                title="参照元のフォルダを追加"
+              <IconButton
+                icon="plus"
+                label="参照元のフォルダを追加"
                 onClick={onAddFolder}
-              >
-                <Icon name="plus" />
-              </button>
+              />
             </div>
             {roots.length === 0 && (
               <p className="smart-folder-empty">

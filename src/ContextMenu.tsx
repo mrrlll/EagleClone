@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { matchesMenuItem, runMenuAction } from "./menuSearch";
+import { useDismiss } from "./useDismiss";
 export type MenuItem = {
   id: string;
   label: string;
@@ -48,34 +49,33 @@ export function ContextMenu({
       ),
     }));
   }, [x, y, stack, query]);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement;
-    search.current?.focus();
-    const pointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) onClose();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+  const dismiss = useCallback(
+    (event: PointerEvent | KeyboardEvent) => {
+      if ("key" in event) {
         event.preventDefault();
         event.stopImmediatePropagation();
         if (stack.length) {
           setStack((old) => old.slice(0, -1));
           setQuery("");
-        } else onClose();
+          return;
+        }
       }
-    };
-    document.addEventListener("pointerdown", pointer, true);
-    document.addEventListener("keydown", key, true);
+      onClose();
+    },
+    [onClose, stack.length],
+  );
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement;
+    search.current?.focus();
     return () => {
-      document.removeEventListener("pointerdown", pointer, true);
-      document.removeEventListener("keydown", key, true);
       if (
         document.activeElement === document.body ||
         root.current?.contains(document.activeElement)
       )
         before?.isConnected && before.focus({ preventScroll: true });
     };
-  }, [onClose, stack.length]);
+  }, [dismiss]);
+  useDismiss(root, dismiss, { scope: dismiss });
   const current = stack.at(-1);
   const visible = (current ? [current.items] : groups).map((group) =>
     group.filter((item) => matchesMenuItem(item, query)),

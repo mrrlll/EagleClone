@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -82,15 +83,15 @@ export function TagManager({
 }) {
   const qc = useQueryClient();
   const tags = useQuery({
-    queryKey: ["tags"],
+    queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
   });
   const tagGroups = useQuery({
-    queryKey: ["tagGroups"],
+    queryKey: queryKeys.tagGroups(),
     queryFn: () => invoke("tag_groups"),
   });
   const favorites = useQuery({
-    queryKey: ["tagFavorites"],
+    queryKey: queryKeys.tagFavorites(),
     queryFn: () => invoke("tag_favorites"),
   });
   const [text, setText] = useState("");
@@ -216,13 +217,13 @@ export function TagManager({
   async function refresh() {
     await Promise.all(
       [
-        "tags",
-        "tagGroups",
-        "tagFavorites",
-        "assets",
-        "collections",
-        "singleAsset",
-      ].map((key) => qc.invalidateQueries({ queryKey: [key] })),
+        queryKeys.tags(),
+        queryKeys.tagGroups(),
+        queryKeys.tagFavorites(),
+        queryKeys.assets(),
+        queryKeys.collections(),
+        queryKeys.singleAsset(),
+      ].map((key) => qc.invalidateQueries({ queryKey: key })),
     );
   }
   const attempt = (task: () => Promise<unknown>) =>

@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DropButton } from "../Dragging";
@@ -22,7 +23,7 @@ export function CollectionSubfolders({
 }) {
   const qc = useQueryClient();
   const { data } = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const picked = useFolderPick((s) => s.collectionId);
@@ -75,7 +76,7 @@ export function CollectionSubfolders({
                   art={art}
                   onSave={async (name) => {
                     await invoke("rename_collection", { id: collection.id, name });
-                    await qc.invalidateQueries({ queryKey: ["collections"] });
+                    await qc.invalidateQueries({ queryKey: queryKeys.collections() });
                   }}
                   onClose={() =>
                     useFolderPick.setState((state) =>

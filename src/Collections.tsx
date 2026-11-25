@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { collectionAncestors, FolderSymbol } from "./folderAppearance";
 import { useState } from "react";
 import { Icon } from "./Icon";
@@ -42,7 +43,7 @@ export function CollectionPanel({
   const doubleClick = useSettings((s) => s.saved.sidebar.folderDoubleClick);
   const showCounts = useSettings((s) => s.saved.general.showCounts);
   const query = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   async function save() {
@@ -56,7 +57,7 @@ export function CollectionPanel({
         },
       });
       setName("");
-      await qc.invalidateQueries({ queryKey: ["collections"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.collections() });
       onSelect(c);
     } catch (e) {
       onError(String(e));
@@ -69,8 +70,8 @@ export function CollectionPanel({
         selection,
         remove: false,
       });
-      await qc.invalidateQueries({ queryKey: ["assets"] });
-      await qc.invalidateQueries({ queryKey: ["assetCollections"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.assets() });
+      await qc.invalidateQueries({ queryKey: queryKeys.assetCollections() });
     } catch (e) {
       onError(String(e));
     }

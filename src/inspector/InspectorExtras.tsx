@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { queryKeys } from "../queryKeys";
+import { useState } from "react";
+import { tauriEvents } from "../events";
+import { useTauriEvent } from "../useTauriEvent";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useQuery } from "@tanstack/react-query";
 import type { Asset } from "../generated/Asset";
@@ -38,21 +40,17 @@ export function PluginInfoRows({
   onError: (error: string) => void;
 }) {
   const [byPlugin, setByPlugin] = useState<Record<string, PluginField[]>>({});
-  useEffect(() => {
-    const stop = listen<PluginFieldsEvent>(
-      "plugin-inspector-fields",
-      ({ payload }) => {
-        if (payload.assetId === assetId)
-          setByPlugin((current) => ({
-            ...current,
-            [payload.pluginId]: payload.fields,
-          }));
-      },
-    );
-    return () => {
-      void stop.then((dispose) => dispose());
-    };
-  }, [assetId]);
+  useTauriEvent<PluginFieldsEvent>(
+    tauriEvents.pluginInspectorFields,
+    ({ payload }) => {
+      if (payload.assetId === assetId)
+        setByPlugin((current) => ({
+          ...current,
+          [payload.pluginId]: payload.fields,
+        }));
+    },
+    { scope: assetId },
+  );
   return plugins.flatMap((plugin) => {
     const { id, name } = plugin.manifest;
     return (byPlugin[id] ?? []).map(({ label, value, search, copy }, index) => (
@@ -157,7 +155,7 @@ function Images({
   onOpen: (id: string) => void;
 }) {
   const query = useQuery({
-    queryKey: ["inspectorDocumentImages", asset.id, asset.modified_ms],
+    queryKey: queryKeys.inspectorDocumentImages(asset.id, asset.modified_ms),
     queryFn: () => readLinks(asset.id),
     enabled,
     retry: false,
@@ -200,7 +198,7 @@ export function InspectorAnnotations({
   const supported =
     asset.kind === "image" && !asset.missing && !/\.pdf$/i.test(asset.path);
   const header = useQuery({
-    queryKey: ["inspectorAnnotations", asset.id, asset.modified_ms, limit],
+    queryKey: queryKeys.inspectorAnnotations(asset.id, asset.modified_ms, limit),
     queryFn: async () => {
       const initial = await invoke("annotation_layers", {
         assetId: asset.id,
@@ -275,7 +273,7 @@ function AnnotationItems({
   onOpen: (target: AnnotationTarget) => void;
 }) {
   const layer = useQuery({
-    queryKey: ["inspectorAnnotationLayer", assetId, layerId, revision],
+    queryKey: queryKeys.inspectorAnnotationLayer(assetId, layerId, revision),
     queryFn: () => invoke("annotation_layer", { assetId, id: layerId }),
     enabled,
     retry: false,
@@ -325,7 +323,7 @@ export function RecentDuplicates({
   onOpen: (id: string) => void;
 }) {
   const duplicates = useQuery({
-    queryKey: ["jobs", "inspectorDuplicates", asset.id, asset.modified_ms],
+    queryKey: queryKeys.inspectorDuplicates(asset.id, asset.modified_ms),
     queryFn: () => invoke("recent_duplicates", { id: asset.id }),
     enabled: !asset.missing,
   });

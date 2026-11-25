@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,12 +23,12 @@ export function LinkReviews({
   const [error, setError] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
   const count = useQuery({
-    queryKey: ["linkReviewCount"],
+    queryKey: queryKeys.linkReviewCount(),
     queryFn: () => invoke("link_review_count"),
     refetchInterval: 2000,
   });
   const page = useQuery({
-    queryKey: ["linkReviews", offset],
+    queryKey: queryKeys.linkReviews(offset),
     queryFn: () => invoke("link_reviews", { offset }),
     enabled: open,
     refetchInterval: open ? 4000 : false,

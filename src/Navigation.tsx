@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { FolderSymbol } from "./folderAppearance";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
@@ -53,7 +54,7 @@ export function FolderTree({
   );
   const queries = useQueries({
     queries: listed.map((path) => ({
-      queryKey: ["folders", path],
+      queryKey: queryKeys.folders(path),
       queryFn: () => invoke("list_folders", { path }),
       staleTime: 30_000,
     })),

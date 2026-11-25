@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { useEffect, useRef, useState } from "react";
 import { FolderSymbol } from "./folderAppearance";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,7 +36,7 @@ export function Subfolders({
   const qc = useQueryClient();
   const cutPaths = useCutPaths();
   const query = useQuery({
-    queryKey: ["folders", path],
+    queryKey: queryKeys.folders(path),
     queryFn: () => invoke("list_folders", { path }),
     staleTime: 30000,
   });
@@ -170,7 +171,7 @@ function FolderCover({
 }) {
   const id = useFolderCovers((state) => state.covers[path]);
   const query = useQuery({
-    queryKey: ["folder-cover", id],
+    queryKey: queryKeys.folderCover(id),
     queryFn: () => invoke("get_asset", { id: id! }),
     enabled: !!id,
     retry: false,

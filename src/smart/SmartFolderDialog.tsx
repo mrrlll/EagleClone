@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useEffect, useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -219,11 +220,11 @@ export function SmartFolderDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const tags = useQuery({
-    queryKey: ["tags"],
+    queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
   });
   const collections = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const tagNames = useMemo(
@@ -245,7 +246,7 @@ export function SmartFolderDialog({
     return () => clearTimeout(timer);
   }, [filter]);
   const count = useQuery({
-    queryKey: ["assets", "smartFolderPreview", settled],
+    queryKey: queryKeys.assetSmartFolderPreview(settled),
     queryFn: () => invoke("count_assets", { filter: settled }),
     enabled: !problem,
     retry: false,
@@ -263,8 +264,8 @@ export function SmartFolderDialog({
         },
       });
       await Promise.all(
-        ["collections", "assets"].map((key) =>
-          qc.invalidateQueries({ queryKey: [key] }),
+        [queryKeys.collections(), queryKeys.assets()].map((key) =>
+          qc.invalidateQueries({ queryKey: key }),
         ),
       );
       onSaved(saved);

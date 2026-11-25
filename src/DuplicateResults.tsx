@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ export function DuplicateResults({
   const [inspecting, setInspecting] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const query = useQuery({
-    queryKey: ["duplicatePage", jobId, page],
+    queryKey: queryKeys.duplicatePage(jobId, page),
     queryFn: () =>
       invoke("duplicate_page", {
         id: jobId,

@@ -1,5 +1,6 @@
+import { queryKeys } from "./queryKeys";
 import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { subscribeTauriEvent, tauriEvents } from "./events";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { invoke } from "./ipc";
 import type { Page } from "./generated/Page";
@@ -31,40 +32,39 @@ export function mergeThumbnails<
   return result ?? assets;
 }
 
+export function subscribeJobChanges(onChange: () => void) {
+  return subscribeTauriEvent(tauriEvents.jobsChanged, onChange);
+}
+
+export function subscribeAssetChanges(
+  onChange: (change: { ids: string[]; refresh: boolean }) => void,
+) {
+  return subscribeTauriEvent<{ ids: string[]; refresh: boolean }>(
+    tauriEvents.assetsChanged,
+    ({ payload }) => onChange(payload),
+  );
+}
+
 export function useJobEvents() {
   const qc = useQueryClient();
   const liveThumbnails = useRef(false);
   useEffect(() => {
     let disposed = false;
-    const stops: (() => void)[] = [];
     const pending = new Set<string>();
     let reading = false;
     const invalidate = () =>
       void qc.invalidateQueries({
-        queryKey: ["assets"],
+        queryKey: queryKeys.assets(),
         refetchType: "active",
       });
-    const track = (pending: Promise<() => void>, ready?: () => void) => {
-      void pending
-        .then((stop) => {
-          if (disposed) stop();
-          else {
-            stops.push(stop);
-            ready?.();
-          }
-        })
-        .catch(() => {
-          // The periodic job query detects progress and completion if listeners fail.
-        });
-    };
-    track(
-      listen("jobs-changed", () => {
-        void qc.invalidateQueries(
-          { queryKey: ["jobs"] },
-          { cancelRefetch: false },
-        );
-      }),
-    );
+    const jobs = subscribeJobChanges(() => {
+      void qc.invalidateQueries(
+        { queryKey: queryKeys.jobs() },
+        { cancelRefetch: false },
+      );
+    });
+    // The periodic job query detects progress if registration fails.
+    void jobs.ready.catch(() => {});
     async function flush() {
       if (reading) return;
       reading = true;
@@ -76,7 +76,7 @@ export function useJobEvents() {
           if (disposed) return;
           const updates = new Map(rows.map((row) => [row.id, row]));
           qc.setQueriesData<InfiniteData<Page>>(
-            { queryKey: ["assets"] },
+            { queryKey: queryKeys.assets() },
             (data) => {
               if (!data) return data;
               let changed = false;
@@ -89,8 +89,9 @@ export function useJobEvents() {
               return changed ? { ...data, pages } : data;
             },
           );
-          qc.setQueriesData<Asset>({ queryKey: ["singleAsset"] }, (asset) =>
-            asset ? mergeThumbnails([asset], updates)[0] : asset,
+          qc.setQueriesData<Asset>(
+            { queryKey: queryKeys.singleAsset() },
+            (asset) => (asset ? mergeThumbnails([asset], updates)[0] : asset),
           );
         }
       } catch {
@@ -100,23 +101,21 @@ export function useJobEvents() {
         reading = false;
       }
     }
-    track(
-      listen<{ ids: string[]; refresh: boolean }>(
-        "assets-changed",
-        ({ payload }) => {
-          if (payload.refresh) invalidate();
-          for (const id of payload.ids) pending.add(id);
-          void flush();
-        },
-      ),
-      () => {
-        liveThumbnails.current = true;
-      },
-    );
+    const assets = subscribeAssetChanges(({ ids, refresh }) => {
+      if (refresh) invalidate();
+      for (const id of ids) pending.add(id);
+      void flush();
+    });
+    void assets.ready
+      .then(() => {
+        if (!disposed) liveThumbnails.current = true;
+      })
+      .catch(() => {});
     return () => {
       disposed = true;
       liveThumbnails.current = false;
-      for (const stop of stops) stop();
+      jobs.stop();
+      assets.stop();
     };
   }, [qc]);
   return liveThumbnails;

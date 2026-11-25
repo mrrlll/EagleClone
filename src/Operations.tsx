@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { fileName } from "./paths";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -76,7 +77,7 @@ export function FileOperations({
     else if (externalAction === "relink") void relink();
   }, [externalAction]);
   const pending = useQuery({
-    queryKey: ["operations"],
+    queryKey: queryKeys.operations(),
     queryFn: () => invoke("pending_operations"),
     refetchInterval: 5000,
   });
@@ -97,7 +98,7 @@ export function FileOperations({
       onError(String(e));
     } finally {
       setBusy(false);
-      void qc.invalidateQueries({ queryKey: ["operations"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.operations() });
     }
   }
   async function pickMove() {
@@ -171,7 +172,7 @@ export function FileOperations({
         await invoke("cancel_operation", { id: plan.id });
       setVisible(false);
       setPlan(null);
-      await qc.invalidateQueries({ queryKey: ["operations"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.operations() });
     } catch (e) {
       setError(String(e));
     }
@@ -186,8 +187,8 @@ export function FileOperations({
       });
       setPlan(result);
       if (result.state === "completed") onCompleted?.(result);
-      await qc.invalidateQueries({ queryKey: ["assets"] });
-      await qc.invalidateQueries({ queryKey: ["operations"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.assets() });
+      await qc.invalidateQueries({ queryKey: queryKeys.operations() });
       if (asset) {
         onChanged(await invoke("get_asset", { id: asset.id }));
       }
@@ -350,7 +351,7 @@ export function FileOperations({
                             await invoke("cancel_operation", { id: plan.id });
                             setPlan({ ...plan, state: "cancelled" });
                             await qc.invalidateQueries({
-                              queryKey: ["operations"],
+                              queryKey: queryKeys.operations(),
                             });
                           } catch (e) {
                             setError(String(e));

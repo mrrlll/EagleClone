@@ -2,7 +2,7 @@ import { withApp } from "./support/app.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { tree } from "./support/ui.mjs";
+import { clearAndType, tree } from "./support/ui.mjs";
 // The app reopens where it was last time: a folder, a collection, a sidebar
 // view; and falls back sensibly when that place is gone.
 
@@ -51,9 +51,27 @@ await withApp("restore-location", { register: false }, async (app) => {
   // A collection.
   const create = await browser.$(".collection-create");
   await create.$("summary").click();
-  await create.$('[aria-label="フォルダ名"]').setValue("Board");
+  const boardName = create.$('[aria-label="フォルダ名"]');
+  await boardName.waitForDisplayed();
+  await clearAndType(browser, boardName, "Board");
+  assert.equal(await boardName.getValue(), "Board");
   await create.$("button=作成").click();
-  await browser.$(".collection-name*=Board").click();
+  const boardRow = browser.$(".collection-name*=Board");
+  try {
+    await boardRow.waitForDisplayed();
+  } catch (error) {
+    const names = (await ipc("collections")).map(
+      (collection) => collection.name,
+    );
+    const messages = await browser
+      .$$('[role="alert"]')
+      .map((alert) => alert.getText());
+    throw Error(
+      `Saved collections: ${JSON.stringify(names)}. Alerts: ${JSON.stringify(messages)}.`,
+      { cause: error },
+    );
+  }
+  await boardRow.click();
   await browser.waitUntil(async () => (await title()) === "Board");
   await browser.pause(300);
   browser = await app.restart();

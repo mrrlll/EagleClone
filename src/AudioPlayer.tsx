@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { formatClock, formatSpokenDuration } from "./format";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -62,7 +63,7 @@ export function AudioPlayer({
     [hover, setHover] = useState<{ x: number; seconds: number } | null>(null),
     [error, setError] = useState("");
   const query = useQuery({
-    queryKey: ["audio-player", asset.id],
+    queryKey: queryKeys.audioPlayer(asset.id),
     queryFn: async () => {
       const [preview, info] = await Promise.all([
         invoke("preview_info", { id: asset.id, animate: false, page: 0 }),
@@ -79,7 +80,7 @@ export function AudioPlayer({
   const details = query.data?.info;
   // The waveform comes after the sound starts; until then, a plain bar.
   const peaks = useQuery({
-    queryKey: ["audio-waveform", asset.id],
+    queryKey: queryKeys.audioWaveform(asset.id),
     queryFn: () => invoke("audio_waveform", { id: asset.id }),
     enabled: !!query.data,
     select: (peaks) => (peaks.length ? peaks : null),

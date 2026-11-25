@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { plainPath } from "./paths";
 import { formatDateTime } from "./format";
 import { useState } from "react";
@@ -57,7 +58,7 @@ export function CollectorSources({
   onError: (error: string) => void;
 }) {
   const query = useQuery({
-    queryKey: ["collectorSources", assetId],
+    queryKey: queryKeys.collectorSources(assetId),
     queryFn: () => invoke("collector_entries", { assetId, offset: 0 }),
     enabled: !!assetId,
   });
@@ -108,13 +109,13 @@ export function CollectorSettings({
   const [message, setMessage] = useState("");
   const qc = useQueryClient();
   const query = useQuery({
-    queryKey: ["collector", offset],
+    queryKey: queryKeys.collector(offset),
     queryFn: () => invoke("collector_entries", { assetId: null, offset }),
     enabled: open,
     refetchInterval: open ? 2000 : false,
   });
   const folder = useQuery({
-    queryKey: ["collectorFolder"],
+    queryKey: queryKeys.collectorFolder(),
     queryFn: () => invoke("collector_folder"),
     enabled: open,
   });
@@ -124,7 +125,7 @@ export function CollectorSettings({
       const path = await openDialog({ directory: true, multiple: false });
       if (!path || Array.isArray(path)) return;
       await invoke("set_collector_folder", { path });
-      await qc.invalidateQueries({ queryKey: ["collectorFolder"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.collectorFolder() });
     } catch (error) {
       setMessage(String(error));
     }
@@ -137,7 +138,7 @@ export function CollectorSettings({
     setMessage("");
     try {
       await invoke(command, { id });
-      await qc.invalidateQueries({ queryKey: ["collector"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.collector() });
     } catch (error) {
       onError(String(error));
       setMessage(String(error));

@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import {
   useEffect,
   useImperativeHandle,
@@ -82,15 +83,15 @@ export function ClipboardCapture({ ref }: { ref?: Ref<() => void> }) {
   const current = useRef<string | null>(null);
   const query = useQueryClient();
   const pending = useQuery({
-    queryKey: ["capture-pending"],
+    queryKey: queryKeys.capturePending(),
     queryFn: () => invoke("pending_capture_records"),
     enabled: open,
     refetchInterval: open ? 3000 : false,
   });
   const refresh = async () => {
-    for (const key of ["assets", "folders", "tags"])
-      await query.invalidateQueries({ queryKey: [key] });
-    await query.invalidateQueries({ queryKey: ["capture-pending"] });
+    for (const key of [queryKeys.assets(), queryKeys.folders(), queryKeys.tags()])
+      await query.invalidateQueries({ queryKey: key });
+    await query.invalidateQueries({ queryKey: queryKeys.capturePending() });
   };
   async function perform(key: string, forget: boolean, confirmLegacy: boolean) {
     setBusy(true);
@@ -113,7 +114,7 @@ export function ClipboardCapture({ ref }: { ref?: Ref<() => void> }) {
       setMessage(String(error));
     } finally {
       setBusy(false);
-      await query.invalidateQueries({ queryKey: ["capture-pending"] });
+      await query.invalidateQueries({ queryKey: queryKeys.capturePending() });
     }
   }
   useEffect(
@@ -149,7 +150,7 @@ export function ClipboardCapture({ ref }: { ref?: Ref<() => void> }) {
       setMessage(String(error));
     } finally {
       setBusy(false);
-      await query.invalidateQueries({ queryKey: ["capture-pending"] });
+      await query.invalidateQueries({ queryKey: queryKeys.capturePending() });
     }
   }
   async function store() {
@@ -173,7 +174,7 @@ export function ClipboardCapture({ ref }: { ref?: Ref<() => void> }) {
       setMessage(String(error));
     } finally {
       setBusy(false);
-      await query.invalidateQueries({ queryKey: ["capture-pending"] });
+      await query.invalidateQueries({ queryKey: queryKeys.capturePending() });
     }
   }
   async function recover() {

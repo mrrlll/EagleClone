@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
@@ -38,8 +39,8 @@ export function CollectionEditor({
   const hasChildren = collections.some((c) => c.parent_id === collection.id);
   async function refresh() {
     await Promise.all(
-      ["collections", "assetCollections", "assets", "selectionSummary"].map(
-        (key) => qc.invalidateQueries({ queryKey: [key] }),
+      [queryKeys.collections(), queryKeys.assetCollections(), queryKeys.assets(), queryKeys.selectionSummary()].map(
+        (key) => qc.invalidateQueries({ queryKey: key }),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import {
   useEffect,
   useImperativeHandle,
@@ -140,8 +141,8 @@ export function ScreenshotCapture({ ref }: { ref?: Ref<() => void> }) {
       active.current = null;
       setDraft(null);
       setMessage(`保存して参照登録しました。\n${saved.path}`);
-      for (const key of ["assets", "folders", "tags", "capture-pending"])
-        await query.invalidateQueries({ queryKey: [key] });
+      for (const key of [queryKeys.assets(), queryKeys.folders(), queryKeys.tags(), queryKeys.capturePending()])
+        await query.invalidateQueries({ queryKey: key });
     } catch (error) {
       setMessage(String(error));
     } finally {

@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { copyText } from "./clipboard";
 import { fileName } from "./paths";
 import { menuAction } from "./actions";
@@ -115,7 +116,7 @@ export function ContextActions({
   // some formats (one file's format is its own).
   const fileTarget = target?.kind === "file" ? target : null;
   const pluginFormats = useQuery({
-    queryKey: ["selectionFormats", fileTarget?.selection],
+    queryKey: queryKeys.selectionFormats(fileTarget?.selection),
     queryFn: () =>
       invoke("selection_formats", { selection: fileTarget!.selection }),
     enabled:
@@ -124,21 +125,21 @@ export function ContextActions({
       plugins.some((p) => p.manifest.contextMenu.some((m) => m.formats.length)),
   });
   const sources = useQuery({
-    queryKey: ["sources"],
+    queryKey: queryKeys.sources(),
     queryFn: () => invoke("sources"),
   });
   const collections = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const paletteFolders = useQuery({
-    queryKey: ["folders", "commandPalette", sources.data],
+    queryKey: queryKeys.commandPaletteFolders(sources.data),
     queryFn: () => invoke("navigation_folders"),
     enabled: !!palette && sources.isSuccess,
     staleTime: 30_000,
   });
   const paletteTags = useQuery({
-    queryKey: ["tags"],
+    queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
     enabled: !!palette,
   });
@@ -457,7 +458,7 @@ export function ContextActions({
                   parent: path,
                   name,
                 });
-                await qc.invalidateQueries({ queryKey: ["folders"] });
+                await qc.invalidateQueries({ queryKey: queryKeys.folders() });
                 onFolder(result.path);
               },
             }),

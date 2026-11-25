@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { copyText } from "../clipboard";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -197,7 +198,7 @@ export function Inspector({
   );
   const order = entries.map(([id]) => id);
   const savedExpanded = useQuery({
-    queryKey: ["inspectorExpanded"],
+    queryKey: queryKeys.inspectorExpanded(),
     queryFn: () => invoke("ui_state", { key: expandedKey }).then(readExpanded),
   });
   const [expandedOverrides, setExpandedOverrides] = useState<
@@ -222,7 +223,7 @@ export function Inspector({
     assetId: string;
   } | null>(null);
   const palette = useQuery({
-    queryKey: ["assetPalette", asset?.id, asset?.thumbnail],
+    queryKey: queryKeys.assetPalette(asset?.id, asset?.thumbnail),
     queryFn: () => invoke("asset_palette", { id: asset!.id }),
     enabled: asset?.kind === "image" || asset?.kind === "video",
   });
@@ -426,8 +427,8 @@ export function Inspector({
                   await invoke("update_metadata", { ...edited });
                   // The selection can change while the write is in flight.
                   void Promise.all(
-                    ["assets", "tags", "singleAsset"].map((key) =>
-                      qc.invalidateQueries({ queryKey: [key] }),
+                    [queryKeys.assets(), queryKeys.tags(), queryKeys.singleAsset()].map((key) =>
+                      qc.invalidateQueries({ queryKey: key }),
                     ),
                   );
                 }}

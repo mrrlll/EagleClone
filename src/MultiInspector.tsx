@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { extension, fileName } from "./paths";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -82,15 +83,15 @@ export function MultiInspector({
 }) {
   const qc = useQueryClient();
   const samples = useQuery({
-    queryKey: ["selectionPreview", selection],
+    queryKey: queryKeys.selectionPreview(selection),
     queryFn: () => invoke("selection_preview", { selection }),
   });
   const details = useQuery({
-    queryKey: ["selectionInfo", selection],
+    queryKey: queryKeys.selectionInfo(selection),
     queryFn: () => invoke("selection_info", { selection }),
   });
   const collections = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const active = useRef(false);
@@ -103,14 +104,14 @@ export function MultiInspector({
   async function refresh() {
     await Promise.all(
       [
-        "assets",
-        "selectionInfo",
-        "selectionPreview",
-        "singleAsset",
-        "tags",
-        "assetCollections",
-        "collectionCounts",
-      ].map((key) => qc.invalidateQueries({ queryKey: [key] })),
+        queryKeys.assets(),
+        queryKeys.selectionInfo(),
+        queryKeys.selectionPreview(),
+        queryKeys.singleAsset(),
+        queryKeys.tags(),
+        queryKeys.assetCollections(),
+        queryKeys.collectionCounts(),
+      ].map((key) => qc.invalidateQueries({ queryKey: key })),
     );
   }
   async function perform(run: () => Promise<void>) {

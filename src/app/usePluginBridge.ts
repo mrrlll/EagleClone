@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { tauriEvents } from "../events";
+import { useTauriEvent } from "../useTauriEvent";
 import type { QueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import type { createSelectionStore } from "../store";
@@ -41,18 +42,8 @@ export function usePluginBridge({
 }) {
   const { location } = library;
   const { libraryView, source, includeSubfolders, collection, tag } = location;
-  const onNotice = useEffectEvent(notify);
   const onOpen = useEffectEvent(previewAsset);
   const onError = useEffectEvent(setError);
-  const onClose = useEffectEvent(closeViewer);
-  const onSelect = useEffectEvent((ids: string[]) =>
-    selectionStore.setState((state) => ({
-      selection: { kind: "ids", ids },
-      anchorId: ids[0] ?? null,
-      pending: false,
-      sequence: state.sequence + 1,
-    })),
-  );
   const hasPluginPages = plugins.some(
     (p) => p.manifest.window || p.manifest.service || p.manifest.inspector,
   );
@@ -94,23 +85,24 @@ export function usePluginBridge({
       .then(() => window.dispatchEvent(new Event(LOCATION_SENT)))
       .catch(() => {});
   }, [pluginLocation, hasPluginPages]);
-  useEffect(() => {
-    const stops = [
-      listen<{ plugin: string; text: string }>("plugin-notify", (e) =>
-        onNotice(`${e.payload.plugin}: ${e.payload.text}`),
-      ),
-      listen<{ id: string }>("plugin-open", (e) =>
-        invoke("get_asset", { id: e.payload.id }).then(onOpen, (error) =>
-          onError(String(error)),
-        ),
-      ),
-      listen<{ ids: string[] }>("plugin-select", (e) =>
-        onSelect(e.payload.ids),
-      ),
-      listen("plugin-changed", () => qc.invalidateQueries()),
-      // Escape inside a viewer goes to the plugin, which hands it back.
-      listen("plugin-close-viewer", () => onClose()),
-    ];
-    return () => stops.forEach((stop) => stop.then((f) => f()));
-  }, []);
+  useTauriEvent<{ plugin: string; text: string }>(
+    tauriEvents.pluginNotify,
+    ({ payload }) => notify(`${payload.plugin}: ${payload.text}`),
+  );
+  useTauriEvent<{ id: string }>(tauriEvents.pluginOpen, ({ payload }) =>
+    invoke("get_asset", { id: payload.id }).then(onOpen, (error) =>
+      onError(String(error)),
+    ),
+  );
+  useTauriEvent<{ ids: string[] }>(tauriEvents.pluginSelect, ({ payload }) =>
+    selectionStore.setState((state) => ({
+      selection: { kind: "ids", ids: payload.ids },
+      anchorId: payload.ids[0] ?? null,
+      pending: false,
+      sequence: state.sequence + 1,
+    })),
+  );
+  useTauriEvent(tauriEvents.pluginChanged, () => qc.invalidateQueries());
+  // Escape inside a viewer goes to the plugin, which hands it back.
+  useTauriEvent(tauriEvents.pluginCloseViewer, closeViewer);
 }

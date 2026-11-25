@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -18,7 +19,7 @@ export function HoverAnimation({
     return () => clearTimeout(timer);
   }, []);
   const query = useQuery({
-    queryKey: ["hover-preview", asset.id, asset.thumbnail],
+    queryKey: queryKeys.hoverPreview(asset.id, asset.thumbnail),
     queryFn: () =>
       invoke("preview_info", { id: asset.id, animate: true, page: 0 }),
     enabled: active,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { tauriEvents } from "../events";
+import { useTauriEvent } from "../useTauriEvent";
 import { invoke } from "../ipc";
 import type { PluginInfo } from "../generated/PluginInfo";
 import {
@@ -87,21 +88,20 @@ export function PluginFrame({
     window.addEventListener(LOCATION_SENT, locationChanged);
     window.addEventListener(SELECTION_SENT, selectionChanged);
     window.addEventListener(LIBRARY_CHANGED, libraryChanged);
-    const reloaded = listen<{ ids: string[] | null }>(
-      "plugin-reloaded",
-      (e) => {
-        if (!e.payload.ids || e.payload.ids.includes(id))
-          setRevision((r) => r + 1);
-      },
-    );
     return () => {
       window.removeEventListener("message", relay);
       window.removeEventListener(SELECTION_SENT, selectionChanged);
       window.removeEventListener(LIBRARY_CHANGED, libraryChanged);
       window.removeEventListener(LOCATION_SENT, locationChanged);
-      void reloaded.then((stop) => stop());
     };
   }, [id, onPanelHeight]);
+  useTauriEvent<{ ids: string[] | null }>(
+    tauriEvents.pluginReloaded,
+    ({ payload }) => {
+      if (!payload.ids || payload.ids.includes(id)) setRevision((r) => r + 1);
+    },
+    { scope: id },
+  );
   const search = query ? `?${new URLSearchParams(query)}` : "";
   return (
     <iframe

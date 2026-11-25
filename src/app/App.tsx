@@ -3,8 +3,6 @@ import { isDialogOpen } from "../keyboard";
 import { jobsQuery } from "../Jobs";
 import {
   Fragment,
-  lazy,
-  Suspense,
   useState,
   useRef,
   useEffect,
@@ -17,12 +15,7 @@ import { tauriEvents } from "../events";
 import { useTauriEvent } from "../useTauriEvent";
 import { useOperationPlanner } from "../useOperationPlanner";
 import { open } from "@tauri-apps/plugin-dialog";
-import {
-  DragDropProvider,
-  DragOverlay,
-  type DragStartEvent,
-  type DragEndEvent,
-} from "@dnd-kit/react";
+import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { invoke } from "../ipc";
 import {
   ContextActions,
@@ -33,9 +26,10 @@ import {
 } from "../ContextActions";
 import { AudioPlayer } from "../AudioPlayer";
 import { useAudio } from "../audio/audioStore";
-import { useFolderSubfolders } from "../folderSubfolders";
+import { useAudioQueue } from "../audio/useAudioQueue";
+import { useLibraryDrag } from "../explorer/useLibraryDrag";
 import { FilterBar } from "../filters/FilterBar";
-import { matchesShortcut, menuAction } from "../actions";
+import { matchesShortcut } from "../actions";
 import { runMenuAction } from "../menuSearch";
 import { WindowControls } from "../WindowControls";
 import type { InspectorField } from "../inspector/sectionOrder";
@@ -43,32 +37,28 @@ import type { AnnotationTarget } from "../inspector/InspectorExtras";
 import { rememberUndo, undoLibrary, useLibraryUndo } from "./libraryUndo";
 import { useTrashActions } from "./useTrashActions";
 import { useLibraryKeyboard } from "./useLibraryKeyboard";
-import { pluginCenterAction, settingsAction } from "../sidebar/AppMenu";
-import { sidebarRows } from "../sidebar/rows";
-import { clipboardCaptureLabel } from "../ClipboardCapture";
-import { screenshotCaptureLabel } from "../ScreenshotCapture";
+import { settingsAction } from "../sidebar/AppMenu";
 import { newRow } from "../smart/rules";
 import { Preview } from "../Preview";
 import { usePreferences, usePreferenceStatus } from "../store";
 import { ColumnResizer } from "../ColumnResizer";
-import {
-  organizerSensors,
-  type DragSource,
-  type DropTarget,
-  type LocationDropTarget,
-} from "../Dragging";
+import { organizerSensors, type DragSource } from "../Dragging";
 import { recordRender } from "../measurement";
 import { Sidebar } from "../sidebar/Sidebar";
-import { ReaderPaneHeader, Toolbar } from "../toolbar/Toolbar";
+import { Toolbar } from "../toolbar/Toolbar";
 import { Inspector } from "../inspector/Inspector";
 import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 import { notify, notifyError as setError } from "./useNotifications";
 import { ToastStack } from "./Toast";
-import { ContextMenu } from "../ContextMenu";
+import { TrashMenu } from "./TrashMenu";
+import { ReaderPane } from "./ReaderPane";
+import { fileTarget, menuPoint } from "./contextTargets";
+import { paletteActions } from "./paletteActions";
+import { followFolderRename } from "../explorer/followFolderRename";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
-import { isVisualMedia, readerKind } from "./readers";
+import { readerKind } from "./readers";
 import type { ReaderHandle } from "../viewer/ReaderHandle";
 import {
   pluginExtensions,
@@ -79,7 +69,6 @@ import { PluginCenter } from "../plugins/PluginCenter";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { loadSettings, useSettings } from "../settings/settingsStore";
 import { PluginToolbar } from "../plugins/PluginPanel";
-import { PluginFrame } from "../plugins/PluginFrame";
 import { usePluginBridge } from "./usePluginBridge";
 import { useDismissMenus } from "./useDismissMenus";
 import { locationTitle } from "./useLibraryLocation";
@@ -97,21 +86,9 @@ import {
 } from "../explorer/useExplorerPane";
 import type { Asset } from "../generated/Asset";
 import type { OperationPlan } from "../generated/OperationPlan";
-import type { Selection } from "../generated/Selection";
 import { RenameHost } from "../rename/RenameHost";
 import "./paneLayout.css";
-import {
-  isUnder,
-  movedPath,
-  renameAsset,
-  renameFolder,
-} from "../rename/renameStore";
 
-type DragManager = { actions: { stop(args?: { canceled?: boolean }): void } };
-const FontReader = lazy(() => import("../FontReader"));
-const PdfReader = lazy(() => import("../PdfReader"));
-const DocumentReader = lazy(() => import("../documents/DocumentReader"));
-const SheetView = lazy(() => import("../sheets/SheetView"));
 const selectJobDisplay = (
   jobs: Awaited<ReturnType<typeof jobsQuery.queryFn>>,
 ) =>
@@ -279,14 +256,7 @@ export function App() {
   const activePreview = overlay ?? preview;
   const annotationJump =
     activePreview?.id === annotationTarget?.assetId ? annotationTarget : null;
-  const [playingAudio, setPlayingAudio] = useState<{
-    asset: Asset;
-    serial: number;
-    /** The list it was started from (「一覧で表示」). */
-    paneId: ExplorerPaneId;
-  } | null>(null);
-  const audioQueue = useRef<Asset[]>([]);
-  const audioSerial = useRef(0);
+  const audio = useAudioQueue(explorers, items);
   const plugins = useEnabledPlugins();
   // A format added by a plugin may come with its own viewer page.
   const viewer =
@@ -421,16 +391,6 @@ export function App() {
     if (folder) return { folder };
     return pane.hasSelection && !pane.pendingSelection ? { selection: pane.selection } : null;
   }
-  const dragSelection = useRef<Selection | null>(null);
-  // Leaving the window during a tile drag hands the files to the OS, so they
-  // can be dropped into Explorer or another app.
-  const stopOutbound = useRef<(() => void) | null>(null);
-  const outbound = useRef(false);
-  const [dragName, setDragName] = useState("");
-  const [draggingLocation, setDraggingLocation] = useState(false);
-  useTauriEvent(tauriEvents.fileDragEnd, () => {
-    outbound.current = false;
-  });
   const summary = useQuery({
     queryKey: queryKeys.selectionSummary(selection),
     queryFn: () => invoke("selection_summary", { selection }),
@@ -454,6 +414,15 @@ export function App() {
   });
   const selectedCount =
     hasSelection && !pendingSelection ? (summary.data?.count ?? 0) : 0;
+  const drag = useLibraryDrag({
+    explorers,
+    selectedCount,
+    dragActive,
+    prepareDrop,
+    setDropMessage,
+    closePreviewForNavigation,
+    focusPane,
+  });
   const single = useQuery({
     queryKey: queryKeys.singleAsset(summary.data?.first_id),
     queryFn: () => {
@@ -480,36 +449,14 @@ export function App() {
     setInspectorOpen(true);
     setInspectorFocus({ field, contentKey: inspectorContentKey });
   };
-  function menuPoint(event: React.MouseEvent) {
-    event.preventDefault();
-    event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    return {
-      x: event.clientX || rect.left + 20,
-      y: event.clientY || rect.top + 20,
-    };
-  }
   function fileContext(
     event: React.MouseEvent,
     asset: Asset,
     index: number,
     pane: ExplorerPaneModel,
   ) {
-    if (pane.pendingSelection) return;
-    const point = menuPoint(event);
-    const keep = pane.selectedAt(asset.id, index);
-    if (!keep) pane.selectAsset(asset, index);
-    setContext({
-      kind: "file",
-      asset,
-      selection: keep ? pane.selection : { kind: "ids", ids: [asset.id] },
-      count: keep
-        ? pane.selection.kind === "ids"
-          ? pane.selection.ids.length
-          : selectedCount
-        : 1,
-      ...point,
-    });
+    const target = fileTarget(event, asset, index, pane, selectedCount);
+    if (target) setContext(target);
   }
   function folderContext(
     event: React.MouseEvent,
@@ -518,18 +465,7 @@ export function App() {
   ) {
     setContext({ kind: "folder", path, controls, ...menuPoint(event) });
   }
-  function onFolderRenamed(from: string, to: string) {
-    const state = useExplorerStore.getState();
-    // The folder being shown (or one inside it) follows the new name.
-    for (const { id, location, folderPick } of state.panes) {
-      if (folderPick.getState().path === from)
-        folderPick.setState({ path: to });
-      if (location.source && isUnder(location.source, from))
-        state.updatePane(id, {
-          location: { ...location, source: movedPath(location.source, from, to) },
-        });
-    }
-  }
+
   function previewAsset(asset: Asset, pane = explorer) {
     pane.setSelected(asset);
     showPreview(asset, undefined, pane);
@@ -543,23 +479,7 @@ export function App() {
     markOpened(asset, pane);
     if (asset.kind === "audio") {
       closeOverlay();
-      const audio = useAudio.getState();
-      // Started otherwise than with Space or Enter: Escape leaves it be.
-      useAudio.setState({ keyed: false });
-      if (playingAudio?.asset.id === asset.id && audio.controls) {
-        // The same file again goes on from where it is, not from the start.
-        if (!audio.current?.playing) audio.controls.toggle();
-        return;
-      }
-      const queue = pane.items.filter((item) => item.kind === "audio");
-      audioQueue.current = queue.some((item) => item.id === asset.id)
-        ? queue
-        : [asset];
-      setPlayingAudio({
-        asset,
-        serial: ++audioSerial.current,
-        paneId: pane.id,
-      });
+      audio.play(asset, pane);
       return;
     }
     setPreviewOwner({ id: pane.id, selectionStore: pane.selectionStore });
@@ -608,7 +528,7 @@ export function App() {
   const planningExternalDrop = useRef(false);
   useExternalFileDrop(
     () =>
-      outbound.current ||
+      drag.outbound.current ||
       busy ||
       planningExternalDrop.current ||
       isDialogOpen(),
@@ -641,53 +561,20 @@ export function App() {
     setPreview(refresh);
     setOverlay(refresh);
   }, [previewItems]);
-  useEffect(() => {
-    if (!playingAudio) return;
-    const fresh = items.find((item) => item.id === playingAudio.asset.id);
-    if (fresh && JSON.stringify(fresh) !== JSON.stringify(playingAudio.asset))
-      setPlayingAudio({ ...playingAudio, asset: fresh });
-  }, [items, playingAudio]);
-  function navigateAudio(delta: number, wrap = false) {
-    if (!playingAudio) return;
-    const queue = audioQueue.current;
-    const index = queue.findIndex((item) => item.id === playingAudio.asset.id);
-    const next = queue[wrap ? (index + delta + queue.length) % queue.length : index + delta];
-    if (next)
-      setPlayingAudio({
-        ...playingAudio,
-        asset: next,
-        serial: ++audioSerial.current,
-      });
-  }
+
   /** Space and Enter: the sounding file pauses and resumes. */
   function keyPreview(asset: Asset) {
-    const audio = useAudio.getState();
+    const controls = useAudio.getState().controls;
     if (
       asset.kind === "audio" &&
-      playingAudio?.asset.id === asset.id &&
-      audio.controls
+      audio.playing?.asset.id === asset.id &&
+      controls
     )
-      audio.controls.toggle();
+      controls.toggle();
     else showPreview(asset);
     if (asset.kind === "audio") useAudio.setState({ keyed: true });
   }
-  function locateAudio() {
-    if (!playingAudio) return;
-    const pane = explorers[playingAudio.paneId];
-    const index = pane.items.findIndex(
-      (item) => item.id === playingAudio.asset.id,
-    );
-    if (index < 0) {
-      notify("いまの一覧には、再生中のファイルがありません");
-      return;
-    }
-    useExplorerStore.getState().activate(pane.id);
-    pane.selectAsset(playingAudio.asset, index);
-    pane.canvas.current?.focusItem(index, playingAudio.asset.id);
-  }
-  const audioIndex = playingAudio
-    ? audioQueue.current.findIndex((item) => item.id === playingAudio.asset.id)
-    : -1;
+
   const previewIndex = previewItems.findIndex(
     (a) => a.id === activePreview?.id,
   );
@@ -770,9 +657,6 @@ export function App() {
     setConfirm,
   });
   const hasUndo = useLibraryUndo((state) => state.actions.length > 0);
-  const hasTrashUndo = useLibraryUndo((state) =>
-    state.actions.some((item) => item.kind === "trash"),
-  );
   const ratingBusy = useRef(false);
   async function rate(rating: number, target = selection) {
     if (ratingBusy.current || (target.kind === "ids" && !target.ids.length))
@@ -839,20 +723,6 @@ export function App() {
     selectAsset,
     setSelected,
   });
-  /** Every file in the trash, for 「すべての項目を復元」. */
-  const wholeTrash: Selection = {
-    kind: "query",
-    request: {
-      filter: { kind: "all", rules: [{ kind: "trash" }] },
-      sort: "name",
-      descending: false,
-      offset: 0,
-      seed: 0,
-    },
-    ranges: null,
-    excluded: [],
-    included: [],
-  };
   async function choose(directory: boolean) {
     const result = await open({
       directory,
@@ -886,122 +756,6 @@ export function App() {
       await invoke("rescan");
       await qc.invalidateQueries();
     });
-  function dragStart(event: DragStartEvent, manager: DragManager) {
-    const data = event.operation.source?.data as DragSource | undefined;
-    if (!data) return;
-    dragActive.current = true;
-    setDropMessage("");
-    if (data.kind === "location") {
-      setDraggingLocation(true);
-      setDragName(locationTitle(data.location));
-      return;
-    }
-    const pane = explorers[data.paneId];
-    if (!pane.selectedAt(data.asset.id, data.index)) {
-      pane.selectAsset(data.asset, data.index);
-      dragSelection.current = { kind: "ids", ids: [data.asset.id] };
-    } else dragSelection.current = pane.selection;
-    const captured = dragSelection.current;
-    const count = captured.kind === "ids" ? captured.ids.length : selectedCount;
-    setDragName(
-      count > 1 ? `${count.toLocaleString()} 件の画像` : data.asset.name,
-    );
-    if (event.nativeEvent instanceof KeyboardEvent) return;
-    const leave = () => {
-      stopOutbound.current?.();
-      outbound.current = true;
-      manager.actions.stop({ canceled: true });
-      invoke("start_file_drag", {
-        selection: captured,
-        primary: data.asset.id,
-      }).catch((error) => {
-        outbound.current = false;
-        setError(String(error));
-      });
-    };
-    const move = (e: PointerEvent) => {
-      if (
-        e.clientX <= 0 ||
-        e.clientY <= 0 ||
-        e.clientX >= window.innerWidth - 1 ||
-        e.clientY >= window.innerHeight - 1
-      )
-        leave();
-    };
-    // Capture phase: dnd-kit stops pointermove from bubbling past the document.
-    window.addEventListener("pointermove", move, true);
-    document.documentElement.addEventListener("pointerleave", leave);
-    stopOutbound.current = () => {
-      window.removeEventListener("pointermove", move, true);
-      document.documentElement.removeEventListener("pointerleave", leave);
-      stopOutbound.current = null;
-    };
-  }
-  async function dragEnd(event: DragEndEvent) {
-    stopOutbound.current?.();
-    dragActive.current = false;
-    setDragName("");
-    setDraggingLocation(false);
-    const captured = dragSelection.current;
-    dragSelection.current = null;
-    const data = event.operation.source?.data as DragSource | undefined;
-    if (event.canceled || !data) return;
-    if (data.kind === "location") {
-      const target = event.operation.target?.data.locationTarget as
-        LocationDropTarget | undefined;
-      if (!target) return;
-      const state = useExplorerStore.getState();
-      const { paneId, edge } = target;
-      if (!state.panes.some((pane) => pane.id === paneId)) return;
-      if (!state.split && edge !== "center") {
-        const opened = state.splitAt(paneId, edge, data.location);
-        if (opened) focusPane(opened);
-      } else {
-        closePreviewForNavigation();
-        explorers[paneId].library.replace(data.location);
-        state.activate(paneId);
-        focusPane(paneId);
-      }
-      return;
-    }
-    const target = event.operation.target?.data.target as
-      DropTarget | undefined;
-    if (!target || !captured || target.paneId === data.paneId) return;
-    try {
-      if (target.kind === "folder") {
-        await prepareDrop({
-          kind: "move_selection",
-          selection: captured,
-          directory: target.value,
-        });
-        return;
-      }
-      if (target.kind === "collection")
-        await invoke("assign_selection", {
-          id: target.value,
-          selection: captured,
-          remove: false,
-        });
-      else
-        await invoke("update_selection", {
-          selection: captured,
-          patch: {
-            name: null,
-            note: null,
-            rating: null,
-            tags: { kind: "add", values: [target.value] },
-          },
-        });
-      await qc.invalidateQueries();
-      setDropMessage(
-        target.kind === "collection"
-          ? "フォルダに追加しました"
-          : `タグ「${target.value}」を追加しました`,
-      );
-    } catch (error) {
-      setError(String(error));
-    }
-  }
   return (
     <DragDropProvider
       sensors={organizerSensors}
@@ -1014,8 +768,8 @@ export function App() {
         )
           event.preventDefault();
       }}
-      onDragStart={(event, manager) => dragStart(event, manager)}
-      onDragEnd={(event) => void dragEnd(event)}
+      onDragStart={(event, manager) => drag.start(event, manager)}
+      onDragEnd={(event) => void drag.end(event)}
     >
       <div
         className="app"
@@ -1169,7 +923,7 @@ export function App() {
                     pane={pane}
                     active={active}
                     split={!!explorerSplit}
-                    draggingLocation={draggingLocation}
+                    draggingLocation={drag.draggingLocation}
                     hidden={!!inlinePreview && !splitView}
                     busy={busy && active}
                     duplicates={active ? duplicates : null}
@@ -1219,7 +973,7 @@ export function App() {
                       })
                     }
                     onFolderContext={folderContext}
-                    onFolderRenamed={onFolderRenamed}
+                    onFolderRenamed={followFolderRename}
                     onFileContext={(event, asset, index) =>
                       fileContext(event, asset, index, pane)
                     }
@@ -1236,109 +990,30 @@ export function App() {
             <ColumnResizer side="explorer" position={explorerPosition} />
           )}
           {inlinePreview && (
-            <section
-              className="inline-reader-pane"
-              aria-label={splitView ? "ビューアー" : undefined}
-              tabIndex={splitView ? 0 : undefined}
-              onKeyDown={
-                splitView
-                  ? (event) => {
-                      if (
-                        event.key !== "Escape" ||
-                        event.defaultPrevented ||
-                        !event.currentTarget.contains(event.target as Node) ||
-                        event.nativeEvent.isComposing ||
-                        isDialogOpen()
-                      )
-                        return;
-                      event.preventDefault();
-                      closeReader();
-                    }
-                  : undefined
-              }
-            >
-              {splitView && (
-                <ReaderPaneHeader
-                  name={inlinePreview.name}
-                  onClose={closeReader}
-                  {...readerActions}
-                />
-              )}
-              <Suspense
-                fallback={
-                  <div className="inline-pdf-loading">
-                    プレビューを準備しています…
-                  </div>
-                }
-              >
-                {viewer ? (
-                  <PluginFrame
-                    key={inlinePreview.id}
-                    plugin={viewer.plugin}
-                    entry={viewer.entry}
-                    query={{ id: inlinePreview.id }}
-                    title={inlinePreview.name}
-                    className="plugin-frame plugin-viewer"
-                  />
-                ) : inlinePreview.kind === "font" ? (
-                  <FontReader
-                    key={inlinePreview.id}
-                    asset={inlinePreview}
-                    onClose={splitView || overlay ? undefined : closePreview}
-                  />
-                ) : inlinePreview.kind === "document" ? (
-                  <DocumentReader
-                    ref={readerHandle}
-                    key={inlinePreview.id}
-                    asset={inlinePreview}
-                    onClose={splitView || overlay ? undefined : closePreview}
-                    onOpenAsset={(id) =>
-                      void invoke("get_asset", { id })
-                        .then(previewAsset)
-                        .catch((error) => setError(String(error)))
-                    }
-                  />
-                ) : inlinePreview.kind === "sheet" ? (
-                  <SheetView
-                    ref={readerHandle}
-                    key={inlinePreview.id}
-                    asset={inlinePreview}
-                    onClose={closePreview}
-                  />
-                ) : isVisualMedia(inlinePreview) ? (
-                  <Preview
-                    key={inlinePreview.id}
-                    asset={inlinePreview}
-                    inline
-                    onClose={closeReader}
-                    annotationTarget={
-                      !overlay ? (annotationJump ?? undefined) : undefined
-                    }
-                    {...mediaNavigation}
-                  />
-                ) : (
-                  <PdfReader
-                    ref={readerHandle}
-                    key={inlinePreview.id}
-                    asset={inlinePreview}
-                    onClose={overlay ? undefined : splitView ? closeReader : closePreview}
-                  />
-                )}
-              </Suspense>
-            </section>
+            <ReaderPane
+              asset={inlinePreview}
+              splitView={splitView}
+              overlayOpen={!!overlay}
+              viewer={viewer}
+              readerHandle={readerHandle}
+              readerActions={readerActions}
+              annotationTarget={annotationJump}
+              mediaNavigation={mediaNavigation}
+              onCloseReader={closeReader}
+              onClosePreview={closePreview}
+              onOpenAsset={previewAsset}
+            />
           )}
-          {playingAudio && (
+          {audio.playing && (
             <AudioPlayer
-              key={`${playingAudio.asset.id}-${playingAudio.serial}`}
-              asset={playingAudio.asset}
-              canPrevious={audioIndex > 0}
-              canNext={
-                audioIndex >= 0 && audioIndex < audioQueue.current.length - 1
-              }
-              onPrevious={() => navigateAudio(-1)}
-              onNext={(wrap) => navigateAudio(1, wrap)}
-              onLocate={locateAudio}
-              onClose={() => setPlayingAudio(null)}
+              key={`${audio.playing.asset.id}-${audio.playing.serial}`}
+              asset={audio.playing.asset}
+              canPrevious={audio.canPrevious}
+              canNext={audio.canNext}
+              onPrevious={() => audio.navigate(-1)}
+              onNext={(wrap) => audio.navigate(1, wrap)}
+              onLocate={audio.locate}
+              onClose={audio.close}
             />
           )}
         </main>
@@ -1446,96 +1121,25 @@ export function App() {
                         selection,
                       }
                     : null,
-                actions: [
-                  settingsAction,
-                  newFolderAction(explorer),
-                  {
-                    ...menuAction("search", () => {
-                      requestAnimationFrame(focusSearch);
-                    }),
-                    icon: "search",
-                  },
-                  {
-                    ...menuAction("undo", () => undoLibrary()),
-                    disabled: !hasUndo,
-                  },
-                  menuAction("inspector", toggleInspector),
-                  {
-                    ...menuAction("inspectorTags", () =>
-                      focusInspector("tags"),
-                    ),
-                    disabled: selectedCount === 0,
-                  },
-                  {
-                    ...menuAction("inspectorNote", () =>
-                      focusInspector("note"),
-                    ),
-                    disabled: !singleAsset,
-                  },
-                  {
-                    ...menuAction("inspectorName", () =>
-                      focusInspector("name"),
-                    ),
-                    disabled: !singleAsset,
-                  },
-                  ...Array.from({ length: 6 }, (_, rating) => ({
-                    id: "rate-" + rating,
-                    label: rating
-                      ? "評価を " + rating + " に設定"
-                      : "評価を解除",
-                    shortcut: String(rating),
-                    disabled: !hasSelection || pendingSelection || inTrash,
-                    run: () => rate(rating),
-                  })),
-                  pluginCenterAction,
-                  {
-                    id: "clipboard-capture",
-                    label: clipboardCaptureLabel,
-                    icon: "copy",
-                    run: () => clipboardCapture.current?.(),
-                  },
-                  {
-                    id: "screenshot-capture",
-                    label: screenshotCaptureLabel,
-                    icon: "camera",
-                    run: () => screenshotCapture.current?.(),
-                  },
-                  {
-                    id: "register-files",
-                    label: "ファイルを追加…",
-                    icon: "plus",
-                    disabled: busy,
-                    run: () => choose(false),
-                  },
-                  {
-                    id: "register-folder",
-                    label: "参照元フォルダを追加…",
-                    icon: "folder",
-                    disabled: busy,
-                    run: () => choose(true),
-                  },
-                  {
-                    id: "rescan",
-                    label: "登録フォルダを再走査",
-                    icon: "refresh",
-                    disabled: busy,
-                    run: rescan,
-                  },
-                  {
-                    id: "duplicates",
-                    label: "重複ファイルを探す",
-                    icon: "search",
-                    disabled: busy,
-                    run: () => whileBusy(() => invoke("find_duplicates")),
-                  },
-                  ...sidebarRows.map(({ view, label, icon }) => ({
-                    id: `view:${view}`,
-                    label,
-                    icon,
-                    detail: "ライブラリ",
-                    run: () => showView(view),
-                  })),
-                ],
+                actions: paletteActions({
+                  newFolder: newFolderAction(explorer),
+                  focusSearch,
+                  hasUndo,
+                  toggleInspector,
+                  focusInspector,
+                  selectedCount,
+                  singleAsset,
+                  canRate: hasSelection && !pendingSelection && !inTrash,
+                  rate,
+                  clipboardCapture,
+                  screenshotCapture,
+                  busy,
+                  choose,
+                  rescan,
+                  findDuplicates: () =>
+                    whileBusy(() => invoke("find_duplicates")),
+                  showView,
+                }),
                 onTag: (name) => {
                   closePreviewForNavigation();
                   library.setTag(name);
@@ -1579,65 +1183,16 @@ export function App() {
           if (preview?.id === asset.id) setPreview(asset);
           if (overlay?.id === asset.id) setOverlay(asset);
         }}
-        onFolderRenamed={onFolderRenamed}
+        onFolderRenamed={followFolderRename}
       />
       <ToastStack />
       {trashMenu && (
-        <ContextMenu
+        <TrashMenu
           x={trashMenu.x}
           y={trashMenu.y}
-          title="ゴミ箱"
           onClose={() => setTrashMenu(null)}
-          onError={setError}
-          groups={[
-            [
-              {
-                id: "empty-trash",
-                label: "ゴミ箱を空にする",
-                icon: "trash",
-                run: () =>
-                  setConfirm({
-                    title: "ゴミ箱を空にする",
-                    message:
-                      "これらのアイテムを復元することはできなくなります。このままゴミ箱を空にしますか？元ファイルは削除されず、同じ場所を再走査しても再登録されません。",
-                    action: "ゴミ箱を空にする",
-                    run: async () => {
-                      const changed = await invoke("empty_trash");
-                      selectionStore.getState().clear();
-                      await qc.invalidateQueries();
-                      notify(
-                        changed
-                          ? `${changed.toLocaleString()} 件をライブラリから削除しました`
-                          : "ゴミ箱は空です",
-                      );
-                    },
-                  }),
-              },
-              {
-                id: "restore-last",
-                label: "直前にゴミ箱へ移した項目を復元",
-                disabled: !hasTrashUndo,
-                run: () => undoLibrary("trash"),
-              },
-              {
-                id: "restore-all",
-                label: "すべての項目を復元",
-                icon: "back",
-                run: () =>
-                  void invoke("restore_selection", { selection: wholeTrash })
-                    .then(async (changed) => {
-                      selectionStore.getState().clear();
-                      await qc.invalidateQueries();
-                      notify(
-                        changed
-                          ? `${changed.toLocaleString()} 件を元に戻しました`
-                          : "ゴミ箱は空です",
-                      );
-                    })
-                    .catch((e) => setError(String(e))),
-              },
-            ],
-          ]}
+          onConfirm={setConfirm}
+          clearSelection={() => selectionStore.getState().clear()}
         />
       )}
       {smartFolder.request && (
@@ -1650,7 +1205,7 @@ export function App() {
         />
       )}
       <DragOverlay dropAnimation={null}>
-        <div className="organizer-drag-overlay">{dragName}</div>
+        <div className="organizer-drag-overlay">{drag.dragName}</div>
       </DragOverlay>
     </DragDropProvider>
   );

@@ -1,8 +1,8 @@
 import type { RefObject } from "react";
-import type { MenuItem } from "../ContextMenu";
+import type { MenuItem } from "../ui/ContextMenu";
 import { menuAction } from "../actions";
-import { clipboardCaptureLabel } from "../ClipboardCapture";
-import { screenshotCaptureLabel } from "../ScreenshotCapture";
+import { clipboardCaptureLabel } from "../dialogs/ClipboardCapture";
+import { screenshotCaptureLabel } from "../dialogs/ScreenshotCapture";
 import type { InspectorField } from "../inspector/sectionOrder";
 import { pluginCenterAction, settingsAction } from "../sidebar/AppMenu";
 import { sidebarRows } from "../sidebar/rows";

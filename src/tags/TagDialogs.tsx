@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AppDialog, FieldError, useSubmit } from "../AppDialog";
+import { AppDialog, FieldError, useSubmit } from "../dialogs/AppDialog";
 
 /** Merges several tags into one of them. */
 export function MergeDialog({

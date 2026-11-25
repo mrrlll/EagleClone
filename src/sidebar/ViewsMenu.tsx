@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import { useSettings, withValue } from "../settings/settingsStore";
 import type { LibraryView } from "../app/useLibraryLocation";
-import { useDismiss } from "../useDismiss";
+import { useDismiss } from "../ui/useDismiss";
 
 /**
  * Fixed sidebar rows the user turned off, as in Eagle: from this right-click

@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { NameRequest } from "../NameDialog";
+import type { NameRequest } from "../dialogs/NameDialog";
 import type { ConfirmRequest } from "../app/ConfirmDialog";
-import type { FileAction, BulkEditRequest } from "../ContextActions";
+import type { FileAction, BulkEditRequest } from "../app/ContextActions";
 import type { Asset } from "../generated/Asset";
 import type { Collection } from "../generated/Collection";
 import type { Selection } from "../generated/Selection";

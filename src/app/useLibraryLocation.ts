@@ -1,10 +1,10 @@
 import type { Collection } from "../generated/Collection";
 import type { Filter } from "../generated/Filter";
-import { showsSubfolders } from "../folderSubfolders";
+import { showsSubfolders } from "../explorer/folderSubfolders";
 import {
   useLocationHistory,
   type createLocationHistory,
-} from "../useLocationHistory";
+} from "../explorer/useLocationHistory";
 
 export type LibraryView =
   | "all"

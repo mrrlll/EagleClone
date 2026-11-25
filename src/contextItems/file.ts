@@ -3,10 +3,10 @@ import { invoke } from "../ipc";
 import { collectionPath } from "../collectionModel";
 import { extensionOf } from "../plugins/plugins";
 import { runPlugin } from "../plugins/PluginPanel";
-import { useFolderCovers } from "../folderCovers";
+import { useFolderCovers } from "../explorer/folderCovers";
 import { renameAsset } from "../rename/renameStore";
-import type { MenuItem } from "../ContextMenu";
-import type { ContextTarget, FileAction } from "../ContextActions";
+import type { MenuItem } from "../ui/ContextMenu";
+import type { ContextTarget, FileAction } from "../app/ContextActions";
 import type { ContextMenuDeps } from "./deps";
 
 /** The right-click menu for files in a list. */

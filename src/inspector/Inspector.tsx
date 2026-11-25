@@ -4,14 +4,14 @@ import { copyText } from "../clipboard";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { WindowControls } from "../WindowControls";
-import { MultiInspector } from "../MultiInspector";
-import { AssetCollections } from "../AssetCollections";
-import { CollectorSources } from "../Collector";
-import { FileOperations } from "../Operations";
+import { WindowControls } from "../ui/WindowControls";
+import { MultiInspector } from "./MultiInspector";
+import { AssetCollections } from "./AssetCollections";
+import { CollectorSources } from "../app/Collector";
+import { FileOperations } from "../dialogs/Operations";
 import { MetadataEditor } from "./MetadataEditor";
 import { plainPath } from "../paths";
-import { ContextMenu } from "../ContextMenu";
+import { ContextMenu } from "../ui/ContextMenu";
 import type { Asset } from "../generated/Asset";
 import type { Collection } from "../generated/Collection";
 import type { OperationPlan } from "../generated/OperationPlan";
@@ -24,7 +24,7 @@ import { useSettings } from "../settings/settingsStore";
 import { InspectorSection, InspectorSectionContext } from "./InspectorSection";
 import { InspectorLayoutDialog } from "./InspectorLayoutDialog";
 import { sections, visibleOrder, type InspectorField } from "./sectionOrder";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import {
   DocumentImages,
   InspectorAnnotations,

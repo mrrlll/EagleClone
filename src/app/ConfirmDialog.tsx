@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { AppDialog, FieldError, useSubmit } from "../AppDialog";
+import { AppDialog, FieldError, useSubmit } from "../dialogs/AppDialog";
 
 export interface ConfirmRequest {
   title: string;

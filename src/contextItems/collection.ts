@@ -1,7 +1,7 @@
 import { invoke } from "../ipc";
 import { useSmartFolderDialog } from "../smart/dialogStore";
-import type { MenuItem } from "../ContextMenu";
-import type { ContextTarget } from "../ContextActions";
+import type { MenuItem } from "../ui/ContextMenu";
+import type { ContextTarget } from "../app/ContextActions";
 import type { ContextMenuDeps } from "./deps";
 
 /** The right-click menu for a smart folder. */

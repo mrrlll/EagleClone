@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../ipc", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 // The categories render other screens; only their names and words matter here.
-vi.mock("../Collector", () => ({ CollectorSettings: () => null }));
-vi.mock("../CacheSettings", () => ({ CacheSettings: () => null }));
+vi.mock("../app/Collector", () => ({ CollectorSettings: () => null }));
+vi.mock("./CacheSettings", () => ({ CacheSettings: () => null }));
 
 const { invoke } = await import("../ipc");
 const { defaultSettings, sameSettings, useSettings, withValue } =

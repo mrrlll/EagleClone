@@ -1,9 +1,9 @@
 import type { ComponentProps } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { ColumnResizer } from "../../ColumnResizer";
-import { PdfOutline, type OutlineEntry } from "../../PdfOutline";
-import { PdfThumbnails } from "../../PdfThumbnails";
-import { Tabs } from "../../Tabs";
+import { ColumnResizer } from "../../ui/ColumnResizer";
+import { PdfOutline, type OutlineEntry } from "./PdfOutline";
+import { PdfThumbnails } from "./PdfThumbnails";
+import { Tabs } from "../../ui/Tabs";
 import { readPdfPanel, savePdfPanel, type PdfPanelTab } from "../pdfPanel";
 
 type Panel = ReturnType<typeof readPdfPanel>;

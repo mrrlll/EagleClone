@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { ContextMenu } from "../ContextMenu";
+import { ContextMenu } from "../ui/ContextMenu";
 import type { Selection } from "../generated/Selection";
 import type { ConfirmRequest } from "./ConfirmDialog";
 import { undoLibrary, useLibraryUndo } from "./libraryUndo";

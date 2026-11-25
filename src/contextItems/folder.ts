@@ -1,11 +1,11 @@
 import { menuAction } from "../actions";
 import { invoke } from "../ipc";
-import { useFolderCovers } from "../folderCovers";
+import { useFolderCovers } from "../explorer/folderCovers";
 import { fileName } from "../paths";
 import { queryKeys } from "../queryKeys";
 import { renameFolder } from "../rename/renameStore";
-import type { MenuItem } from "../ContextMenu";
-import type { ContextTarget } from "../ContextActions";
+import type { MenuItem } from "../ui/ContextMenu";
+import type { ContextTarget } from "../app/ContextActions";
 import type { ContextMenuDeps } from "./deps";
 
 /** The right-click menu for a source folder on disk. */

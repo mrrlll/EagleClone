@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/react";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import type { TagGroup } from "../generated/TagGroup";
 import type { Tag } from "./tagSort";
 

@@ -1,4 +1,4 @@
-import type { ContextTarget } from "../ContextActions";
+import type { ContextTarget } from "./ContextActions";
 import type { Asset } from "../generated/Asset";
 import type { ExplorerPaneModel } from "../explorer/useExplorerPane";
 

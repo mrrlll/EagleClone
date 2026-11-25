@@ -1,9 +1,9 @@
-import { useDismiss } from "../useDismiss";
+import { useDismiss } from "../ui/useDismiss";
 import { queryKeys } from "../queryKeys";
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
-import { Icon } from "../Icon";
+import { Icon } from "../ui/Icon";
 import { RuleValue } from "../smart/RuleValue";
 import {
   fields,

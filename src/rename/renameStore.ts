@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import type { Asset } from "../generated/Asset";
-import { useFolderAppearance } from "../folderAppearance";
-import { useFolderCovers } from "../folderCovers";
-import { useFolderSubfolders } from "../folderSubfolders";
+import { useFolderAppearance } from "../explorer/folderAppearance";
+import { useFolderCovers } from "../explorer/folderCovers";
+import { useFolderSubfolders } from "../explorer/folderSubfolders";
 
 type RenameRequest =
   | { kind: "file"; asset: Asset }

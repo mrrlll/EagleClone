@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AppDialog, FieldError, useSubmit } from "../AppDialog";
-import { Icon } from "../Icon";
-import { Tabs } from "../Tabs";
+import { AppDialog, FieldError, useSubmit } from "../dialogs/AppDialog";
+import { Icon } from "../ui/Icon";
+import { Tabs } from "../ui/Tabs";
 import type { AppSettings } from "../generated/AppSettings";
 import { categories, matchCategories, type Edit } from "./categories";
 import { sameSettings, useSettings, withValue } from "./settingsStore";

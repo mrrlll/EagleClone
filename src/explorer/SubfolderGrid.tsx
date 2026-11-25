@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
-import { DropButton, type DropTarget } from "../Dragging";
+import { DropButton, type DropTarget } from "./Dragging";
 
 type CardProps = Omit<
   ComponentProps<"button">,

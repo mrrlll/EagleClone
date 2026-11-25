@@ -4,7 +4,7 @@ import type { DragEndEvent, DragStartEvent } from "@dnd-kit/react";
 import { invoke } from "../ipc";
 import { tauriEvents } from "../events";
 import { useTauriEvent } from "../useTauriEvent";
-import type { DragSource, DropTarget, LocationDropTarget } from "../Dragging";
+import type { DragSource, DropTarget, LocationDropTarget } from "./Dragging";
 import type { Selection } from "../generated/Selection";
 import type { OperationRequest } from "../generated/OperationRequest";
 import { notifyError as setError } from "../app/useNotifications";

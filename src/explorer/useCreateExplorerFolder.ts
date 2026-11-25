@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { menuAction } from "../actions";
 import { locationKey, type LibraryLocation } from "../app/useLibraryLocation";
-import type { MenuItem } from "../ContextMenu";
+import type { MenuItem } from "../ui/ContextMenu";
 import { invoke } from "../ipc";
 import { useRename } from "../rename/renameStore";
 import { useExplorerStore } from "./explorerStore";

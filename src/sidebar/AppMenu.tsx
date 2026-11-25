@@ -1,16 +1,16 @@
-import { IconButton } from "../IconButton";
+import { IconButton } from "../ui/IconButton";
 import { actions, menuAction } from "../actions";
 import { useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "../Icon";
-import { ClipboardCapture } from "../ClipboardCapture";
-import { ScreenshotCapture } from "../ScreenshotCapture";
+import { Icon } from "../ui/Icon";
+import { ClipboardCapture } from "../dialogs/ClipboardCapture";
+import { ScreenshotCapture } from "../dialogs/ScreenshotCapture";
 import { usePluginCenter } from "../plugins/pluginCenterStore";
 import { useSettings } from "../settings/settingsStore";
-import type { MenuItem } from "../ContextMenu";
-import { isCommandPaletteShortcut } from "../CommandPalette";
+import type { MenuItem } from "../ui/ContextMenu";
+import { isCommandPaletteShortcut } from "../ui/CommandPalette";
 import { invoke } from "../ipc";
-import { useDismiss } from "../useDismiss";
+import { useDismiss } from "../ui/useDismiss";
 
 export const settingsAction: MenuItem = {
   ...menuAction("settings", () => useSettings.getState().show()),

@@ -8,7 +8,7 @@ import type { Asset } from "../generated/Asset";
 import type { AnnotationShape } from "../generated/AnnotationShape";
 import type { PluginInfo } from "../generated/PluginInfo";
 import { invoke } from "../ipc";
-import { matchExcerpt } from "../assetMatches";
+import { matchExcerpt } from "../explorer/assetMatches";
 import { InspectorSection } from "./InspectorSection";
 
 export type AnnotationTarget = {

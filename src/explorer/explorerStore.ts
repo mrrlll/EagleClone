@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { uiState } from "../persist";
 import { createSelectionStore, usePreferences } from "../store";
 import { createFolderPick } from "../rename/renameStore";
-import { createLocationHistory } from "../useLocationHistory";
+import { createLocationHistory } from "./useLocationHistory";
 import {
   home,
   locationKey,

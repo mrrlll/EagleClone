@@ -1,4 +1,4 @@
-import { Tabs } from "../Tabs";
+import { Tabs } from "../ui/Tabs";
 import type { SheetInfo } from "../generated/SheetInfo";
 import type { summarize } from "./layout";
 

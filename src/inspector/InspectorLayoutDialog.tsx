@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { AppDialog, FieldError, useSubmit } from "../AppDialog";
+import { AppDialog, FieldError, useSubmit } from "../dialogs/AppDialog";
 import { useState } from "react";
 import { moveSection, type Section } from "./sectionOrder";
 import type { InspectorSettings } from "../generated/InspectorSettings";

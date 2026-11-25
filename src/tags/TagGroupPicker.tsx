@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { useDismiss } from "../useDismiss";
-import { Icon } from "../Icon";
+import { useDismiss } from "../ui/useDismiss";
+import { Icon } from "../ui/Icon";
 import type { Tag } from "./tagSort";
 
 /** The group header's「＋」: search and add tags to the group. */

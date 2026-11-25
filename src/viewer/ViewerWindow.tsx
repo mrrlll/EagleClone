@@ -14,12 +14,12 @@ import { ToastStack } from "../app/Toast";
 import { notifyError } from "../app/useNotifications";
 import type { Asset } from "../generated/Asset";
 import { invoke, NativeError } from "../ipc";
-import { WindowControls } from "../WindowControls";
+import { WindowControls } from "../ui/WindowControls";
 import type { ReaderHandle } from "./ReaderHandle";
 import "./viewer-window.css";
 
-const FontReader = lazy(() => import("../FontReader"));
-const PdfReader = lazy(() => import("../PdfReader"));
+const FontReader = lazy(() => import("./FontReader"));
+const PdfReader = lazy(() => import("./pdf/PdfReader"));
 const DocumentReader = lazy(() => import("../documents/DocumentReader"));
 const SheetView = lazy(() => import("../sheets/SheetView"));
 

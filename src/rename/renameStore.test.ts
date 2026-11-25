@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { useFolderAppearance } from "../folderAppearance";
-import { useFolderCovers } from "../folderCovers";
-import { useFolderSubfolders } from "../folderSubfolders";
+import { useFolderAppearance } from "../explorer/folderAppearance";
+import { useFolderCovers } from "../explorer/folderCovers";
+import { useFolderSubfolders } from "../explorer/folderSubfolders";
 import { followRenamedFolder, isUnder, movedPath } from "./renameStore";
 
 describe("renamed folders", () => {

@@ -59,13 +59,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::sheets::CellEdit::export_all(&cfg)?;
     catalog::sheets::Structure::export_all(&cfg)?;
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // Commands live in main.rs and the modules beside it; read them as one.
+    // Commands live in main.rs and the modules beside it (and commands/);
+    // read them as one.
     let mut source = String::new();
-    let mut files: Vec<_> = std::fs::read_dir(workspace.join("src-tauri/src"))?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
-        .collect();
+    let mut files = Vec::new();
+    let mut folders = vec![workspace.join("src-tauri/src")];
+    while let Some(folder) = folders.pop() {
+        for path in std::fs::read_dir(folder)?.flatten().map(|e| e.path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                files.push(path);
+            }
+        }
+    }
     files.sort();
     for file in files {
         // Inner attributes and docs (`#![…]`, `//!`) may only open a file.

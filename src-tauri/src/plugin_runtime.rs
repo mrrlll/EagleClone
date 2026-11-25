@@ -146,9 +146,7 @@ pub async fn forget_plugin(app: &tauri::AppHandle, id: &str) {
             }
         }
     });
-    if let Some(dir) = lock(&runtime.webview_data).clone() {
-        builder = builder.data_directory(dir);
-    }
+    builder = crate::windows::with_shared_webview_data(builder, &runtime);
     if let Ok(window) = builder.build() {
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), loaded).await;
         // Storage clears as the page runs; give IndexedDB a moment.
@@ -557,9 +555,7 @@ fn open_page(
         }
     })
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
-    if let Some(dir) = lock(&runtime.webview_data).clone() {
-        builder = builder.data_directory(dir);
-    }
+    builder = crate::windows::with_shared_webview_data(builder, &runtime);
     Ok(builder.build()?)
 }
 

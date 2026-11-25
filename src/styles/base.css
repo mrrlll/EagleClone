@@ -1,0 +1,137 @@
+/*
+ * Element defaults. Loaded after style.css and before library-theme.css, so
+ * class rules in either file keep winning or losing against them as before.
+ * Where both files set the same element, the later (library-theme) value is
+ * the one kept here.
+ */
+:root {
+  font-family: var(--font-ui);
+  color: var(--fg);
+  background: var(--bg-app);
+  font-size: 12px;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button {
+  color: var(--fg);
+  background: var(--bg-control);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+/* Both hover rules matter: the first also covers disabled buttons, the second
+   outranks class rules that set a background. */
+button:hover {
+  background: var(--bg-control-hover);
+}
+button:hover:not(:disabled) {
+  background: var(--bg-control-hover);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+input,
+textarea,
+select {
+  color: var(--fg);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  outline: 1px solid var(--accent);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--fg-muted);
+}
+input[type="range"] {
+  accent-color: var(--fg-secondary);
+  cursor: pointer;
+  padding: 0;
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+summary {
+  cursor: pointer;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  color: var(--fg-secondary);
+}
+small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 11px;
+  margin-top: 5px;
+}
+
+h1 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+  margin: 0 8px 30px;
+  color: var(--fg);
+}
+main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+header {
+  height: 78px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 24px;
+}
+header > div {
+  flex: 1;
+}
+header strong {
+  display: block;
+  font-size: 17px;
+}
+header input {
+  width: 38%;
+}
+footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 24px;
+  border-top: 1px solid var(--border);
+}
+footer span {
+  flex: 1;
+  color: var(--fg-muted);
+}

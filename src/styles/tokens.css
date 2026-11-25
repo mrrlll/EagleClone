@@ -71,13 +71,4 @@
   --list-row-height: 40px;
 
   --shadow-popover: 0 12px 40px #000a;
-
-  /* Names used by the older stylesheets. Remove once those are rewritten. */
-  --surface: var(--bg-app);
-  --sidebar: var(--bg-sidebar);
-  --inspector: var(--bg-panel);
-  --control: var(--bg-control);
-  --line: var(--border);
-  --text: var(--fg);
-  --muted: var(--fg-muted);
 }

@@ -1,11 +1,4 @@
 /* Desktop library surfaces. Keep gallery geometry in AssetCanvas, not in CSS. */
-:root {
-  font-family: var(--font-ui);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-}
-
 .multi-inspector h2 {
   font-size: 14px;
   font-weight: 600;
@@ -14,7 +7,7 @@
 .multi-inspector > p {
   font-size: 11px;
   line-height: 1.7;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 .selection-contact-sheet {
   display: grid;
@@ -60,69 +53,10 @@
   margin-top: 10px;
   font-size: 11px;
 }
-button,
-input,
-textarea,
-select {
-  font: inherit;
-}
-button {
-  background: var(--control);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 6px 9px;
-  color: var(--text);
-}
-button:hover:not(:disabled) {
-  background: var(--bg-control-hover);
-}
-button:disabled {
-  opacity: 0.4;
-}
-button:focus-visible,
-summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-input,
-textarea,
-select {
-  background: var(--bg-sidebar);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 6px 8px;
-  color: var(--text);
-}
-input:focus,
-textarea:focus,
-select:focus {
-  outline: 1px solid var(--accent);
-}
-input::placeholder,
-textarea::placeholder {
-  color: var(--fg-muted);
-}
-input[type="range"] {
-  accent-color: var(--fg-secondary);
-  cursor: pointer;
-  padding: 0;
-}
-input[type="checkbox"] {
-  accent-color: var(--accent);
-}
-small {
-  color: var(--muted);
-}
-summary {
-  cursor: pointer;
-}
 .icon {
   flex: 0 0 auto;
   display: inline-block;
   vertical-align: middle;
-}
-.app {
-  background: var(--surface);
 }
 
 .smart-collection-rules {
@@ -130,7 +64,7 @@ summary {
 }
 .collection-delete {
   margin-top: 20px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   padding-top: 12px;
 }
 .collection-delete button {
@@ -140,12 +74,12 @@ summary {
   margin-right: 6px;
 }
 .collection-delete p {
-  color: var(--muted);
+  color: var(--fg-muted);
   font-size: 11px;
   line-height: 1.7;
 }
 .asset-memberships {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   padding-top: 12px;
   margin-top: 16px;
 }
@@ -174,8 +108,8 @@ summary {
   height: 13px;
 }
 .membership-picker > summary:hover {
-  background: var(--control);
-  color: var(--text);
+  background: var(--bg-control);
+  color: var(--fg);
 }
 .membership-options {
   position: absolute;
@@ -246,7 +180,7 @@ summary {
 }
 .membership-chip button:last-child {
   flex-shrink: 0;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 .membership-chip span {
   white-space: nowrap;
@@ -265,6 +199,9 @@ summary {
 }
 
 .column-resizer {
+  cursor: col-resize;
+  touch-action: none;
+  outline-offset: -2px;
   width: 7px;
   margin-left: -3px;
   background: transparent;
@@ -276,7 +213,7 @@ summary {
   content: "";
   position: absolute;
   inset: 0 3px;
-  background: var(--line);
+  background: var(--border);
   pointer-events: none;
 }
 .column-resizer:hover,
@@ -294,7 +231,7 @@ summary {
   background: var(--bg-control);
   color: var(--fg-secondary);
   font-size: 11px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 
 .app .advanced {
@@ -336,8 +273,8 @@ summary {
 .app main footer {
   min-height: 29px;
   padding: 3px 15px;
-  border-color: var(--line);
-  color: var(--muted);
+  border-color: var(--border);
+  color: var(--fg-muted);
   font-size: 10px;
 }
 .app main footer button {
@@ -349,7 +286,7 @@ summary {
 .app .jobs {
   padding: 3px 15px;
   background: var(--bg-sidebar);
-  border-color: var(--line);
+  border-color: var(--border);
   font-size: 10px;
 }
 .app .jobs > summary {
@@ -357,9 +294,17 @@ summary {
   color: var(--fg-muted);
 }
 .image-dialog {
+  position: fixed;
+  inset: 24px;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-control);
-  border-color: var(--border-strong);
-  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  z-index: 31;
+  overflow: hidden;
+  box-shadow: 0 20px 100px #000a;
+  color: var(--fg);
 }
 
 .image-dialog header {
@@ -373,7 +318,7 @@ summary {
   align-items: center;
   gap: 9px;
   padding: 7px 16px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
   color: var(--fg-secondary);
   font-size: 11px;
 }
@@ -402,7 +347,7 @@ summary {
 }
 .document-navigation small {
   margin: 0 0 0 auto;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 .operation-dialog.duplicate-results {
   width: min(940px, calc(100vw - 64px));
@@ -427,7 +372,7 @@ summary {
   padding: 3px 8px;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 .duplicate-description {
   font-size: 11px;
@@ -442,8 +387,8 @@ summary {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 .duplicate-item {
   display: flex;
@@ -479,14 +424,14 @@ summary {
 }
 .duplicate-item-info > span {
   display: block;
-  color: var(--text);
+  color: var(--fg);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .duplicate-item-info small {
-  color: var(--muted);
+  color: var(--fg-muted);
   margin-top: 4px;
   font-size: 10px;
 }
@@ -513,7 +458,7 @@ summary {
   gap: 8px;
   margin-top: 12px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 .duplicate-pagination > span {
   margin-right: auto;
@@ -528,7 +473,7 @@ summary {
   place-items: center;
   min-height: 200px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 [data-drop-target="true"] {
   outline-color: var(--accent);
@@ -571,7 +516,7 @@ summary {
   display: grid;
   place-items: center;
   flex: 1;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 
 .subfolder-section {

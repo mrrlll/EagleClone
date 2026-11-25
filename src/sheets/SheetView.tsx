@@ -9,14 +9,13 @@ import {
   useState,
 } from "react";
 import { invoke } from "../ipc";
-import { Tabs } from "../Tabs";
 import type { ReaderHandle } from "../viewer/ReaderHandle";
 import type { Asset } from "../generated/Asset";
 import type { SheetBook } from "../generated/SheetBook";
 import type { SheetCell } from "../generated/SheetCell";
 import type { SheetInfo } from "../generated/SheetInfo";
 import type { Structure } from "../generated/Structure";
-import { ContextMenu, type MenuItem } from "../ContextMenu";
+import { ContextMenu } from "../ContextMenu";
 import { saveStateLabels, useAutosave } from "../documents/useAutosave";
 import {
   area,
@@ -31,6 +30,8 @@ import {
   type Area,
   type Cell,
 } from "./layout";
+import { sheetContextItems } from "./sheetContextMenu";
+import { SheetStatusBar } from "./SheetStatusBar";
 import "./sheets.css";
 
 const CHUNK_ROWS = 60;
@@ -537,35 +538,12 @@ export default function SheetView({
     return () => window.removeEventListener("mouseup", up);
   }, []);
 
-  const contextItems: MenuItem[][] = editable
-    ? [
-        [
-          { id: "copy", label: "コピー", shortcut: "Ctrl+C", run: copy },
-          { id: "paste", label: "貼り付け", shortcut: "Ctrl+V", run: paste },
-          { id: "clear", label: "内容を消去", shortcut: "Delete", run: clearSelection },
-        ],
-        [
-          { id: "row-above", label: "上に行を挿入", run: () => restructure({ kind: "insert_rows", at: selection.top, count: 1 }) },
-          { id: "row-below", label: "下に行を挿入", run: () => restructure({ kind: "insert_rows", at: selection.bottom + 1, count: 1 }) },
-          { id: "column-left", label: "左に列を挿入", run: () => restructure({ kind: "insert_columns", at: selection.left, count: 1 }) },
-          { id: "column-right", label: "右に列を挿入", run: () => restructure({ kind: "insert_columns", at: selection.right + 1, count: 1 }) },
-        ],
-        [
-          {
-            id: "delete-rows",
-            label: selection.bottom > selection.top ? `${selection.bottom - selection.top + 1} 行を削除` : "行を削除",
-            danger: true,
-            run: () => restructure({ kind: "delete_rows", at: selection.top, count: selection.bottom - selection.top + 1 }),
-          },
-          {
-            id: "delete-columns",
-            label: selection.right > selection.left ? `${selection.right - selection.left + 1} 列を削除` : "列を削除",
-            danger: true,
-            run: () => restructure({ kind: "delete_columns", at: selection.left, count: selection.right - selection.left + 1 }),
-          },
-        ],
-      ]
-    : [[{ id: "copy", label: "コピー", shortcut: "Ctrl+C", run: copy }]];
+  const contextItems = sheetContextItems(editable, selection, {
+    copy,
+    paste,
+    clear: clearSelection,
+    restructure,
+  });
 
   if (error && !book)
     return (
@@ -952,34 +930,17 @@ export default function SheetView({
           </div>
         </div>
       </div>
-      <div className="sheet-status">
-        <Tabs
-          className="sheet-tabs"
-          label="シート"
-          value={sheet}
-          onChange={(index) => {
-            setSheet(index);
-            setAnchor({ row: 1, column: 1 });
-            setFocus({ row: 1, column: 1 });
-            scroller.current?.scrollTo(0, 0);
-          }}
-          items={sheets.flatMap((s, index) =>
-            s.hidden ? [] : [{ id: index, label: s.name }],
-          )}
-        />
-        <span className="toolbar-spacer" />
-        {summary && summary.count > 0 && (
-          <small className="sheet-summary">
-            {summary.numbers > 0 && (
-              <>
-                平均: {Number(summary.average.toFixed(6)).toLocaleString()}　合計:{" "}
-                {Number(summary.sum.toFixed(6)).toLocaleString()}
-              </>
-            )}
-            データの個数: {summary.count}
-          </small>
-        )}
-      </div>
+      <SheetStatusBar
+        sheets={sheets}
+        sheet={sheet}
+        summary={summary}
+        onSheet={(index) => {
+          setSheet(index);
+          setAnchor({ row: 1, column: 1 });
+          setFocus({ row: 1, column: 1 });
+          scroller.current?.scrollTo(0, 0);
+        }}
+      />
       {menu && (
         <ContextMenu
           x={menu.x}

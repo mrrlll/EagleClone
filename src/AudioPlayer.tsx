@@ -1,3 +1,4 @@
+import { IconButton } from "./IconButton";
 import { queryKeys } from "./queryKeys";
 import { formatClock, formatSpokenDuration } from "./format";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -352,24 +353,22 @@ export function AudioPlayer({
             }
           />
           <span className="audio-divider" aria-hidden="true" />
-          <button
-            aria-label="音声を外部アプリで開く"
+          <IconButton
+            icon="popout"
+            label="音声を外部アプリで開く"
             title="外部アプリで開く"
             onClick={() =>
               void invoke("open_asset", { id: asset.id, reveal: false }).catch(
                 (e) => setError(String(e)),
               )
             }
-          >
-            <Icon name="popout" />
-          </button>
-          <button
-            aria-label="プレイヤーを閉じる"
+          />
+          <IconButton
+            icon="close"
+            label="プレイヤーを閉じる"
             title="閉じる"
             onClick={onClose}
-          >
-            <Icon name="close" />
-          </button>
+          />
         </div>
         {(error || query.error) && (
           <p role="alert" className="audio-error">

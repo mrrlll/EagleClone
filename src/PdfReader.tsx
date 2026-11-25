@@ -1,3 +1,4 @@
+import { IconButton } from "./IconButton";
 import { isEditableTarget, shouldIgnoreKey } from "./keyboard";
 import { copyText } from "./clipboard";
 import {
@@ -844,24 +845,20 @@ export default function PdfReader({
       <h2 className="sr-only">{asset.name}</h2>
       <div className="pdf-toolbar">
         <div className="pdf-toolbar-group pdf-navigation">
-          <button
+          <IconButton
+            icon="sidebar"
             disabled={!ready}
-            aria-label="PDFのパネル"
-            title="PDFのパネル"
+            label="PDFのパネル"
             aria-pressed={panelOpen}
             aria-controls={panelOpen ? panelId : undefined}
             onClick={togglePanel}
-          >
-            <Icon name="sidebar" />
-          </button>
-          <button
-            aria-label="PDFの前のページ"
-            title="PDFの前のページ"
+          />
+          <IconButton
+            icon="back"
+            label="PDFの前のページ"
             disabled={!ready || page <= 1}
             onClick={() => go(page - 1)}
-          >
-            <Icon name="back" />
-          </button>
+          />
           <input
             ref={pageInput}
             aria-label="PDFのページ番号"
@@ -896,14 +893,12 @@ export default function PdfReader({
               ? `/ ${count || "…"}`
               : `(${page} / ${count})`}
           </span>
-          <button
-            aria-label="PDFの次のページ"
-            title="PDFの次のページ"
+          <IconButton
+            icon="chevron"
+            label="PDFの次のページ"
             disabled={!ready || page >= count}
             onClick={() => go(page + 1)}
-          >
-            <Icon name="chevron" />
-          </button>
+          />
         </div>
         <div className="pdf-toolbar-group pdf-zoom">
           <button

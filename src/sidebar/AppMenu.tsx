@@ -1,5 +1,6 @@
+import { IconButton } from "../IconButton";
 import { actions, menuAction } from "../actions";
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 import { ClipboardCapture } from "../ClipboardCapture";
@@ -9,6 +10,7 @@ import { useSettings } from "../settings/settingsStore";
 import type { MenuItem } from "../ContextMenu";
 import { isCommandPaletteShortcut } from "../CommandPalette";
 import { invoke } from "../ipc";
+import { useDismiss } from "../useDismiss";
 
 export const settingsAction: MenuItem = {
   ...menuAction("settings", () => useSettings.getState().show()),
@@ -41,37 +43,29 @@ export function AppMenu({
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const pointer = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!menu.current?.contains(target) && !button.current?.contains(target))
-        setOpen(false);
-    };
-    const key = (event: KeyboardEvent) => {
-      if (isCommandPaletteShortcut(event)) {
-        setOpen(false);
-        return;
+  useDismiss(
+    menu,
+    (event) => {
+      const escaped = "key" in event && event.key === "Escape";
+      if (escaped) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
       }
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
       setOpen(false);
-      button.current?.focus();
-    };
-    document.addEventListener("pointerdown", pointer, true);
-    document.addEventListener("keydown", key, true);
-    return () => {
-      document.removeEventListener("pointerdown", pointer, true);
-      document.removeEventListener("keydown", key, true);
-    };
-  }, [open]);
+      if (escaped) button.current?.focus();
+    },
+    {
+      enabled: open,
+      anchorRef: button,
+      alsoDismissOnKey: isCommandPaletteShortcut,
+    },
+  );
   return (
     <>
-      <button
+      <IconButton
+        icon="menu"
         ref={button}
-        aria-label="メニュー"
-        title="メニュー"
+        label="メニュー"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
@@ -79,9 +73,7 @@ export function AppMenu({
           setPosition({ left: rect.left, top: rect.bottom + 4 });
           setOpen(!open);
         }}
-      >
-        <Icon name="menu" />
-      </button>
+      />
       {createPortal(
         <div
           ref={menu}

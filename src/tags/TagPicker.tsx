@@ -1,3 +1,4 @@
+import { useDismiss } from "../useDismiss";
 import { queryKeys } from "../queryKeys";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -163,17 +164,7 @@ export function TagPicker({
 
   // Close on a click outside (the field itself toggles via its + button).
   const box = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!box.current?.contains(target) && !anchor?.contains(target))
-        close.current();
-    };
-    document.addEventListener("pointerdown", outside, true);
-    return () => document.removeEventListener("pointerdown", outside, true);
-  }, [anchor]);
+  useDismiss(box, onClose, { anchor, escape: false });
   // Below the field, kept inside the window.
   const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 420 });
   useLayoutEffect(() => {

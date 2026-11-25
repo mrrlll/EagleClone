@@ -269,7 +269,7 @@
 /* Group header「＋」picker (docs/reference/eagle-tag-group-add-picker.png) */
 .tag-group-picker {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-popover);
   width: 240px;
   max-height: 50vh;
   display: flex;

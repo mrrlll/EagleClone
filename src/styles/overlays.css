@@ -6,15 +6,15 @@
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 30;
-  background: #0009;
+  z-index: var(--z-overlay);
+  background: var(--bg-modal-overlay);
 }
 .operation-dialog,
 .smart-dialog {
   position: fixed;
   left: 50%;
   top: 50%;
-  z-index: 31;
+  z-index: var(--z-dialog);
   transform: translate(-50%, -50%);
   width: min(560px, calc(100vw - 48px));
   max-height: calc(100vh - 80px);
@@ -152,7 +152,7 @@
 /* Right-click menu. */
 .catalog-context-menu {
   position: fixed;
-  z-index: 80;
+  z-index: var(--z-menu);
   width: 260px;
   max-height: calc(100vh - 12px);
   display: flex;
@@ -284,13 +284,13 @@
 /* A confirmation asks over whatever dialog opened it (the plugin center is
    above the usual dialogs). */
 .modal-overlay.confirm-overlay {
-  z-index: 75;
+  z-index: var(--z-confirm-overlay);
 }
 .confirm-dialog {
   position: fixed;
   left: 50%;
   top: 50%;
-  z-index: 76;
+  z-index: var(--z-confirm);
   transform: translate(-50%, -50%);
   display: flex;
   gap: var(--space-3);
@@ -309,7 +309,7 @@
   place-items: center;
   height: 28px;
   border-radius: 50%;
-  background: #f5a623;
+  background: var(--caution);
   color: #1c1c1f;
   font-size: 16px;
   font-weight: 800;
@@ -353,7 +353,7 @@
 }
 .confirm-dialog p.confirm-warning {
   margin-top: var(--space-2);
-  color: #f5a623;
+  color: var(--caution);
 }
 .confirm-actions {
   display: grid;
@@ -384,7 +384,7 @@
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 120;
+  z-index: var(--z-toast);
   display: grid;
   justify-items: center;
   gap: 8px;

@@ -7,7 +7,7 @@
   gap: 12px;
   padding: 8px 16px;
   background: var(--bg-control-hover);
-  color: #eee3bf;
+  color: var(--warning-fg);
   font-size: 12px;
 }
 .operation-dialog.link-review-dialog {

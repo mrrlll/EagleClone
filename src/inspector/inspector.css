@@ -427,7 +427,7 @@
    picker of the same class name; they are kept so the picker looks the same. */
 .tag-picker {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   width: 240px;

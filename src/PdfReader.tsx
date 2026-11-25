@@ -1,6 +1,5 @@
 import { IconButton } from "./IconButton";
 import { isEditableTarget, shouldIgnoreKey } from "./keyboard";
-import { copyText } from "./clipboard";
 import {
   useCallback,
   useEffect,
@@ -18,19 +17,11 @@ import { invoke } from "./ipc";
 import workerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 import { installPdfViewerStyles } from "./pdfViewerStyles";
 import "./pdf-reader.css";
-import { PdfOutline, type OutlineEntry } from "./PdfOutline";
-import { PdfThumbnails } from "./PdfThumbnails";
-import { ColumnResizer } from "./ColumnResizer";
-import { ContextMenu, type MenuItem } from "./ContextMenu";
-import { joinWrappedLines } from "./joinWrappedLines";
-import {
-  readPdfPanel,
-  savePdfPanel,
-  type PdfPanelTab,
-} from "./viewer/pdfPanel";
+import type { OutlineEntry } from "./PdfOutline";
+import { ContextMenu } from "./ContextMenu";
+import { readPdfPanel, savePdfPanel } from "./viewer/pdfPanel";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Icon } from "./Icon";
-import { Tabs } from "./Tabs";
 import { notifyError } from "./app/useNotifications";
 import type { Asset } from "./generated/Asset";
 import type { ReaderHandle } from "./viewer/ReaderHandle";
@@ -43,6 +34,10 @@ import {
   type PdfViewMode,
 } from "./viewer/pdfPosition";
 import { pdfLocation, type PdfLocation } from "./viewer/pdfNavigation";
+import { refit, zoomPresets, zoomSteps } from "./viewer/pdf/pdfZoom";
+import { loadError, PdfReadError } from "./viewer/pdf/pdfLoadError";
+import { pdfContextActions } from "./viewer/pdf/pdfContextMenu";
+import { PdfSidePanel } from "./viewer/pdf/PdfSidePanel";
 import type {
   PDFViewer,
   PDFLinkService,
@@ -51,44 +46,8 @@ import type {
 
 installPdfViewerStyles();
 
-const zoomPresets = {
-  "page-width": "幅に合わせる",
-  "page-fit": "ページ全体",
-  "page-actual": "実際のサイズ",
-  auto: "自動",
-  "page-height": "高さに合わせる",
-};
-const zoomSteps = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].map(String);
-const fitScales = ["page-width", "page-fit", "auto", "page-height"];
-
-function refit(viewer: PDFViewer, page: number) {
-  const scale = viewer.currentScaleValue;
-  if (!scale || !fitScales.includes(scale)) return;
-  viewer.currentScaleValue = scale;
-  if (viewer.currentPageNumber !== page) viewer.currentPageNumber = page;
-}
-
 type FindCount = { current: number; total: number };
 type FindResult = FindCount & { missing?: boolean; wrapped?: string };
-
-function loadError(error: unknown) {
-  const name = error instanceof Error ? error.name : "";
-  switch (name) {
-    case "InvalidPDFException":
-      return "PDFが破損しているか、PDFの形式が正しくありません。";
-    case "MissingPDFException":
-    case "ResponseException":
-      return "PDFが見つからないか、参照先を読み取れません。";
-    case "PasswordException":
-      return "PDFのパスワードを確認できませんでした。";
-    default:
-      return error instanceof PdfReadError
-        ? error.message
-        : "PDFを読み込めませんでした。参照先を確認してください。";
-  }
-}
-
-class PdfReadError extends Error {}
 
 export default function PdfReader({
   asset,
@@ -774,66 +733,16 @@ export default function PdfReader({
     backPage === undefined
       ? ""
       : `${labels?.[backPage - 1] ?? backPage} ページへ戻る`;
-  const contextActions: MenuItem[][] = context
-    ? [
-        context.text
-          ? [
-              {
-                id: "copy-text",
-                label: "コピー",
-                icon: "copy",
-                run: () => copyText(context.text),
-              },
-              {
-                id: "copy-text-joined",
-                label: "改行なしでコピー",
-                icon: "copy",
-                run: () =>
-                  copyText(joinWrappedLines(context.text)),
-              },
-              {
-                id: "find-text",
-                label: "この語で文書内を検索",
-                icon: "search",
-                run: () => {
-                  updateQuery(context.text);
-                  focusSearch();
-                },
-              },
-            ]
-          : [],
-        [
-          {
-            id: "copy-page",
-            label: "このページ番号をコピー",
-            icon: "copy",
-            run: () =>
-              copyText(
-                labels?.[context.page - 1] ?? String(context.page),
-              ),
-          },
-          {
-            id: "open-pdf",
-            label: "外部アプリで開く",
-            icon: "popout",
-            run: () => openFile(false),
-          },
-          {
-            id: "rotate-left",
-            label: "左に回転",
-            icon: "rotateLeft",
-            shortcut: "Ctrl+[",
-            run: () => rotate(-90),
-          },
-          {
-            id: "rotate-right",
-            label: "右に回転",
-            icon: "refresh",
-            shortcut: "Ctrl+]",
-            run: () => rotate(90),
-          },
-        ],
-      ]
+  const contextActions = context
+    ? pdfContextActions(context, {
+        pageLabel: (page) => labels?.[page - 1] ?? String(page),
+        find: (text) => {
+          updateQuery(text);
+          focusSearch();
+        },
+        openFile: () => openFile(false),
+        rotate,
+      })
     : [];
   return (
     <section
@@ -1133,65 +1042,28 @@ export default function PdfReader({
         style={{ "--pdf-panel-width": `${panel.width}px` } as CSSProperties}
       >
         {panelOpen && pdfDocument && (
-          <>
-            <aside id={panelId} className="pdf-panel" aria-label="PDFのパネル">
-              <Tabs<PdfPanelTab>
-                className="pdf-panel-tabs"
-                label="PDFのパネルの表示"
-                value={panelTab}
-                onChange={(tab) => setPanel(savePdfPanel(panel, { tab }))}
-                items={[
-                  { id: "thumbnails", label: "サムネイル" },
-                  { id: "outline", label: "アウトライン" },
-                ]}
-                buttonType="button"
-                idPrefix={panelId}
-                controls={`${panelId}-content`}
-                arrowKeys
-              />
-              <div
-                id={`${panelId}-content`}
-                className="pdf-panel-content"
-                role="tabpanel"
-                aria-labelledby={`${panelId}-${panelTab}`}
-              >
-                {panelTab === "outline" ? (
-                  <PdfOutline
-                    items={outline}
-                    document={pdfDocument}
-                    page={page}
-                    onNavigate={(dest) => {
-                      void engine.current?.links
-                        .goToDestination(dest)
-                        .then(dismissDrawer)
-                        .catch((e) => notifyError(String(e)));
-                    }}
-                  />
-                ) : (
-                  <PdfThumbnails
-                    key={viewMode.rotation}
-                    document={pdfDocument}
-                    page={page}
-                    labels={labels}
-                    rotation={viewMode.rotation}
-                    onNavigate={(number) => {
-                      jump(number);
-                      dismissDrawer();
-                    }}
-                  />
-                )}
-              </div>
-            </aside>
-            {!compact && (
-              <ColumnResizer
-                side="pdf"
-                width={panel.width}
-                onWidthChange={(width) =>
-                  setPanel(savePdfPanel(panel, { width }))
-                }
-              />
-            )}
-          </>
+          <PdfSidePanel
+            id={panelId}
+            panel={panel}
+            onPanelChange={setPanel}
+            tab={panelTab}
+            resizable={!compact}
+            document={pdfDocument}
+            outline={outline}
+            page={page}
+            labels={labels}
+            rotation={viewMode.rotation}
+            onDestination={(dest) => {
+              void engine.current?.links
+                .goToDestination(dest)
+                .then(dismissDrawer)
+                .catch((e) => notifyError(String(e)));
+            }}
+            onPage={(number) => {
+              jump(number);
+              dismissDrawer();
+            }}
+          />
         )}
         <div className="pdf-reading-area">
           <div

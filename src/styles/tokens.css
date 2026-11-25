@@ -71,4 +71,15 @@
   --list-row-height: 40px;
 
   --shadow-popover: 0 12px 40px #000a;
+
+  /* Layers, lowest first. */
+  --z-overlay: 30; /* behind a dialog */
+  --z-dialog: 31;
+  --z-popover: 60; /* tag pickers, plugin panel */
+  --z-confirm-overlay: 75; /* a confirmation above other dialogs */
+  --z-confirm: 76;
+  --z-menu: 80; /* right-click menu */
+  --z-toast: 120;
+  --bg-modal-overlay: #0009;
+  --caution: #f5a623; /* confirmation mark, pending state */
 }

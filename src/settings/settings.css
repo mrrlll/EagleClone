@@ -3,7 +3,7 @@
   position: fixed;
   left: 50%;
   top: 50%;
-  z-index: 31;
+  z-index: var(--z-dialog);
   transform: translate(-50%, -50%);
   display: grid;
   grid-template-columns: 170px 1fr;

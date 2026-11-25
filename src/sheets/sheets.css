@@ -6,6 +6,11 @@
   --sheet-header-selected: #dfe8f6;
   --sheet-selection: rgba(46, 124, 246, 0.12);
   --sheet-accent: #1f6fe5;
+  --sheet-bg: #ffffff;
+  --sheet-fg: #1f2328;
+  --sheet-error: #c4372b;
+  --sheet-header-line: #c9ccd1;
+  --sheet-frozen-line: #b6bcc4;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -59,8 +64,8 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: #ffffff;
-  color: #1f2328;
+  background: var(--sheet-bg);
+  color: var(--sheet-fg);
   user-select: none;
   outline: 0;
 }
@@ -82,7 +87,7 @@
   text-overflow: clip;
   border-right: 1px solid var(--sheet-grid);
   border-bottom: 1px solid var(--sheet-grid);
-  background: #ffffff;
+  background: var(--sheet-bg);
   font-family: "Yu Gothic UI", "Meiryo UI", sans-serif;
   font-size: 12.5px;
   line-height: 19px;
@@ -92,7 +97,7 @@
   word-break: break-all;
 }
 .sheet-cell.error-value {
-  color: #c4372b;
+  color: var(--sheet-error);
 }
 .sheet-line-v,
 .sheet-line-h {
@@ -147,9 +152,9 @@
   opacity: 1;
   min-width: 120px;
   padding-top: 1px;
-  background: #ffffff;
-  color: #1f2328;
-  caret-color: #1f2328;
+  background: var(--sheet-bg);
+  color: var(--sheet-fg);
+  caret-color: var(--sheet-fg);
   border: 2px solid var(--sheet-accent);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   field-sizing: content;
@@ -175,7 +180,7 @@
   height: 22px;
   margin-bottom: -22px;
   background: var(--sheet-header);
-  border-bottom: 1px solid #c9ccd1;
+  border-bottom: 1px solid var(--sheet-header-line);
 }
 .sheet-row-headers {
   left: 0;
@@ -183,7 +188,7 @@
   width: 46px;
   margin-bottom: calc(-1 * var(--h, 0px));
   background: var(--sheet-header);
-  border-right: 1px solid #c9ccd1;
+  border-right: 1px solid var(--sheet-header-line);
 }
 .sheet-column-headers .sheet-header-pin {
   position: sticky;
@@ -230,21 +235,21 @@
 }
 .sheet-frozen-rows {
   z-index: 6;
-  background: #ffffff;
-  border-bottom: 2px solid #b6bcc4;
+  background: var(--sheet-bg);
+  border-bottom: 2px solid var(--sheet-frozen-line);
 }
 .sheet-frozen-columns {
   left: 0;
   z-index: 5;
-  background: #ffffff;
-  border-right: 2px solid #b6bcc4;
+  background: var(--sheet-bg);
+  border-right: 2px solid var(--sheet-frozen-line);
 }
 .sheet-frozen-corner {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: #ffffff;
-  border-right: 2px solid #b6bcc4;
+  background: var(--sheet-bg);
+  border-right: 2px solid var(--sheet-frozen-line);
 }
 
 /* Bottom bar: sheet tabs and the selection summary */

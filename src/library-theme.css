@@ -301,7 +301,7 @@
   background: var(--bg-control);
   border: 1px solid var(--border-strong);
   border-radius: 9px;
-  z-index: 31;
+  z-index: var(--z-dialog);
   overflow: hidden;
   box-shadow: 0 20px 100px #000a;
   color: var(--fg);
@@ -938,7 +938,7 @@
   flex-shrink: 0;
 }
 .font-status[data-ready="true"] {
-  background: #50bd85;
+  background: var(--success);
 }
 .font-summary > div {
   flex: 1;

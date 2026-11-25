@@ -15,6 +15,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { tauriEvents } from "../events";
 import { useTauriEvent } from "../useTauriEvent";
+import { useOperationPlanner } from "../useOperationPlanner";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   DragDropProvider,
@@ -413,6 +414,7 @@ export function App() {
     return () => clearTimeout(timer);
   }, [dropMessage]);
   const [dropPlan, setDropPlan] = useState<OperationPlan | null>(null);
+  const prepareDrop = useOperationPlanner(setDropPlan);
   const fileClipboard = useFileClipboard(setDropPlan, () => clipboardCapture.current?.());
   function clipboardSelection(pane: ExplorerPaneModel): ClipboardSource | null {
     const folder = pane.useFolderPick.getState().path;
@@ -617,11 +619,11 @@ export function App() {
       }
       planningExternalDrop.current = true;
       try {
-        setDropPlan(
-          await invoke("plan_operation", {
-            request: { kind: "move_paths", paths, directory: target.directory },
-          }),
-        );
+        await prepareDrop({
+          kind: "move_paths",
+          paths,
+          directory: target.directory,
+        });
       } finally {
         planningExternalDrop.current = false;
       }
@@ -967,15 +969,11 @@ export function App() {
     if (!target || !captured || target.paneId === data.paneId) return;
     try {
       if (target.kind === "folder") {
-        setDropPlan(
-          await invoke("plan_operation", {
-            request: {
-              kind: "move_selection",
-              selection: captured,
-              directory: target.value,
-            },
-          }),
-        );
+        await prepareDrop({
+          kind: "move_selection",
+          selection: captured,
+          directory: target.value,
+        });
         return;
       }
       if (target.kind === "collection")

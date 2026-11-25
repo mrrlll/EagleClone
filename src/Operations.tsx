@@ -11,6 +11,11 @@ import type { OperationRequest } from "./generated/OperationRequest";
 import type { OperationState } from "./generated/OperationState";
 import type { Selection } from "./generated/Selection";
 import { renameAsset } from "./rename/renameStore";
+import {
+  cancelPlan,
+  executePlan,
+  useOperationPlanner,
+} from "./useOperationPlanner";
 const names: Record<string, string> = {
   rename: "実ファイル名の変更",
   move: "元ファイルの移動",
@@ -55,6 +60,11 @@ export function FileOperations({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const preparePlan = useOperationPlanner((next) => {
+    setPlan(next);
+    setRename(false);
+    show();
+  });
   useEffect(() => {
     if (externalPlan) {
       setPlan(externalPlan);
@@ -90,9 +100,7 @@ export function FileOperations({
     setBusy(true);
     setError("");
     try {
-      setPlan(await invoke("plan_operation", { request }));
-      setRename(false);
-      show();
+      await preparePlan(request);
     } catch (e) {
       setError(String(e));
       onError(String(e));
@@ -169,7 +177,7 @@ export function FileOperations({
     if (busy) return;
     try {
       if (plan?.state === "planned")
-        await invoke("cancel_operation", { id: plan.id });
+        await cancelPlan(plan.id);
       setVisible(false);
       setPlan(null);
       await qc.invalidateQueries({ queryKey: queryKeys.operations() });
@@ -182,9 +190,7 @@ export function FileOperations({
     setBusy(true);
     setError("");
     try {
-      const result = await invoke("execute_operation", {
-        id: plan.id,
-      });
+      const result = await executePlan(plan.id);
       setPlan(result);
       if (result.state === "completed") onCompleted?.(result);
       await qc.invalidateQueries({ queryKey: queryKeys.assets() });
@@ -348,7 +354,7 @@ export function FileOperations({
                         disabled={busy}
                         onClick={async () => {
                           try {
-                            await invoke("cancel_operation", { id: plan.id });
+                            await cancelPlan(plan.id);
                             setPlan({ ...plan, state: "cancelled" });
                             await qc.invalidateQueries({
                               queryKey: queryKeys.operations(),

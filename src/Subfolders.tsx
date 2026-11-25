@@ -10,7 +10,7 @@ import { DropButton } from "./Dragging";
 import { isCutPath, useCutPaths } from "./explorer/useFileClipboard";
 import { renameFolder, type createFolderPick } from "./rename/renameStore";
 import { InlineFolderName } from "./rename/InlineFolderName";
-import { renameDiskFolder } from "./rename/renameDiskFolder";
+import { renameDiskFolder } from "./useOperationPlanner";
 import type { FolderEntry } from "./generated/FolderEntry";
 export function Subfolders({
   path,

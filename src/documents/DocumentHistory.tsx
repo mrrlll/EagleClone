@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatDateTime, formatFileSize } from "../format";
@@ -17,7 +18,7 @@ export function DocumentHistory({
   const [selected, setSelected] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const history = useQuery({
-    queryKey: ["document-backups", id, revision],
+    queryKey: queryKeys.documentBackups(id, revision),
     queryFn: () => invoke("list_document_backups", { id }),
     enabled: open,
   });

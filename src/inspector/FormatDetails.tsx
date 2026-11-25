@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useQuery } from "@tanstack/react-query";
 import type { Asset } from "../generated/Asset";
 import { invoke } from "../ipc";
@@ -168,7 +169,7 @@ function FormatRows({
   enabled: boolean;
 }) {
   const details = useQuery({
-    queryKey: ["inspectorDetails", asset.id, asset.path, asset.modified_ms],
+    queryKey: queryKeys.inspectorDetails(asset.id, asset.path, asset.modified_ms),
     queryFn: () => readDetails(asset, extension),
     enabled,
     staleTime: 60_000,

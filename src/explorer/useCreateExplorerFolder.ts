@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { menuAction } from "../actions";
@@ -57,7 +58,7 @@ export function useCreateExplorerFolder(explorerHidden: boolean) {
             name: newFolderName,
             uniqueName: true,
           });
-          void qc.invalidateQueries({ queryKey: ["folders"] });
+          void qc.invalidateQueries({ queryKey: queryKeys.folders() });
           if (!isCurrent() || useRename.getState().request) return;
           clearAssetPick();
           pane.useFolderPick.setState({
@@ -74,7 +75,7 @@ export function useCreateExplorerFolder(explorerHidden: boolean) {
             },
             uniqueName: true,
           });
-          void qc.invalidateQueries({ queryKey: ["collections"] });
+          void qc.invalidateQueries({ queryKey: queryKeys.collections() });
           if (!isCurrent() || useRename.getState().request) return;
           clearAssetPick();
           pane.useFolderPick.setState({

@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { fileName, stemEnd } from "../paths";
 import { notifyError } from "../app/useNotifications";
 import { useQueryClient } from "@tanstack/react-query";
@@ -65,8 +66,8 @@ export function RenameHost({
                   "名前を変更できませんでした",
               );
             }
-            await qc.invalidateQueries({ queryKey: ["assets"] });
-            void qc.invalidateQueries({ queryKey: ["folders"] });
+            await qc.invalidateQueries({ queryKey: queryKeys.assets() });
+            void qc.invalidateQueries({ queryKey: queryKeys.folders() });
             onAssetRenamed(await invoke("get_asset", { id: asset.id }));
           },
         }}

@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -98,18 +99,18 @@ export function TagPicker({
   const recent = useRecentTags((state) => state.tags);
   const useTag = useRecentTags((state) => state.use);
   const all = useQuery({
-    queryKey: ["tags"],
+    queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
   });
   const favorites = useQuery({
-    queryKey: ["tagFavorites"],
+    queryKey: queryKeys.tagFavorites(),
     queryFn: () => invoke("tag_favorites"),
   });
   // Suggestions follow the tags the file had when the picker opened, so the
   // list does not jump around while tags are being toggled.
   const [basis] = useState(values);
   const related = useQuery({
-    queryKey: ["relatedTags", basis.join(",")],
+    queryKey: queryKeys.relatedTags(basis.join(",")),
     queryFn: () => invoke("related_tags", { tags: basis }),
     staleTime: 30_000,
   });

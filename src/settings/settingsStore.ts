@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { listen } from "@tauri-apps/api/event";
+import { subscribeTauriEvent, tauriEvents } from "../events";
 import { invoke } from "../ipc";
 import type { AppSettings } from "../generated/AppSettings";
 
@@ -95,7 +95,8 @@ export function loadSettings() {
     .catch(() => {
       // Defaults stay; the screen shows an error if saving fails too.
     });
-  void listen<AppSettings>("settings-changed", (event) =>
+  const settings = subscribeTauriEvent<AppSettings>(tauriEvents.settingsChanged, (event) =>
     useSettings.setState({ saved: event.payload }),
-  ).catch(() => {});
+  );
+  void settings.ready.catch(() => {});
 }

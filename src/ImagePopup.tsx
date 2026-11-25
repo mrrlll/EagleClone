@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { isDialogOpen, shouldIgnoreKey } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -63,7 +64,7 @@ export function ImagePopup({
     } | null>(null),
     moved = useRef(false);
   const query = useQuery({
-    queryKey: ["preview", asset.id, asset.thumbnail, animate, 0],
+    queryKey: queryKeys.preview(asset.id, asset.thumbnail, animate, 0),
     queryFn: () => invoke("preview_info", { id: asset.id, animate, page: 0 }),
     staleTime: 30000,
     retry: false,

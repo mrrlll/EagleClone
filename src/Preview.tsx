@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { shouldIgnoreKey } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -47,7 +48,7 @@ function VideoPreview({
     (s) => s.saved.preview,
   );
   const query = useQuery({
-    queryKey: ["preview", asset.id, asset.thumbnail, true, 0],
+    queryKey: queryKeys.preview(asset.id, asset.thumbnail, true, 0),
     queryFn: () =>
       invoke("preview_info", { id: asset.id, animate: true, page: 0 }),
     staleTime: 30000,

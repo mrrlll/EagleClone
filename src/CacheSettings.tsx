@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
@@ -8,7 +9,7 @@ export function CacheSettings() {
   const [message, setMessage] = useState("");
   const qc = useQueryClient();
   const query = useQuery({
-    queryKey: ["cache"],
+    queryKey: queryKeys.cache(),
     queryFn: () => invoke("cache_stats"),
     refetchInterval: 3000,
   });

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { subscribeAssetChanges, subscribeJobChanges } from "../jobUpdates";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readerKind } from "../app/readers";
 import { ToastStack } from "../app/Toast";
@@ -96,22 +96,18 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       }
     }
     const listeners = [
-      listen<{ ids: string[]; refresh: boolean }>(
-        "assets-changed",
-        ({ payload }) => {
-          if (payload.refresh || payload.ids.includes(assetId)) void refresh();
-        },
-      ),
+      subscribeAssetChanges(({ ids, refresh: needsRefresh }) => {
+        if (needsRefresh || ids.includes(assetId)) void refresh();
+      }),
       // Watcher jobs also mark missing files without generating thumbnails.
-      listen("jobs-changed", () => void refresh()),
+      subscribeJobChanges(() => void refresh()),
     ];
-    void Promise.allSettled(listeners).then(() => {
+    void Promise.allSettled(listeners.map(({ ready }) => ready)).then(() => {
       if (!disposed) void refresh();
     });
     return () => {
       disposed = true;
-      for (const listener of listeners)
-        void listener.then((unlisten) => unlisten()).catch(() => {});
+      for (const { stop } of listeners) stop();
     };
   }, [assetId]);
 

@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "./ipc";
@@ -16,11 +17,11 @@ export function AssetCollections({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const all = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const memberships = useQuery({
-    queryKey: ["assetCollections", assetId],
+    queryKey: queryKeys.assetCollections(assetId),
     queryFn: () => invoke("asset_collections", { assetId }),
   });
   const available =
@@ -33,9 +34,9 @@ export function AssetCollections({
     try {
       await invoke("assign_collection", { id, assetIds: [assetId], remove });
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["assetCollections", assetId] }),
-        qc.invalidateQueries({ queryKey: ["assets"] }),
-        qc.invalidateQueries({ queryKey: ["selectionSummary"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.assetCollections(assetId) }),
+        qc.invalidateQueries({ queryKey: queryKeys.assets() }),
+        qc.invalidateQueries({ queryKey: queryKeys.selectionSummary() }),
       ]);
     } catch (e) {
       setError(String(e));

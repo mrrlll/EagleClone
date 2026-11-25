@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { Icon } from "../Icon";
@@ -47,7 +48,7 @@ function keepFocusOnList(e: MouseEvent, focusList: () => void) {
 /** Library-wide counts for the fixed rows. Keyed under "assets" so edits refresh them. */
 function useViewCounts(): Partial<Record<LibraryView, number>> {
   const files = useQuery({
-    queryKey: ["assets", "viewCounts"],
+    queryKey: queryKeys.assetViewCounts(),
     queryFn: async () => {
       const counted = views.filter((v) => v.count === "files");
       const counts = await Promise.all(
@@ -64,7 +65,7 @@ function useViewCounts(): Partial<Record<LibraryView, number>> {
     staleTime: 5_000,
   });
   const tags = useQuery({
-    queryKey: ["tags"],
+    queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
   });
   return { ...files.data, tags: tags.data?.length };

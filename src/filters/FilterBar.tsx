@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
@@ -169,11 +170,11 @@ export function FilterBar({
   const [open, setOpen] = useState<FieldId | "more" | null>(null);
   const anchors = useRef(new Map<string, HTMLElement>());
   const tags = useQuery({
-    queryKey: ["tags"],
+    queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
   });
   const collections = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const tagNames = useMemo(

@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "../ipc";
 import { Icon } from "../Icon";
@@ -21,7 +22,7 @@ export function SmartFolderPanel({
 }) {
   const open = useSmartFolderDialog((state) => state.open);
   const collections = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const counts = useCollectionCounts();
@@ -76,7 +77,7 @@ export function SmartFolderPanel({
 /** File counts per folder. Keyed under "assets" so any change to files refreshes it. */
 export function useCollectionCounts() {
   const query = useQuery({
-    queryKey: ["assets", "collectionCounts"],
+    queryKey: queryKeys.assetCollectionCounts(),
     queryFn: () => invoke("collection_counts"),
     staleTime: 5_000,
   });

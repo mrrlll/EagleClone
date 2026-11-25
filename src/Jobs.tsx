@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { useJobEvents } from "./jobUpdates";
 import { createJobRefresh, terminalJob as terminal } from "./jobRefresh";
 import { useEffect, useRef } from "react";
@@ -24,7 +25,7 @@ const kindNames = {
   duplicates: "重複の検出",
 };
 export const jobsQuery = {
-  queryKey: ["jobs"],
+  queryKey: queryKeys.jobs(),
   queryFn: () => invoke("list_jobs"),
 };
 
@@ -52,15 +53,15 @@ export function JobsPanel({
       liveThumbnails.current,
     );
     if (!result.refresh) return;
-    void qc.invalidateQueries({ queryKey: ["assets"], refetchType: "active" });
+    void qc.invalidateQueries({ queryKey: queryKeys.assets(), refetchType: "active" });
     if (result.completed) {
-      void qc.invalidateQueries({ queryKey: ["selectionSummary"] });
-      void qc.invalidateQueries({ queryKey: ["singleAsset"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.selectionSummary() });
+      void qc.invalidateQueries({ queryKey: queryKeys.singleAsset() });
     }
-    void qc.invalidateQueries({ queryKey: ["sources"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.sources() });
     if (result.libraryChanged) {
-      void qc.invalidateQueries({ queryKey: ["folders"] });
-      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.folders() });
+      void qc.invalidateQueries({ queryKey: queryKeys.tags() });
     }
   }, [query.data, qc]);
   useEffect(() => {
@@ -80,7 +81,7 @@ export function JobsPanel({
   async function action(command: "cancel_job" | "retry_job", id: string) {
     try {
       await invoke(command, { id });
-      await qc.invalidateQueries({ queryKey: ["jobs"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.jobs() });
     } catch (e) {
       onError(String(e));
     }

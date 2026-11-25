@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { extension } from "../paths";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
@@ -58,11 +59,11 @@ export function inCategory(plugin: PluginInfo, category: PluginCategory) {
   }
 }
 
-const KEY = ["plugins"];
+const pluginListKey = queryKeys.plugins();
 
 export function usePlugins() {
   return useQuery({
-    queryKey: KEY,
+    queryKey: pluginListKey,
     queryFn: () => invoke("list_plugins"),
     staleTime: Infinity,
   });
@@ -80,7 +81,7 @@ export function useEnabledPlugins(): PluginInfo[] {
 export function usePluginActions() {
   const qc = useQueryClient();
   const done = async (list?: PluginList) => {
-    if (list) qc.setQueryData(KEY, list);
+    if (list) qc.setQueryData(pluginListKey, list);
     await qc.invalidateQueries();
   };
   const changed = { onSuccess: done };
@@ -93,7 +94,7 @@ export function usePluginActions() {
     setPinned: useMutation({
       mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
         invoke("set_plugin_pinned", { id, pinned }),
-      onSuccess: (list: PluginList) => qc.setQueryData(KEY, list),
+      onSuccess: (list: PluginList) => qc.setQueryData(pluginListKey, list),
     }),
     install: useMutation({
       mutationFn: (path: string) => invoke("install_plugin", { path }),
@@ -144,7 +145,12 @@ export const LIBRARY_CHANGED = "eagleclone-plugin-library";
 export function watchLibraryForPlugins(
   qc: ReturnType<typeof useQueryClient>,
 ): () => void {
-  const lists = new Set(["assets", "tags", "folders", "collections"]);
+  const lists = new Set<string>([
+    queryKeys.assets()[0],
+    queryKeys.tags()[0],
+    queryKeys.folders()[0],
+    queryKeys.collections()[0],
+  ]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = qc.getQueryCache().subscribe((event) => {
     if (

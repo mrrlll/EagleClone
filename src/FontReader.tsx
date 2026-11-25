@@ -1,3 +1,4 @@
+import { queryKeys } from "./queryKeys";
 import { isDialogOpen } from "./keyboard";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ export default function FontReader({
     [error, setError] = useState(""),
     [loaded, setLoaded] = useState(false);
   const query = useQuery({
-    queryKey: ["font-info", asset.id],
+    queryKey: queryKeys.fontInfo(asset.id),
     queryFn: () => invoke("font_info", { id: asset.id }),
     retry: false,
   });

@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   keepPreviousData,
@@ -237,7 +238,7 @@ export function useExplorerPane(
   // The list grows as the user scrolls; each page is the next 256 matches.
   const assets = useInfiniteQuery({
     enabled: !!stored,
-    queryKey: ["assets", filter, sort, descending, seed],
+    queryKey: queryKeys.assets(filter, sort, descending, seed),
     queryFn: ({ pageParam }) =>
       invoke("search_assets", {
         request: { filter, offset: pageParam.offset, sort, descending, seed },
@@ -260,11 +261,11 @@ export function useExplorerPane(
     },
   });
   const sources = useQuery({
-    queryKey: ["sources"],
+    queryKey: queryKeys.sources(),
     queryFn: () => invoke("sources"),
   });
   const collections = useQuery({
-    queryKey: ["collections"],
+    queryKey: queryKeys.collections(),
     queryFn: () => invoke("collections"),
   });
   const up = parentTarget(

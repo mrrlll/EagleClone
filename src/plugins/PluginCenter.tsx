@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { formatDateTime } from "../format";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -410,7 +411,7 @@ const pageLabels: Record<string, string> = {
 /** What the plugin's pages logged lately (console and uncaught errors). */
 function PluginLogView({ id }: { id: string }) {
   const logs = useQuery({
-    queryKey: ["pluginLogs", id],
+    queryKey: queryKeys.pluginLogs(id),
     queryFn: () => invoke("plugin_logs", { id }),
     refetchInterval: 1000,
   });

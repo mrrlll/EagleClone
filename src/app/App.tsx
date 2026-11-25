@@ -1,3 +1,4 @@
+import { queryKeys } from "../queryKeys";
 import { isDialogOpen } from "../keyboard";
 import { jobsQuery } from "../Jobs";
 import {
@@ -12,7 +13,8 @@ import {
   useCallback,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listen } from "@tauri-apps/api/event";
+import { tauriEvents } from "../events";
+import { useTauriEvent } from "../useTauriEvent";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   DragDropProvider,
@@ -138,32 +140,23 @@ export function App() {
   }, []);
   const preferenceError = usePreferenceStatus((state) => state.error);
   const qc = useQueryClient();
-  useEffect(() => {
-    let disposed = false;
-    let stop: (() => void) | undefined;
-    listen<number | null>("collector-updated", (event) => {
+  useTauriEvent<number | null>(
+    tauriEvents.collectorUpdated,
+    ({ payload }) => {
       for (const key of [
-        "assets",
-        "collector",
-        "collectorSources",
-        "folders",
-        "tags",
+        queryKeys.assets(),
+        queryKeys.collector(),
+        queryKeys.collectorSources(),
+        queryKeys.folders(),
+        queryKeys.tags(),
       ])
-        void qc.invalidateQueries({ queryKey: [key] });
+        void qc.invalidateQueries({ queryKey: key });
       // 環境設定 → 通知 → ブラウザ拡張で追加したときに通知する.
-      if (event.payload && useSettings.getState().saved.notifications.collector)
-        notify(`ブラウザーから ${event.payload} 件追加しました`);
-    })
-      .then((unlisten) => {
-        if (disposed) unlisten();
-        else stop = unlisten;
-      })
-      .catch((error) => setError(String(error)));
-    return () => {
-      disposed = true;
-      stop?.();
-    };
-  }, [qc]);
+      if (payload && useSettings.getState().saved.notifications.collector)
+        notify(`ブラウザーから ${payload} 件追加しました`);
+    },
+    { scope: qc, onError: (error) => setError(String(error)) },
+  );
   const smartFolder = useSmartFolderDialog();
   const searchInput = useRef<HTMLInputElement>(null);
   const [inspectorOpen, setInspectorOpen] = useState<boolean | null>(null);
@@ -433,14 +426,11 @@ export function App() {
   const outbound = useRef(false);
   const [dragName, setDragName] = useState("");
   const [draggingLocation, setDraggingLocation] = useState(false);
-  useEffect(() => {
-    const ended = listen("file-drag-end", () => {
-      outbound.current = false;
-    });
-    return () => void ended.then((stop) => stop());
-  }, []);
+  useTauriEvent(tauriEvents.fileDragEnd, () => {
+    outbound.current = false;
+  });
   const summary = useQuery({
-    queryKey: ["selectionSummary", selection],
+    queryKey: queryKeys.selectionSummary(selection),
     queryFn: () => invoke("selection_summary", { selection }),
     enabled: hasSelection && !pendingSelection,
   });
@@ -463,7 +453,7 @@ export function App() {
   const selectedCount =
     hasSelection && !pendingSelection ? (summary.data?.count ?? 0) : 0;
   const single = useQuery({
-    queryKey: ["singleAsset", summary.data?.first_id],
+    queryKey: queryKeys.singleAsset(summary.data?.first_id),
     queryFn: () => {
       const id = summary.data?.first_id;
       if (!id) throw new Error("選択された項目がありません");
@@ -599,7 +589,7 @@ export function App() {
   );
   const retryThumbnail = async (id: string) => {
     const jobId = await invoke("retry_asset_thumbnail", { id });
-    void qc.invalidateQueries({ queryKey: ["jobs"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.jobs() });
     return jobId;
   };
   async function register(paths: string[], collectionId?: string) {

@@ -1,11 +1,14 @@
-// Last step of `pnpm build:installer`: the bundle step made a setup.exe of the
-// current version. Records the commit it was built from for release:publish.
+// The end of `pnpm build:installer`. With --clean, before bundling: removes an
+// earlier setup.exe of this version, so it cannot pass for the new one. Without
+// it, after bundling: checks the new setup.exe's version and records the commit
+// it was built from for release:publish.
 import { execFileSync } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   installerPath,
   productVersion,
+  recordPath,
   writeInstallerRecord,
 } from "./release/installer.mjs";
 import { currentVersion, installerName } from "./release/version.mjs";
@@ -13,15 +16,14 @@ import { currentVersion, installerName } from "./release/version.mjs";
 const root = resolve(import.meta.dirname, "..");
 const version = await currentVersion(root);
 const path = installerPath(root, version);
-const [setup, app] = await Promise.all([
-  stat(path).catch(() => {
-    throw Error(`${installerName(version)} ができていません`);
-  }),
-  stat(resolve(root, "target/release/eagleclone.exe")),
-]);
-// A setup.exe left over from an earlier build is older than the app.
-if (setup.mtimeMs < app.mtimeMs)
-  throw Error(`${installerName(version)} は今回のビルドより古いファイルです`);
+if (process.argv.includes("--clean")) {
+  for (const file of [path, recordPath(root, version)])
+    await rm(file, { force: true });
+  process.exit(0);
+}
+await stat(path).catch(() => {
+  throw Error(`${installerName(version)} ができていません`);
+});
 const found = productVersion(path);
 if (found !== version)
   throw Error(`setup.exe の版が違います: ${found}（${version} のはず）`);

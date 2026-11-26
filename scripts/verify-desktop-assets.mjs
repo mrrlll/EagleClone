@@ -1,9 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { resolve, basename } from "node:path";
+import { currentVersion } from "./release/version.mjs";
 
 // A quick build consistency check: stale UI with a newer IPC contract would
 // otherwise turn structured backend failures into unreadable object strings.
 const root = resolve(import.meta.dirname, "..");
+// Every file that holds the app version must agree before anything ships.
+const version = await currentVersion(root);
+console.log(`Version ${version} in every version file`);
 const html = await readFile(resolve(root, "dist/index.html"), "utf8");
 const assets = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(match => basename(match[1]));
 if (!assets.some(name => name.endsWith(".js")) || !assets.some(name => name.endsWith(".css"))) {

@@ -1,5 +1,15 @@
 # 実装・検証台帳
 
+## リリースと版の仕組み（2026-11-26）
+
+- 版は 0.x.y。`pnpm release:version <patch|minor|major|x.y.z>` が、版を書いている全ファイル（一覧は `scripts/release/version.mjs`）と CHANGELOG.md の「未リリース」を書き換える。版の不一致、一覧の場所の欠け、一覧にないワークスペースのクレートや `Cargo.lock` の自前パッケージ、版を上書きする追加の Tauri 設定があると、何も書かずに失敗する。ブラウザー拡張の版（`browser-extension/vite.config.ts`）はアプリと別。
+- `pnpm release:publish [--dry-run]`：タグ `v<版>` の作成と push、`gh release create`。止める条件は README の「リリースの手順」。`build:installer` は bundle の前に同じ版の古い setup.exe を消し、後で ProductVersion を確かめて、ビルドしたコミットとハッシュを `<setup.exe>.json` に残す。`tauri bundle` は setup.exe を作ったあとも本体の exe を書き換えるので、更新日時の比較は使えない。
+- 版の表示は `src/ui/AppVersion.tsx`（Tauri の `getVersion()`）。☰ メニューの一番下と、環境設定の「情報」。
+- 確認
+  - 一時クローンで `release:version minor` → 全ファイルが 0.2.0。`cargo build --locked --workspace` と `pnpm build:installer` が成功し、`EagleClone_0.2.0_x64-setup.exe`（ProductVersion 0.2.0）ができた。`release:publish --dry-run` は手順と本文を表示した。タグと Release は作っていない。
+  - `pnpm check`、`pnpm test`（138 件）、`pnpm test:rust`（180 件成功、1 件は ignored）。
+  - 実アプリ試験：`settings`（☰ メニューと「情報」の版が `package.json` と一致）、`window-chrome`、`smoke`、`audio-player`、`four-pane-layout`、`media-viewer-layout`、`clipboard`、`collector-browser` が成功。
+
 ## Windows 用の NSIS インストーラー（2026-11-24）
 
 - `pnpm build:installer` で `target/release/bundle/nsis/EagleClone_0.1.0_x64-setup.exe` を作る。`build:desktop`（`--no-bundle`）をそのまま通したあと、`tauri bundle --config src-tauri/tauri.installer.conf.json` で NSIS だけをまとめる。`build:desktop` を速いまま残すため、別のコマンドにした。初回は Tauri が NSIS を取りに行くのでネットワークが要る。

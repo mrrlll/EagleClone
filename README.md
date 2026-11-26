@@ -22,13 +22,26 @@ pnpm build:installer
 
 用途に合わせてどちらかを実行してください。`pnpm build:desktop` は `target/release` に `eagleclone.exe`、`eagleclone-collector-host.exe`、`browser-extension` フォルダを作ります。この3点を同じフォルダに置いて起動できます。
 
-`pnpm build:installer` は同じリリースビルドを検証したうえで、Windows x64 の場合は `target/release/bundle/nsis/EagleClone_0.1.0_x64-setup.exe` を作ります。Tauri が初回に NSIS ツールを取得するため、インターネット接続が必要です。
+`pnpm build:installer` は同じリリースビルドを検証したうえで、Windows x64 の場合は `target/release/bundle/nsis/EagleClone_<版>_x64-setup.exe` を作ります。Tauri が初回に NSIS ツールを取得するため、インターネット接続が必要です。
 
 配布には setup.exe を使えます。日本語のセットアップが管理者権限を要求せずにユーザー単位でインストールし、スタートメニューにショートカットを追加します。完了画面でデスクトップのショートカットも追加できます（既定はオフ）。更新時は同じ場所に上書きできます。EagleClone（トレイに常駐中も含む）やブラウザー連携のホストが動いているときは、インストールとアンインストールの途中で終了の確認を出し、閉じてから続けます。ライブラリは SQLite の WAL で書いているので、この終了で壊れることはありません。
 
 アンインストールしてもライブラリ（LocalAppData の `local.eagleclone.desktop`）は残ります。アンインストール画面の「アプリケーションデータを削除する」にチェックを入れたときだけ、ライブラリも消えます（既定はオフ）。
 
 インストーラーはコード署名されていないため、Windows SmartScreen の警告が表示される場合があります。
+
+### リリースの手順
+
+版は `0.x.y` を上げます。機能を足したら minor（`0.2.0`、`0.3.0`）、不具合の修正だけなら patch（`0.2.1`）です。どちらにするかはリリースする人が決めます。変更は [CHANGELOG.md](CHANGELOG.md) に版ごとに書きます。
+
+1. 版を上げる PR を作ります。ブランチで `pnpm release:version <patch|minor|major|x.y.z>` を実行します。版を書いているファイルがすべて同じ版になり、CHANGELOG の「未リリース」がその版と今日の日付の見出しに変わります。CHANGELOG の内容を見直して（前の版のあとにマージした PR が抜けていないか）、コミットして PR を開きます。このスクリプトはコミットもタグも作りません。
+2. PR を main にマージします。
+3. main を最新にし、作業ツリーに変更がない状態で `pnpm build:installer` を実行します。できた setup.exe を配布用フォルダに置きます。
+4. `pnpm release:publish --dry-run` で確認と実行内容を見てから、`pnpm release:publish` を実行します。タグ `v<版>` を作って push し、GitHub の Release を作って setup.exe を添付します。本文は CHANGELOG のその版の節です。`gh` でログインしている必要があります。
+
+`release:publish` は、次のどれかに当てはまると何もせずに止まります：版のタグか Release がすでにある、作業ツリーに変更がある、main にいない、HEAD が origin の main と違う、CHANGELOG にその版の節がない、setup.exe がない・版が違う・今の HEAD からビルドしたものでない。`build:installer` は、ビルドしたコミットを setup.exe の隣の `.json` に記録します。
+
+版を書いているファイルの一覧は `scripts/release/version.mjs` にあります。一覧のファイルの版がそろっていないときや、一覧にないクレートが増えたときは、`pnpm test`、`build:desktop`、`release:version` が失敗します。ブラウザー拡張機能の版はアプリの版とは別です。
 
 ## 検証と型生成
 

@@ -4,6 +4,7 @@
 // zoom, Ctrl+wheel, Space, ログイン時に起動), kept across a restart.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
 
@@ -68,6 +69,17 @@ try {
           (await menu.getText()).includes(item),
           `the ≡ menu has ${item}`,
         );
+      // The version comes from the build, so it must match package.json.
+      const { version } = JSON.parse(
+        await readFile(new URL("../package.json", import.meta.url), "utf8"),
+      );
+      const versionText = `EagleClone ${version}`;
+      await browser.waitUntil(
+        async () =>
+          (await menu.$(".app-menu-version").getText()) === versionText,
+        { timeoutMsg: `the ≡ menu shows ${versionText}` },
+      );
+      await browser.saveScreenshot(join(run, "menu-version.png"));
       await menu.$("button*=環境設定").click();
       await dialog().waitForDisplayed();
       assert.equal(await menu.isDisplayed(), false, "the menu closes");
@@ -87,6 +99,7 @@ try {
         "ブラウザー収集",
         "キャッシュ",
         "プラグイン",
+        "情報",
       ]);
       await browser.saveScreenshot(join(run, "settings-general.png"));
       await browser.keys("Escape");
@@ -120,7 +133,7 @@ try {
       );
       await search("");
       await browser.waitUntil(
-        async () => (await dialog().$$("[role=tab]")).length === 10,
+        async () => (await dialog().$$("[role=tab]")).length === 11,
       );
       app.check("search narrows the categories to matching items");
 
@@ -311,6 +324,7 @@ try {
         ["通知", null],
         ["スクリーンショット", null],
         ["プラグイン", null],
+        ["情報", null],
       ]) {
         await tab(label).click();
         await browser.waitUntil(
@@ -319,6 +333,14 @@ try {
         );
         if (shot) await browser.saveScreenshot(join(run, `${shot}.png`));
       }
+      await browser.waitUntil(
+        async () =>
+          (await dialog().$("[role=tabpanel] .settings-note").getText()) ===
+          versionText,
+        { timeoutMsg: `環境設定 → 情報 shows ${versionText}` },
+      );
+      await browser.saveScreenshot(join(run, "settings-about.png"));
+      app.check(`the ≡ menu and 環境設定 → 情報 show ${versionText}`);
       await browser.keys("Escape");
       app.check("every category renders");
     },

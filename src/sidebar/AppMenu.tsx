@@ -3,6 +3,7 @@ import { actions, menuAction } from "../actions";
 import { useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../ui/Icon";
+import { AppVersion } from "../ui/AppVersion";
 import { ClipboardCapture } from "../dialogs/ClipboardCapture";
 import { ScreenshotCapture } from "../dialogs/ScreenshotCapture";
 import { usePluginCenter } from "../plugins/pluginCenterStore";
@@ -112,6 +113,10 @@ export function AppMenu({
             <Icon name="close" />
             EagleClone を終了
           </button>
+          <hr />
+          <div className="app-menu-version" role="presentation">
+            <AppVersion />
+          </div>
         </div>,
         document.body,
       )}

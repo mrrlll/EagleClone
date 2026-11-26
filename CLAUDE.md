@@ -21,7 +21,14 @@ Eagle を手本にした、Windows 用の参照型画像カタログ。Tauri 2 +
 
 通常は `pnpm build:desktop`（リリース版）と `pnpm tauri build --debug --no-bundle`（デバッグ版）を使う。
 
-- Windows 向けの配布用インストーラーは `pnpm build:installer` で作る。検証済みのリリースビルドを Tauri で NSIS にまとめる。Windows x64 の出力は `target/release/bundle/nsis/EagleClone_0.1.0_x64-setup.exe`。初回は Tauri が NSIS ツールを取得するためインターネット接続が必要。
+- Windows 向けの配布用インストーラーは `pnpm build:installer` で作る。検証済みのリリースビルドを Tauri で NSIS にまとめる。Windows x64 の出力は `target/release/bundle/nsis/EagleClone_<版>_x64-setup.exe`。初回は Tauri が NSIS ツールを取得するためインターネット接続が必要。
+- 版を上げて公開する手順（詳しくは README の「リリースの手順」）。版の番号（minor か patch か）は、リリースする人が決める。
+  1. ブランチで `pnpm release:version <patch|minor|major|x.y.z>` を実行し、CHANGELOG.md を見直して PR を作る。版は手で書き換えない。
+  2. PR をマージする。
+  3. 最新の main で `pnpm build:installer`。
+  4. `pnpm release:publish --dry-run` で確かめてから `pnpm release:publish`（タグを push し、GitHub の Release を作る。頼まれたときだけ実行する）。
+- 利用者に関係する変更の PR では、CHANGELOG.md の「未リリース」に 1 行足す（機能追加・改善・不具合の修正・内部の整理に分け、PR 番号を添える）。
+- 版を書く場所を増やしたら、`scripts/release/version.mjs` の一覧に足す。
 - `packageManager` は、手元の pnpm と同じ版（`pnpm@12.18.0`）にしておく。版が違うと pnpm が指定の版へ切り替える。そのとき Windows では `%LOCALAPPDATA%\pnpm\package-manager-store\v11\tmp\engine-locks\package-manager-env.lock` が残り、2回目からの pnpm と Tauri CLI（「Looking up installed tauri packages」の段階）が何も出さずに止まった（2026-11-16 に確認）。
   - 止まったら、まず版が揃っているかを確かめる。揃えたうえで、そのロックのフォルダ（空）を消す。消すのは、pnpm が動いていないことを確かめてからにする。
 - pnpm を使えないときは、同じ内容を直接実行する。

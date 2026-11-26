@@ -4,6 +4,7 @@ import type { Icon } from "../ui/Icon";
 import type { AppSettings } from "../generated/AppSettings";
 import { CollectorSettings } from "../app/Collector";
 import { CacheSettings } from "./CacheSettings";
+import { AppVersion } from "../ui/AppVersion";
 import { usePluginCenter } from "../plugins/pluginCenterStore";
 import { sidebarRows } from "../sidebar/rows";
 import { fixedViews } from "../sidebar/ViewsMenu";
@@ -407,6 +408,19 @@ export const categories: Category[] = [
             開発者オプション
           </button>
         </div>
+      </Group>
+    ),
+  },
+  {
+    id: "about",
+    label: "情報",
+    icon: "info",
+    keywords: ["このアプリについて", "バージョン", "版", "EagleClone"],
+    render: () => (
+      <Group title="このアプリについて">
+        <p className="settings-note">
+          <AppVersion />
+        </p>
       </Group>
     ),
   },

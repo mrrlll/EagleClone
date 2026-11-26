@@ -319,6 +319,10 @@
   color: var(--fg-faint);
   font: inherit;
 }
+.app-menu-version {
+  padding: var(--space-1) var(--space-2);
+  color: var(--fg-faint);
+}
 .app-menu hr {
   margin: var(--space-1) 0;
   border: 0;

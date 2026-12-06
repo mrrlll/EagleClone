@@ -520,6 +520,7 @@ fn main() {
             selection_formats,
             selection_info,
             selection_format_ids,
+            selection_viewer_ids,
             set_selection_tag,
             selection_preview,
             update_selection,

@@ -124,6 +124,12 @@ export function ContextActions({
       fileTarget.count > 1 &&
       plugins.some((p) => p.manifest.contextMenu.some((m) => m.formats.length)),
   });
+  const viewerIds = useQuery({
+    queryKey: queryKeys.selectionViewerIds(fileTarget?.selection),
+    queryFn: () =>
+      invoke("selection_viewer_ids", { selection: fileTarget!.selection }),
+    enabled: !!fileTarget && fileTarget.count > 1,
+  });
   const sources = useQuery({
     queryKey: queryKeys.sources(),
     queryFn: () => invoke("sources"),
@@ -156,6 +162,7 @@ export function ContextActions({
     qc,
     plugins,
     pluginFormats,
+    viewerIds,
     sources,
     collections,
     activeCollection,
@@ -258,7 +265,7 @@ export function ContextActions({
             paletteFolders.isPending ||
             paletteTags.isPending ||
             collections.isPending ||
-            (!!fileTarget && pluginFormats.isFetching)
+            (!!fileTarget && (pluginFormats.isFetching || viewerIds.isFetching))
           }
           loadError={
             sources.isError ||

@@ -206,6 +206,25 @@ impl Catalog {
         Ok(ids.into_iter().filter(|id| matched.contains(id)).collect())
     }
 
+    /// The selected files the pop-out viewer window can show, in selection
+    /// order. Missing files are left out.
+    pub async fn selection_viewer_ids(&self, selection: &Selection) -> Result<Vec<String>> {
+        let _guard = self.mutation_gate.read().await;
+        let ids = self.resolve_selection(selection).await?;
+        let mut matched = HashSet::new();
+        for chunk in ids.chunks(500) {
+            let mut q = QueryBuilder::new("SELECT id,path FROM assets WHERE missing=0 AND id IN (");
+            binds(&mut q, chunk);
+            for row in q.build().fetch_all(&self.db).await? {
+                let path: String = row.get("path");
+                if crate::documents::opens_in_viewer_window(std::path::Path::new(&path)) {
+                    matched.insert(row.get::<String, _>("id"));
+                }
+            }
+        }
+        Ok(ids.into_iter().filter(|id| matched.contains(id)).collect())
+    }
+
     /// Change one tag, returning only the IDs whose membership changed.
     pub async fn set_selection_tag(
         &self,

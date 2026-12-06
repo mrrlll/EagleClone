@@ -175,6 +175,7 @@ export type Commands = {
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
   selection_summary: { args: { selection: Selection }; result: SelectionSummary; error: AppError };
+  selection_viewer_ids: { args: { selection: Selection }; result: Array<string>; error: AppError };
   serial_relink_available: { args: Record<string, never>; result: boolean; error: never };
   serial_relink_preview: { args: Record<string, never>; result: SerialRelinkPreview; error: AppError };
   set_collector_folder: { args: { path: string }; result: string; error: AppError };

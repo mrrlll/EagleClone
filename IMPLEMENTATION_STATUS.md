@@ -1,5 +1,16 @@
 # 実装・検証台帳
 
+## 一覧の右クリックから別ウインドウで開く（2026-12-06）
+
+- ファイルの右クリックメニュー（と、ファイルを選んでいるときのコマンドパレット）に「別ウインドウで開く」を足した。「プレビューを開く」の下に置き、アイコンはビューアのバーと同じ `popout`。パレットでは「選択したファイルを別ウインドウで開く」と出す（`MenuItem.paletteLabel`）。
+- 出す条件は別ウインドウのビューアと同じ（PDF・文書・表・フォント、リンク切れは除く）。判定は Rust の `documents::opens_in_viewer_window` にまとめ、`open_viewer_window` もこれを使う。
+- 1 件のときは `readerKind` で決める。複数のときは `selection_viewer_ids`（選択の順に、表示できる ID だけ）を問い合わせ、来るまでは無効で出し、0 件なら消す。6 個以上は確認を出してから、1 つずつ `open_viewer_window` を呼ぶ。同じファイルのウインドウがあれば前に出るだけ。メインの一覧・選択・中央のビューアは変えない。
+- メニューは `ContextActions` が 1 つなので、2 分割・4ペインでも同じ。フォルダとサブフォルダーのカードはフォルダのメニューなので出ない。
+- 試験
+  - Rust：`tests/selection.rs` の `viewer_ids_keep_files_the_viewer_window_shows`。
+  - vitest：`src/ui/menuSearch.test.ts`（パレットの名前）。
+  - 実アプリ試験 `viewer-window` に足した：PDF で項目が出て、ウインドウが 1 つ増え、メインは一覧のまま選択も残る。同じファイルでもう一度選んでも増えない。画像とサブフォルダーのカードには出ない。画像＋PDF 2 つでは PDF の 2 つが開く。全部（表示できるもの 6 個）では確認が出る。成功。`context-menu`、`explorer-split`、`four-pane-layout` も成功。
+
 ## リリースと版の仕組み（2026-11-26）
 
 - 版は 0.x.y。`pnpm release:version <patch|minor|major|x.y.z>` が、版を書いている全ファイル（一覧は `scripts/release/version.mjs`）と CHANGELOG.md の「未リリース」を書き換える。版の不一致、一覧の場所の欠け、一覧にないワークスペースのクレートや `Cargo.lock` の自前パッケージ、版を上書きする追加の Tauri 設定があると、何も書かずに失敗する。ブラウザー拡張の版（`browser-extension/vite.config.ts`）はアプリと別。

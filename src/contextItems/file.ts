@@ -5,9 +5,13 @@ import { extensionOf } from "../plugins/plugins";
 import { runPlugin } from "../plugins/PluginPanel";
 import { useFolderCovers } from "../explorer/folderCovers";
 import { renameAsset } from "../rename/renameStore";
+import { readerKind } from "../app/readers";
 import type { MenuItem } from "../ui/ContextMenu";
 import type { ContextTarget, FileAction } from "../app/ContextActions";
 import type { ContextMenuDeps } from "./deps";
+
+/** From this many files, opening each in its own window asks first. */
+const POPOUT_CONFIRM = 6;
 
 /** The right-click menu for files in a list. */
 export function fileMenu(
@@ -17,6 +21,7 @@ export function fileMenu(
   const {
     plugins,
     pluginFormats,
+    viewerIds,
     collections,
     activeCollection,
     source,
@@ -25,6 +30,7 @@ export function fileMenu(
     refresh,
     copy,
     setName,
+    setConfirm,
     onPreview,
     onFileAction,
     onRate,
@@ -35,6 +41,16 @@ export function fileMenu(
   const single = count === 1;
   const operation = (kind: FileAction["kind"]) =>
     onFileAction({ asset, selection, count, kind, token: Date.now() });
+  // Files the pop-out viewer can show. Several selected wait (disabled)
+  // until they are known, and the item goes when none can be shown.
+  const popoutIds = single
+    ? readerKind(asset) && !asset.missing
+      ? [asset.id]
+      : []
+    : (viewerIds.data ?? null);
+  const popout = async (ids: string[]) => {
+    for (const assetId of ids) await invoke("open_viewer_window", { assetId });
+  };
   const title = single ? asset.name : `${count.toLocaleString()} 件を選択中`;
   const groups: MenuItem[][] = [
     ...(inTrash
@@ -57,6 +73,31 @@ export function fileMenu(
         disabled: !single,
         run: () => onPreview(asset),
       },
+      ...(popoutIds?.length !== 0
+        ? [
+            {
+              id: "popout",
+              label: "別ウインドウで開く",
+              paletteLabel: "選択したファイルを別ウインドウで開く",
+              icon: "popout" as const,
+              detail:
+                popoutIds && popoutIds.length > 1
+                  ? `${popoutIds.length.toLocaleString()} 個のウインドウ`
+                  : undefined,
+              disabled: !popoutIds,
+              run: () => {
+                if (!popoutIds) return;
+                if (popoutIds.length < POPOUT_CONFIRM) return popout(popoutIds);
+                setConfirm({
+                  title: "別ウインドウで開きますか？",
+                  message: `${popoutIds.length.toLocaleString()} 個のウインドウを開きます。`,
+                  action: "開く",
+                  run: () => popout(popoutIds),
+                });
+              },
+            },
+          ]
+        : []),
       {
         id: "external",
         label: "既定のアプリで開く",

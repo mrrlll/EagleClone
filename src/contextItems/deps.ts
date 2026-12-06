@@ -14,6 +14,8 @@ export type ContextMenuDeps = {
   plugins: ReturnType<typeof useEnabledPlugins>;
   /** The formats among several selected files. */
   pluginFormats: { data?: string[] };
+  /** The selected files the pop-out viewer can show (several selected). */
+  viewerIds: { data?: string[] };
   sources: { data?: Source[] };
   collections: { data?: Collection[] };
   activeCollection: Collection | null;

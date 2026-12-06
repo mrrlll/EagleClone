@@ -34,9 +34,9 @@ function pasteAllowed(location: LibraryLocation) {
 }
 
 const entries = [
-  { id: "copy", label: "コピー", shortcut: "Ctrl+C" },
-  { id: "cut", label: "切り取り", shortcut: "Ctrl+X" },
-  { id: "paste", label: "貼り付け", shortcut: "Ctrl+V" },
+  { id: "copy", label: "コピー", icon: "copy", shortcut: "Ctrl+C" },
+  { id: "cut", label: "切り取り", icon: "cut", shortcut: "Ctrl+X" },
+  { id: "paste", label: "貼り付け", icon: "paste", shortcut: "Ctrl+V" },
 ] as const;
 
 export function useFileClipboard(

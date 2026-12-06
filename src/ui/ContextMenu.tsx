@@ -9,6 +9,8 @@ export type MenuItem = {
   icon?: React.ComponentProps<typeof Icon>["name"];
   shortcut?: string;
   detail?: string;
+  /** The label in the command palette, when the menu's would be unclear. */
+  paletteLabel?: string;
   disabled?: boolean;
   danger?: boolean;
   items?: MenuItem[];

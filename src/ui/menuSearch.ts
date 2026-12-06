@@ -30,7 +30,7 @@ export function flattenMenuActions(
 ): MenuItem[] {
   return items.flatMap((item) => {
     if (item.disabled) return [];
-    const path = [...parents, item.label];
+    const path = [...parents, item.paletteLabel ?? item.label];
     if (item.items) return flattenMenuActions(item.items, path);
     return item.run ? [{ ...item, label: path.join(" › ") }] : [];
   });

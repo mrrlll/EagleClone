@@ -51,6 +51,15 @@ pub(crate) fn plugin_extensions(kind: Option<&MediaKind>) -> Vec<String> {
         .collect()
 }
 
+/// Whether the pop-out viewer window can show this file: PDFs, documents,
+/// sheets and fonts (the readers of `src/app/readers.ts`).
+pub fn opens_in_viewer_window(path: &Path) -> bool {
+    matches!(
+        kind_of(path),
+        MediaKind::Font | MediaKind::Document | MediaKind::Sheet
+    ) || extension(path) == "pdf"
+}
+
 /// The kind of a file, from its extension (or the plugin that reads it).
 pub fn kind_of(path: &Path) -> MediaKind {
     if let Some(kind) = PLUGIN_KINDS

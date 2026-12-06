@@ -34,5 +34,6 @@ export const ports = Object.freeze({
   video: 4663,
   "viewer-window": 4665,
   "window-chrome": 4667,
+  "serial-relink": 4669,
   collectorEdge: 9537,
 });

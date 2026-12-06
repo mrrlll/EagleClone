@@ -3,6 +3,7 @@ import { AssetTile } from "../grid/AssetTile";
 import { Subfolders } from "./Subfolders";
 import { DuplicateResults } from "./DuplicateResults";
 import { LinkReviews } from "./LinkReviews";
+import { SerialRelink } from "./SerialRelink";
 import { emptyLibraryTitle } from "../app/LibraryEmpty";
 import { notifyError as setError } from "../app/useNotifications";
 import { useSmartFolderDialog } from "../smart/dialogStore";
@@ -216,6 +217,9 @@ export function ExplorerPane({
             setSelected(asset);
           }}
         />
+        {!hidden && active && (
+          <SerialRelink missingView={libraryView === "missing"} onConfirm={onConfirm} />
+        )}
         {source && (
           <Subfolders
             path={source}

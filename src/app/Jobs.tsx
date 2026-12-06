@@ -59,6 +59,7 @@ export function JobsPanel({
       void qc.invalidateQueries({ queryKey: queryKeys.singleAsset() });
     }
     void qc.invalidateQueries({ queryKey: queryKeys.sources() });
+    void qc.invalidateQueries({ queryKey: queryKeys.serialRelinkAvailable() });
     if (result.libraryChanged) {
       void qc.invalidateQueries({ queryKey: queryKeys.folders() });
       void qc.invalidateQueries({ queryKey: queryKeys.tags() });

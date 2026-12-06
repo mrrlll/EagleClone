@@ -137,17 +137,33 @@ impl Catalog {
                     let expected = row.get::<Option<String>, _>("identity");
                     let previous = PathBuf::from(&old);
                     let key = expected.clone();
-                    let (unchanged, found) = tokio::task::spawn_blocking(move || {
-                        if source_matches(&previous, &key) {
-                            Ok((true, None))
-                        } else if let Some(key) = key {
-                            storage::resolve_identity(&previous, &key).map(|found| (false, found))
-                        } else {
-                            Ok((false, None))
-                        }
-                    })
-                    .await??;
-                    if unchanged {
+                    let (unchanged, found, serial_change) =
+                        tokio::task::spawn_blocking(move || {
+                            if source_matches(&previous, &key) {
+                                Ok((true, None, false))
+                            } else if let Some(key) = key {
+                                match storage::resolve_identity(&previous, &key) {
+                                    Err(error)
+                                        if error.is::<storage::IdentityVolumeUnavailable>()
+                                            && crate::serial_relink::inspect_serial_change(
+                                                &previous, &key, None,
+                                            )
+                                            .is_some() =>
+                                    {
+                                        Ok((false, None, true))
+                                    }
+                                    result => result.map(|found| (false, found, false)),
+                                }
+                            } else {
+                                Ok((false, None, false))
+                            }
+                        })
+                        .await??;
+                    if serial_change {
+                        self.serial_relink_available
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    if unchanged || serial_change {
                         return Ok(None);
                     }
                     // If the old object still exists, follow it. If it was deleted,

@@ -52,6 +52,13 @@ pub(crate) async fn selection_format_ids(
     Ok(cat.selection_format_ids(&selection, &format).await?)
 }
 #[tauri::command]
+pub(crate) async fn selection_viewer_ids(
+    cat: State<'_, SharedCatalog>,
+    selection: Selection,
+) -> Result<Vec<String>, AppError> {
+    Ok(cat.selection_viewer_ids(&selection).await?)
+}
+#[tauri::command]
 pub(crate) async fn set_selection_tag(
     cat: State<'_, SharedCatalog>,
     selection: Selection,

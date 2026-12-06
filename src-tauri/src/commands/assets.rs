@@ -75,10 +75,7 @@ pub(crate) async fn open_viewer_window(
     let _guard = opening.lock().await;
     let asset = cat.asset(&asset_id).await?;
     if asset.missing
-        || !(matches!(
-            asset.kind,
-            catalog::MediaKind::Font | catalog::MediaKind::Document | catalog::MediaKind::Sheet
-        ) || asset.path.to_ascii_lowercase().ends_with(".pdf"))
+        || !catalog::documents::opens_in_viewer_window(std::path::Path::new(&asset.path))
     {
         return Err(command_error(anyhow::anyhow!(
             "このファイルは別ウィンドウで開けません。"

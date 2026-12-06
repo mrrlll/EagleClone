@@ -41,6 +41,7 @@ export const queryKeys = {
   preview: key("preview"),
   relatedTags: key("relatedTags"),
   selectionFormats: key("selectionFormats"),
+  selectionViewerIds: key("selectionViewerIds"),
   selectionInfo: key("selectionInfo"),
   selectionPreview: key("selectionPreview"),
   selectionSummary: key("selectionSummary"),

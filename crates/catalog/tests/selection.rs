@@ -385,3 +385,32 @@ async fn rating_undo_restores_mixed_ratings_without_overwriting_newer_changes() 
     assert_eq!(cat.asset("asset-2").await?.rating, 2);
     Ok(())
 }
+#[tokio::test]
+async fn viewer_ids_keep_files_the_viewer_window_shows() -> Result<()> {
+    let (dir, cat) = seed(6).await?;
+    for (i, name) in ["a.pdf", "b.TXT", "c.xlsx", "d.ttf", "e.png", "f.pdf"]
+        .iter()
+        .enumerate()
+    {
+        sqlx::query("UPDATE assets SET path=? WHERE id=?")
+            .bind(dir.path().join(name).to_string_lossy().as_ref())
+            .bind(format!("asset-{i}"))
+            .execute(&cat.db)
+            .await?;
+    }
+    sqlx::query("UPDATE assets SET missing=1 WHERE id='asset-5'")
+        .execute(&cat.db)
+        .await?;
+    let ids = cat
+        .selection_viewer_ids(&Selection::Ids {
+            ids: ["asset-4", "asset-3", "asset-0", "asset-1", "asset-2", "asset-5"]
+                .map(String::from)
+                .to_vec(),
+        })
+        .await?;
+    assert_eq!(ids, ["asset-3", "asset-0", "asset-1", "asset-2"]);
+    let mut all_ids = cat.selection_viewer_ids(&all()).await?;
+    all_ids.sort();
+    assert_eq!(all_ids, ["asset-0", "asset-1", "asset-2", "asset-3"]);
+    Ok(())
+}

@@ -200,11 +200,16 @@ describe("CHANGELOG", () => {
 
 describe("release:publish", () => {
   const head = "a".repeat(40);
+  const releaseNote = "- テスト用の公開内容";
 
-  /** A copy with a built installer, and git/gh answers that allow a release. */
+  /** A copy prepared by the version bump, with an installer and git/gh answers. */
   async function ready(answers = {}) {
     const root = await copy();
     const version = await currentVersion(root);
+    await writeFile(
+      join(root, "CHANGELOG.md"),
+      `# 変更履歴\n\n## 未リリース\n\n## ${version} - 2026-12-01\n\n${releaseNote}\n`,
+    );
     const setup = installerPath(root, version);
     await mkdir(dirname(setup), { recursive: true });
     await writeFile(setup, "setup");
@@ -251,7 +256,14 @@ describe("release:publish", () => {
     await publish(root, { ...options, dryRun: true });
     expect(changes).toEqual([]);
     expect(logs.join("\n")).toContain("gh release create");
-    expect(logs.join("\n")).toContain("- 最初の版");
+    expect(logs.join("\n")).toContain(releaseNote);
+  });
+
+  it("does nothing when the current version has no release notes", async () => {
+    const { root, changes, options } = await ready();
+    await edit(root, "CHANGELOG.md", releaseNote, "");
+    await expect(publish(root, options)).rejects.toThrow("節に項目がありません");
+    expect(changes).toEqual([]);
   });
 
   it.each([

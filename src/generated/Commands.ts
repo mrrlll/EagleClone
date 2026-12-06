@@ -32,6 +32,8 @@ import type { OperationPlan } from "./OperationPlan";
 import type { OperationRequest } from "./OperationRequest";
 import type { Page } from "./Page";
 import type { PaletteColor } from "./PaletteColor";
+import type { PdfBookmark } from "./PdfBookmark";
+import type { PdfTextAnchor } from "./PdfTextAnchor";
 import type { PendingCapture } from "./PendingCapture";
 import type { PluginList } from "./PluginList";
 import type { PluginLog } from "./PluginLog";
@@ -56,6 +58,7 @@ import type { ThumbnailUpdate } from "./ThumbnailUpdate";
 
 export type Commands = {
   add_dev_plugin: { args: { path: string }; result: string; error: AppError };
+  add_pdf_bookmark: { args: { assetId: string; page: number; name: string; anchors: Array<PdfTextAnchor> }; result: PdfBookmark; error: AppError };
   annotation_layer: { args: { assetId: string; id: string }; result: AnnotationLayer; error: AppError };
   annotation_layers: { args: { assetId: string; offset: number }; result: AnnotationPage; error: AppError };
   apply_serial_relinks: { args: { revision: string }; result: SerialRelinkPreview; error: AppError };
@@ -82,6 +85,7 @@ export type Commands = {
   create_subfolder: { args: { parent: string; name: string; uniqueName?: boolean | null }; result: FolderEntry; error: AppError };
   delete_annotation_layer: { args: { assetId: string; id: string; revision: number }; result: void; error: AppError };
   delete_collection: { args: { id: string }; result: void; error: AppError };
+  delete_pdf_bookmark: { args: { assetId: string; id: string }; result: void; error: AppError };
   delete_tag: { args: { name: string }; result: number; error: AppError };
   delete_tag_group: { args: { id: string }; result: void; error: AppError };
   discard_clipboard_capture: { args: { id: string }; result: void; error: never };
@@ -116,6 +120,7 @@ export type Commands = {
   open_plugin_devtools: { args: { id: string }; result: void; error: AppError };
   open_viewer_window: { args: { assetId: string }; result: void; error: AppError };
   paste_registered_files: { args: { paths: Array<string>; collectionId?: string | null }; result: void; error: AppError };
+  pdf_bookmarks: { args: { assetId: string }; result: Array<PdfBookmark>; error: AppError };
   pending_capture_records: { args: Record<string, never>; result: Array<PendingCapture>; error: AppError };
   pending_operations: { args: Record<string, never>; result: Array<OperationPlan>; error: AppError };
   plan_operation: { args: { request: OperationRequest }; result: OperationPlan; error: AppError };
@@ -141,6 +146,7 @@ export type Commands = {
   remove_source: { args: { path: string }; result: number; error: AppError };
   rename_collection: { args: { id: string; name: string }; result: void; error: AppError };
   rename_folder: { args: { path: string; name: string }; result: string; error: AppError };
+  rename_pdf_bookmark: { args: { assetId: string; id: string; name: string }; result: void; error: AppError };
   rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
   reorder_tag_groups: { args: { ids: Array<string> }; result: void; error: AppError };
   rescan: { args: Record<string, never>; result: string; error: AppError };

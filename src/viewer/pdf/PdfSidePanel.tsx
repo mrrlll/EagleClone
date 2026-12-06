@@ -3,12 +3,12 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { ColumnResizer } from "../../ui/ColumnResizer";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
 import { PdfThumbnails } from "./PdfThumbnails";
+import { PdfBookmarks } from "./PdfBookmarks";
 import { Tabs } from "../../ui/Tabs";
 import { readPdfPanel, savePdfPanel, type PdfPanelTab } from "../pdfPanel";
 
 type Panel = ReturnType<typeof readPdfPanel>;
 
-/** The PDF reader's side panel: page thumbnails or the outline, resizable. */
 export function PdfSidePanel({
   id,
   panel,
@@ -22,6 +22,7 @@ export function PdfSidePanel({
   rotation,
   onDestination,
   onPage,
+  bookmarks,
 }: {
   id: string;
   panel: Panel;
@@ -36,6 +37,7 @@ export function PdfSidePanel({
   rotation: number;
   onDestination: ComponentProps<typeof PdfOutline>["onNavigate"];
   onPage: (page: number) => void;
+  bookmarks: ComponentProps<typeof PdfBookmarks>;
 }) {
   return (
     <>
@@ -48,6 +50,7 @@ export function PdfSidePanel({
           items={[
             { id: "thumbnails", label: "サムネイル" },
             { id: "outline", label: "アウトライン" },
+            { id: "bookmarks", label: "ブックマーク" },
           ]}
           buttonType="button"
           idPrefix={id}
@@ -67,6 +70,8 @@ export function PdfSidePanel({
               page={page}
               onNavigate={onDestination}
             />
+          ) : tab === "bookmarks" ? (
+            <PdfBookmarks {...bookmarks} />
           ) : (
             <PdfThumbnails
               key={rotation}

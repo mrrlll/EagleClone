@@ -71,13 +71,15 @@
   border-bottom: 1px solid var(--border);
 }
 .pdf-panel-tabs button {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  padding: 9px 4px;
+  padding: 9px 2px;
   color: var(--fg-muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .pdf-panel-tabs button[aria-selected="true"] {
   box-shadow: inset 0 -2px var(--accent);
@@ -88,6 +90,47 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+.pdf-bookmarks {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+}
+.pdf-bookmarks button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 6px;
+  text-align: left;
+  padding: 7px 5px;
+  border-color: transparent;
+  background: transparent;
+}
+.pdf-bookmarks button:hover {
+  background: var(--bg-control);
+}
+.pdf-bookmark-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdf-bookmark-page,
+.pdf-bookmark-excerpt,
+.pdf-bookmarks-empty {
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+.pdf-bookmark-excerpt {
+  grid-column: 2 / -1;
+  overflow-wrap: anywhere;
+}
+.pdf-bookmarks-empty {
+  margin: 12px;
+}
+.pdf-reader .textLayer ::highlight(pdf-bookmark) {
+  background-color: #28c2a6a6;
 }
 .pdf-outline,
 .pdf-thumbnails {
@@ -329,10 +372,6 @@
 @container (width < 600px) {
   .pdf-panel {
     max-width: min(40%, 200px);
-  }
-  .pdf-panel-tabs button {
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
   .pdf-zoom select {
     width: 95px;

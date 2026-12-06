@@ -10,12 +10,16 @@ export function pdfContextActions(
     find,
     openFile,
     rotate,
+    bookmarkText,
+    bookmarkPage,
   }: {
     pageLabel: (page: number) => string;
     /** Searches the document for the text. */
     find: (text: string) => void;
     openFile: () => void;
     rotate: (by: number) => void;
+    bookmarkText?: () => void;
+    bookmarkPage: () => void;
   },
 ): MenuItem[][] {
   return [
@@ -39,9 +43,26 @@ export function pdfContextActions(
             icon: "search",
             run: () => find(context.text),
           },
+          ...(bookmarkText
+            ? [
+                {
+                  id: "bookmark-text",
+                  label: "ブックマークに追加",
+                  icon: "bookmark" as const,
+                  run: bookmarkText,
+                },
+              ]
+            : []),
         ]
       : [],
     [
+      {
+        id: "bookmark-page",
+        label: "このページをブックマーク",
+        icon: "bookmark",
+        shortcut: "Ctrl+D",
+        run: bookmarkPage,
+      },
       {
         id: "copy-page",
         label: "このページ番号をコピー",

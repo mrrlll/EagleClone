@@ -8,6 +8,7 @@ pub(crate) mod files;
 pub(crate) mod jobs;
 pub(crate) mod library;
 pub(crate) mod operations;
+pub(crate) mod pdf_bookmarks;
 pub(crate) mod selection;
 pub(crate) mod settings;
 pub(crate) mod sources;

@@ -69,6 +69,7 @@ use commands::files::*;
 use commands::library::*;
 use commands::tags::*;
 use commands::documents::*;
+use commands::pdf_bookmarks::*;
 use commands::jobs::*;
 use commands::collections::*;
 use commands::sources::*;
@@ -432,6 +433,10 @@ fn main() {
             annotation_layer,
             save_annotation_layer,
             delete_annotation_layer,
+            pdf_bookmarks,
+            add_pdf_bookmark,
+            rename_pdf_bookmark,
+            delete_pdf_bookmark,
             get_preferences,
             ui_state,
             save_ui_state,

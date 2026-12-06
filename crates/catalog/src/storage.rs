@@ -569,6 +569,61 @@ pub(crate) struct ResolvedIdentity {
 }
 
 #[cfg(windows)]
+#[derive(Debug)]
+pub(crate) struct IdentityVolumeUnavailable;
+
+#[cfg(windows)]
+impl std::fmt::Display for IdentityVolumeUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("元のボリュームを確認できません。再リンクで参照先を確認してください")
+    }
+}
+
+#[cfg(windows)]
+impl std::error::Error for IdentityVolumeUnavailable {}
+
+#[cfg(windows)]
+pub(crate) fn drive_letter(path: &Path) -> Option<u8> {
+    use std::path::{Component, Prefix};
+    let Component::Prefix(prefix) = path.components().next()? else {
+        return None;
+    };
+    match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(letter),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn local_drive_volumes() -> Result<Vec<(std::path::PathBuf, String)>> {
+    use windows_sys::Win32::{
+        Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives},
+        System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
+    };
+    let drives = unsafe { GetLogicalDrives() };
+    if drives == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok((0..26)
+        .filter(|index| drives & (1 << index) != 0)
+        .filter_map(|index| {
+            let letter = b'A' + index;
+            let root = [letter as u16, b':' as u16, b'\\' as u16, 0];
+            if !matches!(
+                unsafe { GetDriveTypeW(root.as_ptr()) },
+                DRIVE_FIXED | DRIVE_REMOVABLE
+            ) {
+                return None;
+            }
+            let path = std::path::PathBuf::from(format!("{}:\\", char::from(letter)));
+            let key = identity(&path)?;
+            let serial = key.split_once(':')?.0.to_owned();
+            Some((path, serial))
+        })
+        .collect())
+}
+
+#[cfg(windows)]
 pub(crate) fn resolve_identity(
     old_path: &Path,
     expected: &str,
@@ -597,17 +652,33 @@ pub(crate) fn resolve_identity(
         },
     };
     // A still-existing ancestor is a volume hint; no raw-volume/admin access.
-    let hint = old_path
-        .ancestors()
-        .find_map(|path| {
-            let handle = metadata_handle(path)?;
-            identity_file(&handle)?
-                .starts_with(&format!("{}:", parts[0]))
-                .then_some(handle)
-        })
-        .ok_or_else(|| {
-            anyhow::anyhow!("元のボリュームを確認できません。再リンクで参照先を確認してください")
-        })?;
+    let hint = old_path.ancestors().find_map(|path| {
+        let handle = metadata_handle(path)?;
+        (identity_file(&handle)?.split_once(':')?.0 == parts[0]).then_some(handle)
+    });
+    let hint = match hint {
+        Some(handle) => handle,
+        None if drive_letter(old_path).is_some() => {
+            let volumes = local_drive_volumes()?;
+            let mut matches = volumes.iter().filter(|(_, serial)| serial == parts[0]);
+            let Some((root, _)) = matches.next() else {
+                return Err(IdentityVolumeUnavailable.into());
+            };
+            anyhow::ensure!(
+                matches.next().is_none(),
+                "同じシリアル番号のボリュームが複数あります。再リンクで参照先を確認してください"
+            );
+            let handle = metadata_handle(root).ok_or(IdentityVolumeUnavailable)?;
+            anyhow::ensure!(
+                identity_file(&handle).is_some_and(|key| key
+                    .split_once(':')
+                    .is_some_and(|(serial, _)| serial == parts[0])),
+                "確認中にボリュームが変更されました。再走査してください"
+            );
+            handle
+        }
+        None => return Err(IdentityVolumeUnavailable.into()),
+    };
     let raw = unsafe {
         OpenFileById(
             hint.as_raw_handle(),
@@ -677,6 +748,34 @@ pub(crate) fn resolve_identity(
 #[cfg(all(test, windows))]
 mod identity_tests {
     use super::*;
+
+    #[test]
+    fn identifies_a_file_after_its_saved_drive_letter_is_unavailable() -> Result<()> {
+        use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+        let drives = unsafe { GetLogicalDrives() };
+        let Some(index) = (0..26).rev().find(|index| drives & (1 << index) == 0) else {
+            return Ok(());
+        };
+        let dir = tempfile::tempdir()?;
+        let original = dir.path().join("file.txt");
+        std::fs::write(&original, "original")?;
+        let original = original.canonicalize()?;
+        let identity = identity(&original).unwrap();
+        let old_path = format!(
+            "{}:{}",
+            char::from(b'A' + index),
+            &original.to_str().unwrap()[6..]
+        );
+        assert_eq!(
+            resolve_identity(Path::new(&old_path), &identity)?
+                .unwrap()
+                .path,
+            original
+        );
+        let incorrect_birth = format!("{}:0000000000000000", identity.rsplit_once(':').unwrap().0);
+        assert!(resolve_identity(Path::new(&old_path), &incorrect_birth)?.is_none());
+        Ok(())
+    }
 
     #[test]
     fn system_recycle_paths_are_recognized_without_matching_ordinary_names() {

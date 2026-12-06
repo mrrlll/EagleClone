@@ -1,6 +1,33 @@
 use crate::*;
 
 #[tauri::command]
+pub(crate) fn serial_relink_available(cat: State<'_, SharedCatalog>) -> bool {
+    cat.serial_relink_available()
+}
+
+#[tauri::command]
+pub(crate) async fn serial_relink_preview(
+    cat: State<'_, SharedCatalog>,
+) -> Result<SerialRelinkPreview, AppError> {
+    Ok(cat.serial_relink_preview().await?)
+}
+
+#[tauri::command]
+pub(crate) async fn apply_serial_relinks(
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    revision: String,
+) -> Result<SerialRelinkPreview, AppError> {
+    let applied = cat.apply_serial_relinks(&revision).await?;
+    if let Err(error) = jobs.submit(JobRequest::Rescan) {
+        jobs.warning(format!(
+            "再リンクは反映しました。再走査を再試行してください: {error}"
+        ));
+    }
+    Ok(applied)
+}
+
+#[tauri::command]
 pub(crate) async fn link_review_count(cat: State<'_, SharedCatalog>) -> Result<u32, AppError> {
     Ok(cat.link_review_count().await?)
 }

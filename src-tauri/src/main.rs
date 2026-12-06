@@ -85,6 +85,7 @@ use catalog::jobs::{JobInfo, JobManager, JobRequest};
 use catalog::linking::{LinkChoice, LinkReview, LinkReviewPage};
 use catalog::operations::{OperationPlan, OperationRequest};
 use catalog::selection::{MetadataPatch, Selection, SelectionSummary};
+use catalog::serial_relink::SerialRelinkPreview;
 use catalog::{
     collections::{Collection, CollectionCount},
     search::{Filter, SearchRequest},
@@ -548,7 +549,10 @@ fn main() {
             freeze_range,
             link_review_count,
             link_reviews,
-            resolve_link_review
+            resolve_link_review,
+            serial_relink_available,
+            serial_relink_preview,
+            apply_serial_relinks
         ]))
         .run(context)
         .expect("アプリを起動できません");

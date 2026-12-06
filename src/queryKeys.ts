@@ -44,6 +44,7 @@ export const queryKeys = {
   selectionInfo: key("selectionInfo"),
   selectionPreview: key("selectionPreview"),
   selectionSummary: key("selectionSummary"),
+  serialRelinkAvailable: key("serialRelinkAvailable"),
   singleAsset: key("singleAsset"),
   sources: key("sources"),
   tagFavorites: key("tagFavorites"),

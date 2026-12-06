@@ -149,7 +149,7 @@ impl JobManager {
                 self.failure(id, String::new(), error.to_string());
             }
         }
-        let mut roots = if matches!(
+        let (mut roots, pending_serial_relinks) = if matches!(
             request,
             JobRequest::Rescan | JobRequest::Changes { .. } | JobRequest::Refresh { .. }
         ) {
@@ -172,9 +172,15 @@ impl JobManager {
                 hints.extend(recovered.paths.iter().cloned());
                 *scope = ReferenceScope::new(hints);
             }
-            recovered.paths
+            (
+                recovered.paths,
+                recovered
+                    .pending_serial_relinks
+                    .into_iter()
+                    .collect::<HashSet<_>>(),
+            )
         } else {
-            vec![]
+            (vec![], HashSet::new())
         };
         if matches!(request, JobRequest::Changes { .. }) {
             roots.extend(source_recovery.paths);
@@ -321,7 +327,11 @@ impl JobManager {
             }
             let mut files: Vec<_> = files
                 .into_iter()
-                .filter(|p| !crate::storage::is_paste_staging(p) && catalog.supports(p))
+                .filter(|p| {
+                    !pending_serial_relinks.contains(p)
+                        && !crate::storage::is_paste_staging(p)
+                        && catalog.supports(p)
+                })
                 .collect();
             files.sort();
             (files, errors)

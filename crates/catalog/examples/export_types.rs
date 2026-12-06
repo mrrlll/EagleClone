@@ -46,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::navigation::FolderEntry::export_all(&cfg)?;
     catalog::navigation::TagEntry::export_all(&cfg)?;
     catalog::linking::LinkReviewPage::export_all(&cfg)?;
+    catalog::serial_relink::SerialRelinkPreview::export_all(&cfg)?;
     catalog::linking::LinkChoice::export_all(&cfg)?;
     catalog::plugins::PluginList::export_all(&cfg)?;
     catalog::plugins::PluginLog::export_all(&cfg)?;

@@ -92,6 +92,7 @@ impl ReferenceScope {
 pub(crate) struct RecoveryReport {
     pub paths: Vec<PathBuf>,
     pub previous: Vec<PathBuf>,
+    pub pending_serial_relinks: Vec<PathBuf>,
     pub failures: Vec<(String, String)>,
     pub failure_count: u32,
 }

@@ -38,6 +38,7 @@ mod render_queue;
 pub mod screenshot;
 pub mod search;
 pub mod selection;
+pub mod serial_relink;
 pub mod sheets;
 pub mod sources;
 mod storage;
@@ -75,6 +76,7 @@ pub struct Catalog {
     pub(crate) media_read_gate: Arc<tokio::sync::Semaphore>,
     pub(crate) has_location_history: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) identity_gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) serial_relink_available: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) collector_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) capture_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) render_queue: Arc<render_queue::RenderQueue>,
@@ -165,6 +167,7 @@ impl Catalog {
                 has_location_history,
             )),
             identity_gate: Default::default(),
+            serial_relink_available: Default::default(),
             collector_gate: Default::default(),
             capture_gate: Default::default(),
             render_queue: Arc::new(render_queue::RenderQueue::new()),
@@ -331,7 +334,12 @@ impl Catalog {
             }
         }
         #[cfg(windows)]
-        self.recover_displaced_locked(&p, &identity).await?;
+        if !self
+            .recover_displaced_locked(&p, &identity, &metadata, &modified)
+            .await?
+        {
+            return Ok(false);
+        }
         #[cfg(windows)]
         if let Some(key) = &identity {
             let matches = sqlx::query("SELECT id,path FROM assets WHERE identity=? AND path<>?")
@@ -550,11 +558,13 @@ impl Catalog {
         })
         .await?;
         files.extend(scanned);
+        let pending: std::collections::HashSet<_> =
+            recovered.pending_serial_relinks.into_iter().collect();
         for (path, message) in failures {
             report.failure(path, message);
         }
         for path in files {
-            if !self.supports(&path) {
+            if pending.contains(&path) || !self.supports(&path) {
                 continue;
             }
             match path.try_exists() {

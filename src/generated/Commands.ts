@@ -42,6 +42,7 @@ import type { SearchRequest } from "./SearchRequest";
 import type { Selection } from "./Selection";
 import type { SelectionInfo } from "./SelectionInfo";
 import type { SelectionSummary } from "./SelectionSummary";
+import type { SerialRelinkPreview } from "./SerialRelinkPreview";
 import type { SheetBook } from "./SheetBook";
 import type { SheetCell } from "./SheetCell";
 import type { SheetInfo } from "./SheetInfo";
@@ -57,6 +58,7 @@ export type Commands = {
   add_dev_plugin: { args: { path: string }; result: string; error: AppError };
   annotation_layer: { args: { assetId: string; id: string }; result: AnnotationLayer; error: AppError };
   annotation_layers: { args: { assetId: string; offset: number }; result: AnnotationPage; error: AppError };
+  apply_serial_relinks: { args: { revision: string }; result: SerialRelinkPreview; error: AppError };
   asset_collections: { args: { assetId: string }; result: Array<Collection>; error: AppError };
   asset_palette: { args: { id: string }; result: Array<PaletteColor>; error: AppError };
   assign_collection: { args: { id: string; assetIds: Array<string>; remove: boolean }; result: void; error: AppError };
@@ -167,6 +169,8 @@ export type Commands = {
   selection_paths: { args: { selection: Selection }; result: string; error: AppError };
   selection_preview: { args: { selection: Selection }; result: Array<Asset>; error: AppError };
   selection_summary: { args: { selection: Selection }; result: SelectionSummary; error: AppError };
+  serial_relink_available: { args: Record<string, never>; result: boolean; error: never };
+  serial_relink_preview: { args: Record<string, never>; result: SerialRelinkPreview; error: AppError };
   set_collector_folder: { args: { path: string }; result: string; error: AppError };
   set_plugin_enabled: { args: { id: string; enabled: boolean }; result: PluginList; error: AppError };
   set_plugin_location: { args: { location: unknown }; result: void; error: never };

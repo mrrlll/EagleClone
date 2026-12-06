@@ -27,12 +27,14 @@ impl Catalog {
 
     #[cfg(windows)]
     async fn mark_reference_uncertain(&self, id: &str, old: &str, expected: &str) -> Result<()> {
-        sqlx::query("UPDATE assets SET missing=1 WHERE id=? AND path=? AND identity=?")
-            .bind(id)
-            .bind(old)
-            .bind(expected)
-            .execute(&self.db)
-            .await?;
+        sqlx::query(
+            "UPDATE assets SET missing=1 WHERE id=? AND path=? AND identity=? AND missing=0",
+        )
+        .bind(id)
+        .bind(old)
+        .bind(expected)
+        .execute(&self.db)
+        .await?;
         Ok(())
     }
     /// Called with the mutation read guard and identity gate held. Only the
@@ -117,17 +119,38 @@ impl Catalog {
         &self,
         path: &str,
         current: &Option<String>,
-    ) -> Result<()> {
-        let row = sqlx::query("SELECT id,identity FROM assets WHERE path=?")
-            .bind(path)
-            .fetch_optional(&self.db)
-            .await?;
+        metadata: &std::fs::Metadata,
+        modified: &str,
+    ) -> Result<bool> {
+        let row = sqlx::query(
+            "SELECT id,identity,size,modified,deleted_ms,purged FROM assets WHERE path=?",
+        )
+        .bind(path)
+        .fetch_optional(&self.db)
+        .await?;
         if let Some(row) = row {
             if let Some(expected) = row.get::<Option<String>, _>("identity") {
                 if current.as_deref() != Some(&expected) {
                     let id: String = row.get("id");
-                    if let Some(found) = self.resolve_reference_locked(&id, path, &expected).await?
+                    let found = self.resolve_reference_locked(&id, path, &expected).await;
+                    if found
+                        .as_ref()
+                        .is_err_and(|error| error.is::<storage::IdentityVolumeUnavailable>())
+                        && row.get::<Option<f64>, _>("deleted_ms").is_none()
+                        && !row.get::<bool, _>("purged")
+                        && row.get::<i64, _>("size") == metadata.len() as i64
+                        && row.get::<String, _>("modified") == modified
+                        && crate::serial_relink::inspect_serial_change(
+                            Path::new(path),
+                            &expected,
+                            Some((metadata.len() as i64, modified)),
+                        )
+                        .is_some()
                     {
+                        self.serial_relink_available.store(true, Ordering::Relaxed);
+                        return Ok(false);
+                    }
+                    if let Some(found) = found? {
                         if !self
                             .adopt_location_locked(&id, path, &expected, &found)
                             .await?
@@ -139,7 +162,7 @@ impl Catalog {
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Bounded pages, cancellable between files. Inspect without blocking manual
@@ -192,7 +215,7 @@ impl Catalog {
                         break;
                     }
                     let mut query = sqlx::QueryBuilder::new(
-                        "SELECT rowid,id,path,identity FROM assets WHERE rowid>",
+                        "SELECT rowid,id,path,identity,size,modified,deleted_ms,purged FROM assets WHERE rowid>",
                     );
                     query.push_bind(cursor);
                     if let Some(scope) = &scope {
@@ -243,8 +266,22 @@ impl Catalog {
                         let old: String = row.get("path");
                         let old_path = PathBuf::from(&old);
                         let key = expected.clone();
-                        let found = tokio::task::spawn_blocking(move || {
-                            storage::resolve_identity(&old_path, &key)
+                        let asset = (row.get::<Option<f64>, _>("deleted_ms").is_none()
+                            && !row.get::<bool, _>("purged"))
+                        .then(|| (row.get::<i64, _>("size"), row.get::<String, _>("modified")));
+                        let (found, serial_change) = tokio::task::spawn_blocking(move || {
+                            let found = storage::resolve_identity(&old_path, &key);
+                            let serial_change = found.as_ref().is_err_and(|error| {
+                                error.is::<storage::IdentityVolumeUnavailable>()
+                            }) && asset.is_some_and(|(size, modified)| {
+                                crate::serial_relink::inspect_serial_change(
+                                    &old_path,
+                                    &key,
+                                    Some((size, &modified)),
+                                )
+                                .is_some()
+                            });
+                            (found, serial_change)
                         })
                         .await?;
                         let found = match found {
@@ -258,7 +295,12 @@ impl Catalog {
                                     &expected,
                                 )
                                 .await?;
-                                recovered.failure(old, format!("画像の参照先を確認できません。使用中のアプリを確認して再試行してください: {error:#}"));
+                                if serial_change {
+                                    self.serial_relink_available.store(true, Ordering::Relaxed);
+                                    recovered.pending_serial_relinks.push(PathBuf::from(old));
+                                } else {
+                                    recovered.failure(old, format!("画像の参照先を確認できません。使用中のアプリを確認して再試行してください: {error:#}"));
+                                }
                                 continue;
                             }
                         };

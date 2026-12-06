@@ -60,7 +60,7 @@ export function twoPagePdf() {
 /** The same outline and an optional third page for page restoration checks. */
 export function outlinedPdf(
   withThirdPage = false,
-  { outline = true, labels = false, links = false } = {},
+  { outline = true, labels = false, links = false, bookmarkText = false } = {},
 ) {
   const stream = (text) =>
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
@@ -78,7 +78,10 @@ export function outlinedPdf(
           : ""),
     ),
     stream(
-      "0.7 0.8 0.9 rg 0 0 100 200 re f BT /F1 10 Tf 0 0 0 rg 10 160 Td (Second page) Tj ET",
+      "0.7 0.8 0.9 rg 0 0 100 200 re f BT /F1 10 Tf 0 0 0 rg 10 160 Td " +
+        (bookmarkText
+          ? "(One repeat here) Tj 0 -18 Td (Two repeat there) Tj ET"
+          : "(Second page) Tj ET"),
     ),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Type /Outlines /First 9 0 R /Last 9 0 R /Count 2 >>",

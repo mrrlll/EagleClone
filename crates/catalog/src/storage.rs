@@ -494,6 +494,30 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         .await?;
         tx.commit().await?;
     }
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(db)
+        .await?;
+    if version < 24 {
+        let mut tx = db.begin().await?;
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS pdf_bookmarks(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                page INTEGER NOT NULL CHECK(page > 0),
+                name TEXT NOT NULL,
+                anchors TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS pdf_bookmarks_asset ON pdf_bookmarks(asset_id,page,id);
+             CREATE TRIGGER IF NOT EXISTS pdf_bookmarks_purge AFTER UPDATE OF purged ON assets
+             WHEN new.purged=1 AND old.purged=0 BEGIN
+                DELETE FROM pdf_bookmarks WHERE asset_id=new.id;
+             END;
+             PRAGMA user_version=24;",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

@@ -9,6 +9,7 @@ export const tauriEvents = {
   collectorUpdated: "collector-updated",
   fileDragEnd: "file-drag-end",
   jobsChanged: "jobs-changed",
+  pdfBookmarksChanged: "pdf-bookmarks-changed",
   pluginChanged: "plugin-changed",
   pluginCloseViewer: "plugin-close-viewer",
   pluginInspectorFields: "plugin-inspector-fields",

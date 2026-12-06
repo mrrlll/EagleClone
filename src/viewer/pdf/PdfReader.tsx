@@ -22,7 +22,10 @@ import { ContextMenu } from "../../ui/ContextMenu";
 import { readPdfPanel, savePdfPanel } from "../pdfPanel";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Icon } from "../../ui/Icon";
-import { notifyError } from "../../app/useNotifications";
+import { notify, notifyError } from "../../app/useNotifications";
+import { NameDialog, type NameRequest } from "../../dialogs/NameDialog";
+import type { PdfBookmark } from "../../generated/PdfBookmark";
+import type { PdfTextAnchor } from "../../generated/PdfTextAnchor";
 import type { Asset } from "../../generated/Asset";
 import type { ReaderHandle } from "../ReaderHandle";
 import {
@@ -38,6 +41,9 @@ import { refit, zoomPresets, zoomSteps } from "./pdfZoom";
 import { loadError, PdfReadError } from "./pdfLoadError";
 import { pdfContextActions } from "./pdfContextMenu";
 import { PdfSidePanel } from "./PdfSidePanel";
+import { usePdfBookmarks } from "./PdfBookmarks";
+import { capturePdfText, pdfBookmarkExcerpt } from "./pdfBookmarkText";
+import { highlightPdfBookmark } from "./pdfBookmarkHighlight";
 import type {
   PDFViewer,
   PDFLinkService,
@@ -75,8 +81,11 @@ export default function PdfReader({
     y: number;
     page: number;
     text: string;
+    anchors: PdfTextAnchor[];
   }>();
   const closeContext = useCallback(() => setContext(undefined), []);
+  const [bookmarkName, setBookmarkName] = useState<NameRequest>();
+  const stopBookmarkHighlight = useRef<() => void>(undefined);
   const [viewMode, setViewMode] = useState<PdfViewMode>(defaultPdfView);
   const viewMenu = useRef<HTMLDetailsElement>(null);
   const viewMenuButton = useRef<HTMLElement>(null);
@@ -132,6 +141,7 @@ export default function PdfReader({
     [needsPassword, setNeedsPassword] = useState(false),
     [wrongPassword, setWrongPassword] = useState(false);
   const panelId = useId();
+  const bookmarks = usePdfBookmarks(asset.id, ready);
   const panelOpen =
     ready &&
     !!pdfDocument &&
@@ -485,6 +495,7 @@ export default function PdfReader({
     }
     void load().catch(fail);
     return () => {
+      stopBookmarkHighlight.current?.();
       savePending();
       disposed = true;
       restoreObserver?.disconnect();
@@ -560,6 +571,64 @@ export default function PdfReader({
     viewer.currentPageNumber = n;
     refit(viewer, n);
   }
+  function addBookmark(number: number, anchors: PdfTextAnchor[] = []) {
+    setBookmarkName({
+      title: "ブックマークに追加",
+      description: `${number} ページのブックマーク名を入力してください。`,
+      value: anchors.length
+        ? pdfBookmarkExcerpt(anchors, 80)
+        : `ブックマーク(${number})`,
+      submit: async (name) => {
+        await invoke("add_pdf_bookmark", {
+          assetId: asset.id,
+          page: number,
+          name,
+          anchors,
+        });
+        await bookmarks.invalidate();
+        setPanel(savePdfPanel(readPdfPanel(), { open: true, tab: "bookmarks" }));
+        setDrawerDismissed(false);
+      },
+    });
+  }
+  function renameBookmark(bookmark: PdfBookmark) {
+    setBookmarkName({
+      title: "ブックマークの名前を変更",
+      description: "新しいブックマーク名を入力してください。",
+      value: bookmark.name,
+      submit: async (name) => {
+        await invoke("rename_pdf_bookmark", {
+          assetId: asset.id,
+          id: bookmark.id,
+          name,
+        });
+        await bookmarks.invalidate();
+      },
+    });
+  }
+  function openBookmark(bookmark: PdfBookmark) {
+    const current = engine.current;
+    const scroll = container.current;
+    if (!current || !scroll) return;
+    stopBookmarkHighlight.current?.();
+    if (bookmark.page > current.viewer.pagesCount) {
+      notify("ブックマークのページが見つかりませんでした。");
+      return;
+    }
+    if (bookmark.page === current.viewer.currentPageNumber) {
+      current.viewer.scrollPageIntoView({ pageNumber: bookmark.page });
+    } else {
+      jump(bookmark.page);
+    }
+    dismissDrawer();
+    if (bookmark.anchors.length) {
+      stopBookmarkHighlight.current = highlightPdfBookmark(
+        current.bus,
+        scroll,
+        bookmark.anchors,
+      );
+    }
+  }
   function goHistory(direction: "back" | "forward") {
     const viewer = engine.current?.viewer;
     const links = engine.current?.links;
@@ -634,6 +703,7 @@ export default function PdfReader({
   function handleKey(e: KeyboardEvent<HTMLElement>) {
     if (shouldIgnoreKey(e, "defaultPrevented", "isComposing")) return;
     const target = e.target as HTMLElement;
+    if (!root.current?.contains(target)) return;
     const inDocument = container.current?.contains(target);
     const inSearch = target === searchInput.current;
     const ctrl = e.ctrlKey || e.metaKey;
@@ -671,7 +741,11 @@ export default function PdfReader({
       }
       return;
     }
-    if (ctrl && key === "f") {
+    if (ctrl && !e.shiftKey && key === "d") {
+      e.preventDefault();
+      e.stopPropagation();
+      addBookmark(engine.current.viewer.currentPageNumber);
+    } else if (ctrl && key === "f") {
       e.preventDefault();
       focusSearch();
     } else if (key === "f3" || (ctrl && key === "g" && inSearch)) {
@@ -742,6 +816,10 @@ export default function PdfReader({
         },
         openFile: () => openFile(false),
         rotate,
+        bookmarkText: context.anchors.length
+          ? () => addBookmark(context.anchors[0].page, context.anchors)
+          : undefined,
+        bookmarkPage: () => addBookmark(context.page),
       })
     : [];
   return (
@@ -808,6 +886,16 @@ export default function PdfReader({
             label="PDFの次のページ"
             disabled={!ready || page >= count}
             onClick={() => go(page + 1)}
+          />
+          <IconButton
+            icon="bookmark"
+            label="このページをブックマーク"
+            title="このページをブックマーク (Ctrl+D)"
+            aria-keyshortcuts="Control+D"
+            disabled={!ready}
+            onClick={() =>
+              addBookmark(engine.current?.viewer.currentPageNumber ?? page)
+            }
           />
         </div>
         <div className="pdf-toolbar-group pdf-zoom">
@@ -1053,6 +1141,16 @@ export default function PdfReader({
             page={page}
             labels={labels}
             rotation={viewMode.rotation}
+            bookmarks={{
+              bookmarks: bookmarks.data ?? [],
+              status: bookmarks.status,
+              onOpen: openBookmark,
+              onRename: renameBookmark,
+              onDelete: async ({ id }) => {
+                await invoke("delete_pdf_bookmark", { assetId: asset.id, id });
+                await bookmarks.invalidate();
+              },
+            }}
             onDestination={(dest) => {
               void engine.current?.links
                 .goToDestination(dest)
@@ -1089,6 +1187,9 @@ export default function PdfReader({
                 y: event.clientY,
                 page: Number(clicked?.dataset.pageNumber) || page,
                 text,
+                anchors: text && selection
+                  ? capturePdfText(event.currentTarget, selection)
+                  : [],
               });
             }}
           >
@@ -1167,6 +1268,15 @@ export default function PdfReader({
           groups={contextActions}
           onClose={closeContext}
           onError={notifyError}
+        />
+      )}
+      {bookmarkName && (
+        <NameDialog
+          request={bookmarkName}
+          onClose={() => {
+            setBookmarkName(undefined);
+            requestAnimationFrame(focusDocument);
+          }}
         />
       )}
     </section>

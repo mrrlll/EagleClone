@@ -91,6 +91,25 @@ async fn annotation_search_indexes_legacy_layers_and_tracks_latest_save() -> Res
         })
     };
     assert!(!search("元画像").await?.items[0].annotation_match);
+    let combined = cat
+        .search(SearchRequest {
+            filter: Filter::All {
+                rules: vec![Filter::All {
+                    rules: vec![
+                        Filter::Text {
+                            value: "元画像".into(),
+                        },
+                        Filter::Text {
+                            value: "ＡＢＣ".into(),
+                        },
+                    ],
+                }],
+            },
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(combined.total, 1);
+    assert!(combined.items[0].annotation_match);
     let mut edited = saved.clone();
     if let AnnotationGeometry::Label { text, .. } = &mut edited.shapes[0].geometry {
         *text = "書き直した色".into();

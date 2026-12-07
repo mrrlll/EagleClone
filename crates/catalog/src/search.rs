@@ -504,16 +504,20 @@ fn annotation_match(q: &mut QueryBuilder<'_, Sqlite>, text: &str) {
     }
 }
 
-fn display_text(filter: &Filter) -> Option<String> {
-    let rule = match filter {
-        Filter::All { rules } => rules
-            .iter()
-            .find(|rule| matches!(rule, Filter::Text { value } if !value.is_empty()))?,
-        rule => rule,
-    };
-    match rule {
-        Filter::Text { value } => Some(normalized(value)).filter(|text| !text.is_empty()),
-        _ => None,
+fn collect_display_text(filter: &Filter, terms: &mut Vec<String>) {
+    match filter {
+        Filter::All { rules } => {
+            for rule in rules {
+                collect_display_text(rule, terms);
+            }
+        }
+        Filter::Text { value } => {
+            let term = normalized(value);
+            if !term.is_empty() {
+                terms.push(term);
+            }
+        }
+        _ => {}
     }
 }
 fn format_name(value: &str) -> String {
@@ -797,10 +801,17 @@ impl Catalog {
         // Select the page's row IDs first, so sorts never carry notes, paths and
         // the large normalized full-text column for every matching asset.
         let mut query = QueryBuilder::new("SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,a.missing,a.thumbnail,a.duration_ms,a.indexed_ms,a.modified_ms,a.used_ms");
-        if let Some(text) = display_text(&request.filter) {
-            query.push(",");
-            annotation_match(&mut query, &text);
-            query.push(" AS annotation_match");
+        let mut terms = Vec::new();
+        collect_display_text(&request.filter, &mut terms);
+        if !terms.is_empty() {
+            query.push(",(");
+            for (index, term) in terms.iter().enumerate() {
+                if index > 0 {
+                    query.push(" OR ");
+                }
+                annotation_match(&mut query, term);
+            }
+            query.push(") AS annotation_match");
         }
         query.push(" FROM assets a JOIN (SELECT a.rowid AS selected_rowid FROM assets a");
         // For broad matches, walk the sort index until the requested page is

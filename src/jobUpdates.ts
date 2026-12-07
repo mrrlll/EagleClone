@@ -78,7 +78,7 @@ export function useJobEvents() {
           qc.setQueriesData<InfiniteData<Page>>(
             { queryKey: queryKeys.assets() },
             (data) => {
-              if (!data) return data;
+              if (!data?.pages) return data;
               let changed = false;
               const pages = data.pages.map((page) => {
                 const items = mergeThumbnails(page.items, updates);

@@ -39,5 +39,6 @@ export const ports = Object.freeze({
   "explorer-layout": 4673,
   "explorer-search": 4675,
   "explorer-history": 4677,
+  "list-columns": 4679,
   collectorEdge: 9537,
 });

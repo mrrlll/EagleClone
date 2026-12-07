@@ -1,4 +1,4 @@
-import { extension, fileName } from "../paths";
+import { extension, fileName, plainPath } from "../paths";
 import { Icon } from "../ui/Icon";
 import { notifyError } from "../app/useNotifications";
 import { matchingFields } from "../explorer/assetMatches";
@@ -16,6 +16,7 @@ import type { ViewMode } from "./masonry";
 import type { ExplorerPaneId } from "../explorer/explorerStore";
 import { useCutPath } from "../explorer/useFileClipboard";
 import { useAudio } from "../audio/audioStore";
+import { kindLabel, type ListColumn } from "./listColumns";
 import "./grid.css";
 
 /** Everyday formats are not labelled, so the badge marks only the unusual ones. */
@@ -42,6 +43,8 @@ interface Props {
   jobs?: Pick<JobInfo, "id" | "state">[];
   search?: string;
   onRetryThumbnail: (id: string) => Promise<string>;
+  /** The list view's columns after the name. */
+  listColumns?: readonly ListColumn[];
   onContextMenu?: (
     event: React.MouseEvent,
     asset: Asset,
@@ -58,6 +61,7 @@ export const AssetTile = memo(function AssetTile({
   disabled,
   view,
   size,
+  listColumns = [],
   imageHeight,
   total,
   onSelect,
@@ -252,31 +256,17 @@ export const AssetTile = memo(function AssetTile({
             ))}
           <span className="filename">{asset.name}</span>
         </span>
-        <small className="asset-dimensions">
-          {asset.missing
-            ? "リンク切れ"
-            : asset.kind === "font"
-              ? "フォント"
-              : asset.kind === "document"
-                ? "ドキュメント"
-                : asset.kind === "sheet"
-                  ? "シート"
-                  : asset.kind === "audio"
-                    ? `♫ ${asset.duration_ms == null ? "音声" : `${formatDuration(asset.duration_ms)}`}`
-                    : `${asset.width} × ${asset.height}`}
-        </small>
-        {view === "list" && (
-          <>
-            <span className="list-extension">
-              {format?.toLowerCase() || "—"}
-            </span>
-            <span className="list-size">{formatFileSize(asset.size, 1)}</span>
-            <time className="list-added">
-              {asset.indexed_ms
-                ? formatDateTime(asset.indexed_ms, "compact")
-                : "—"}
-            </time>
-          </>
+        {view === "list" ? (
+          listColumns.map((column) => (
+            <ListCell
+              key={column.key}
+              column={column}
+              asset={asset}
+              format={format}
+            />
+          ))
+        ) : (
+          <small className="asset-dimensions">{dimensionsText(asset)}</small>
         )}
       </DraggableTile>
       {failed && !disabled && (
@@ -291,3 +281,92 @@ export const AssetTile = memo(function AssetTile({
     </>
   );
 });
+
+function dimensionsText(asset: Asset) {
+  if (asset.missing) return "リンク切れ";
+  switch (asset.kind) {
+    case "font":
+      return "フォント";
+    case "document":
+      return "ドキュメント";
+    case "sheet":
+      return "シート";
+    case "audio":
+      return `♫ ${asset.duration_ms == null ? "音声" : formatDuration(asset.duration_ms)}`;
+    default:
+      return `${asset.width} × ${asset.height}`;
+  }
+}
+
+function parentName(path: string) {
+  const end = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return end < 0 ? "" : path.slice(0, end);
+}
+
+function ListCell({
+  column,
+  asset,
+  format,
+}: {
+  column: ListColumn;
+  asset: Asset;
+  format: string | undefined;
+}) {
+  let text: string;
+  let title: string | undefined;
+  switch (column.key) {
+    case "dimensions":
+      text = asset.missing
+        ? "リンク切れ"
+        : asset.kind === "image" || asset.kind === "video"
+          ? `${asset.width} × ${asset.height}`
+          : "—";
+      break;
+    case "duration":
+      text =
+        asset.duration_ms == null ? "—" : formatDuration(asset.duration_ms);
+      break;
+    case "kind":
+      text = kindLabel(asset.kind);
+      break;
+    case "extension":
+      text = format?.toLowerCase() || "—";
+      break;
+    case "size":
+      text = formatFileSize(asset.size, 1);
+      break;
+    case "rating":
+      text = asset.rating ? "★".repeat(asset.rating) : "—";
+      title = asset.rating ? `評価 ${asset.rating}` : undefined;
+      break;
+    case "tags":
+      text = asset.tags.replaceAll(",", "、") || "—";
+      title = asset.tags ? text : undefined;
+      break;
+    case "folder": {
+      const folder = parentName(asset.path);
+      text = fileName(folder) || folder || "—";
+      title = folder ? plainPath(folder) : undefined;
+      break;
+    }
+    case "modified":
+      text = asset.modified_ms
+        ? formatDateTime(asset.modified_ms, "compact")
+        : "—";
+      break;
+    case "added":
+      text = asset.indexed_ms
+        ? formatDateTime(asset.indexed_ms, "compact")
+        : "—";
+      break;
+  }
+  return (
+    <span
+      className={`list-cell list-${column.key}${column.key === "dimensions" ? " asset-dimensions" : ""}`}
+      data-align={column.align}
+      title={title}
+    >
+      {text}
+    </span>
+  );
+}

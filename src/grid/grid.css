@@ -243,10 +243,10 @@
   grid-template-columns: var(--list-columns);
   column-gap: var(--space-3);
   align-items: center;
-  min-width: 650px;
+  min-width: var(--list-min-width, 650px);
 }
 .list-canvas > div[style] {
-  min-width: 650px;
+  min-width: var(--list-min-width, 650px);
 }
 .asset-list-header {
   position: sticky;
@@ -272,12 +272,32 @@
   background: transparent;
   color: var(--fg);
 }
-.asset-list-header > span:nth-child(2),
-.asset-list-header > span:nth-child(2) > button {
+.asset-list-header > span {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asset-list-header > span[data-align="left"],
+.asset-list-header > span[data-align="left"] > button {
   text-align: left;
 }
-.asset-list-header > span {
-  text-align: right;
+/* The drag handle sits in the gap after each column header. */
+.asset-list-header .column-resize {
+  position: absolute;
+  top: 4px;
+  right: -1px;
+  bottom: 4px;
+  width: 7px;
+  border-right: 1px solid transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.asset-list-header > span:hover .column-resize,
+.asset-list-header .column-resize:active {
+  border-right-color: var(--border-subtle);
 }
 .tile.asset-list {
   height: var(--list-row-height);
@@ -319,17 +339,24 @@
   padding: 0;
   background: transparent;
 }
-.asset-list .asset-dimensions,
-.list-extension,
-.list-size,
-.list-added {
+.asset-list .list-cell {
   min-width: 0;
   color: var(--fg-muted);
   font-size: var(--text-m);
   font-weight: var(--weight-label);
+  overflow: hidden;
   text-align: right;
+  text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.asset-list .list-cell[data-align="left"] {
+  text-align: left;
+}
+/* Only rated files get the star colour; "—" stays muted. */
+.asset-list .list-rating[title] {
+  color: var(--star);
+  letter-spacing: 1px;
 }
 
 .canvas[data-updating] .tile {

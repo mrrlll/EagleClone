@@ -63,6 +63,83 @@ await withApp(
       browser.execute(() => document.querySelector(".pdf-scroll").scrollTop);
     const documentFocused = () =>
       browser.execute(() => document.activeElement.matches(".pdf-scroll"));
+    const checkContextSelection = async (label) => {
+      const rect = await browser.execute(() => {
+        const area = document
+          .querySelector(".pdf-scroll")
+          .getBoundingClientRect();
+        const span = [...document.querySelectorAll(".textLayer span")].find(
+          (s) => {
+            const r = s.getBoundingClientRect();
+            return (
+              s.firstChild?.nodeType === Node.TEXT_NODE &&
+              s.textContent.length > 6 &&
+              r.left >= area.left &&
+              r.right <= area.right &&
+              r.top >= area.top &&
+              r.bottom <= area.bottom
+            );
+          },
+        );
+        if (!span) return null;
+        const range = document.createRange();
+        range.setStart(span.firstChild, 0);
+        range.setEnd(span.firstChild, 6);
+        const r = range.getBoundingClientRect();
+        return { left: r.left, right: r.right, y: (r.top + r.bottom) / 2 };
+      });
+      assert.ok(rect, `${label}: visible PDF text`);
+      await browser
+        .action("pointer")
+        .move({ x: Math.round(rect.left + 1), y: Math.round(rect.y) })
+        .down()
+        .move({
+          x: Math.round(rect.right - 1),
+          y: Math.round(rect.y),
+          duration: 200,
+        })
+        .up()
+        .perform();
+      const selected = await browser.execute(() =>
+        window.getSelection().toString(),
+      );
+      assert.ok(selected, `${label}: mouse selection`);
+      await browser
+        .action("pointer")
+        .move({
+          x: Math.round((rect.left + rect.right) / 2),
+          y: Math.round(rect.y),
+        })
+        .down({ button: 2 })
+        .up({ button: 2 })
+        .perform();
+      const menu = browser.$('[aria-label="PDFの操作"]');
+      await menu.waitForDisplayed();
+      const painted = await browser.execute(() => {
+        const h = CSS.highlights.get("pdf-context-selection");
+        const range = h && [...h][0];
+        return (
+          range && {
+            text: range.toString(),
+            color: getComputedStyle(
+              range.startContainer.parentElement,
+              "::highlight(pdf-context-selection)",
+            ).backgroundColor,
+          }
+        );
+      });
+      assert.equal(painted?.text, selected);
+      assert.equal(painted.color, "rgba(53, 139, 213, 0.5)");
+      await browser.keys("コピー");
+      assert.equal(await menu.$("button=コピー").isDisplayed(), true);
+      await browser.keys("Escape");
+      await menu.waitForExist({ reverse: true });
+      await browser.waitUntil(
+        async () =>
+          (await browser.execute(() => window.getSelection().toString())) ===
+          selected,
+      );
+    };
     const fitsWidth = () =>
       browser.execute(() => {
         const area = document.querySelector(".pdf-scroll");
@@ -389,6 +466,7 @@ await withApp(
           "The open panel covers the PDF or the PDF exceeds the reading width",
       });
     await waitForPanelFit();
+    await checkContextSelection("four panes");
     const toolbar = () => browser.$(".pdf-toolbar");
     assert.ok((await toolbar().getSize()).height < 60);
     await browser.saveScreenshot(join(run, "pdf-reader-four-pane.png"));
@@ -422,6 +500,7 @@ await withApp(
     await browser.switchToWindow(separate);
     await page().waitForEnabled();
     await browser.waitUntil(async () => (await page().getValue()) === "iii");
+    await checkContextSelection("separate window");
     await browser.saveScreenshot(join(run, "pdf-reader-separate-window.png"));
     await browser.keys("Escape");
     await browser.waitUntil(

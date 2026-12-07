@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -194,7 +195,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       [rows, columns, masonry, scrollMargin],
     );
     const virtualRows = rows.getVirtualItems();
-    useEffect(() => {
+    useLayoutEffect(() => {
       parent.current?.scrollTo({ top: 0 });
     }, [resetKey]);
     // Ask for the next page a few rows before the end, so scrolling rarely waits.

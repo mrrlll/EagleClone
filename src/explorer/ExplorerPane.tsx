@@ -98,7 +98,7 @@ export function ExplorerPane({
     items,
     preferences,
     canvas,
-    scope,
+    canvasResetKey,
     loadMore,
     gridKeyDown,
     search,
@@ -239,7 +239,7 @@ export function ExplorerPane({
           }}
           ref={canvas}
           items={items}
-          resetKey={scope}
+          resetKey={canvasResetKey}
           onEndReached={loadMore}
           canLoadMore={
             !!assets.hasNextPage &&

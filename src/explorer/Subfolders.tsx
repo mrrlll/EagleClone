@@ -11,6 +11,7 @@ import { renameFolder, type createFolderPick } from "../rename/renameStore";
 import { InlineFolderName } from "../rename/InlineFolderName";
 import { renameDiskFolder } from "../useOperationPlanner";
 import { SubfolderGrid } from "./SubfolderGrid";
+import { subfolderQuery } from "./folderSubfolders";
 import type { FolderEntry } from "../generated/FolderEntry";
 export function Subfolders({
   path,
@@ -35,11 +36,7 @@ export function Subfolders({
 }) {
   const qc = useQueryClient();
   const cutPaths = useCutPaths();
-  const query = useQuery({
-    queryKey: queryKeys.folders(path),
-    queryFn: () => invoke("list_folders", { path }),
-    staleTime: 30000,
-  });
+  const query = useQuery(subfolderQuery(path));
   const picked = useFolderPick((s) => s.path);
   const editing = useFolderPick((s) => s.editing);
   // A pick belongs to the folder being shown.

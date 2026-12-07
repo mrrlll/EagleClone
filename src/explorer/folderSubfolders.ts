@@ -1,5 +1,15 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { invoke } from "../ipc";
+import { queryKeys } from "../queryKeys";
+
+export function subfolderQuery(path: string | null) {
+  return {
+    queryKey: queryKeys.folders(path),
+    queryFn: () => invoke("list_folders", { path: path! }),
+    staleTime: 30000,
+  };
+}
 
 /**
  * Folders that open with the contents of their subfolders too

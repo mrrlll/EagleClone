@@ -1,18 +1,43 @@
 import { useEffect } from "react";
 import { create } from "zustand";
+import type { SelectionState } from "./selectionState";
 
-export function createLocationHistory<T>(location: T, key: string) {
-  return create<{ entries: { key: string; location: T }[]; index: number }>(
-    () => ({ entries: [{ key, location }], index: 0 }),
-  );
+export interface ExplorerVisit {
+  scope: string;
+  scrollTop: number;
+  loadedCount: number;
+  folderExpanded: boolean | undefined;
+  selectedId: string | null;
+  selection: SelectionState & { anchorId: string | null };
+  folderPick: { path: string | null; collectionId: string | null };
 }
 
-/** Location navigation is separate from image selection and pagination. */
+interface Entry<T> {
+  key: string;
+  location: T;
+  view?: ExplorerVisit;
+}
+
+export function createLocationHistory<T>(location: T, key: string) {
+  return create<{
+    entries: Entry<T>[];
+    index: number;
+    revision: number;
+    restore: ExplorerVisit | null;
+  }>(() => ({
+    entries: [{ key, location }],
+    index: 0,
+    revision: 0,
+    restore: null,
+  }));
+}
+
 export function useLocationHistory<T>(
   useHistory: ReturnType<typeof createLocationHistory<T>>,
   location: T,
   key: string,
   visit: (location: T) => void,
+  capture: () => ExplorerVisit | undefined,
 ) {
   const history = useHistory();
   useEffect(() => {
@@ -23,7 +48,7 @@ export function useLocationHistory<T>(
       if (current.key === key) {
         if (current.location === location) return previous;
         const entries = [...previous.entries];
-        entries[previous.index] = { key, location };
+        entries[previous.index] = { ...current, location };
         return { ...previous, entries };
       }
       return {
@@ -32,17 +57,47 @@ export function useLocationHistory<T>(
           { key, location },
         ].slice(-100),
         index: Math.min(previous.index + 1, 99),
+        restore: null,
       };
     });
   }, [useHistory, key, location]);
+  function remember(current: typeof history) {
+    // A second navigation can arrive while the old snapshot is still loading.
+    const view = current.restore ? undefined : capture();
+    if (!view) return current.entries;
+    const entries = [...current.entries];
+    entries[current.index] = { ...entries[current.index], view };
+    return entries;
+  }
   return {
     canBack: history.index > 0,
     canForward: history.index < history.entries.length - 1,
+    revision: history.revision,
+    restore: history.restore,
+    finishRestore(view: ExplorerVisit) {
+      if (useHistory.getState().restore === view)
+        useHistory.setState({ restore: null });
+    },
+    leave() {
+      const current = useHistory.getState();
+      useHistory.setState({
+        entries: remember(current),
+        revision: current.revision + 1,
+        restore: null,
+      });
+    },
     go(delta: number) {
-      const index = history.index + delta;
-      if (index < 0 || index >= history.entries.length) return;
-      useHistory.setState({ index });
-      visit(history.entries[index].location);
+      const current = useHistory.getState();
+      const index = current.index + delta;
+      const next = current.entries[index];
+      if (!next) return;
+      useHistory.setState({
+        entries: remember(current),
+        index,
+        revision: current.revision + 1,
+        restore: next.view ?? null,
+      });
+      visit(next.location);
     },
   };
 }

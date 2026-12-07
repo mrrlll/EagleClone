@@ -82,8 +82,41 @@ export default function PdfReader({
     page: number;
     text: string;
     anchors: PdfTextAnchor[];
+    range?: Range;
   }>();
-  const closeContext = useCallback(() => setContext(undefined), []);
+  const pendingSelection = useRef<Range>(undefined);
+  const restoreContextSelection = useCallback(() => {
+    const range = pendingSelection.current;
+    if (
+      !range ||
+      !range.startContainer.isConnected ||
+      !range.endContainer.isConnected
+    )
+      return;
+    pendingSelection.current = undefined;
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, []);
+  const closeContext = useCallback(() => {
+    pendingSelection.current = context?.range;
+    setContext(undefined);
+    if (context?.range)
+      requestAnimationFrame(() => {
+        if (document.activeElement && isEditableTarget(document.activeElement))
+          return;
+        restoreContextSelection();
+      });
+  }, [context, restoreContextSelection]);
+  useEffect(() => {
+    if (!context?.range) return;
+    const highlight = new Highlight(context.range);
+    CSS.highlights.set("pdf-context-selection", highlight);
+    return () => {
+      if (CSS.highlights.get("pdf-context-selection") === highlight)
+        CSS.highlights.delete("pdf-context-selection");
+    };
+  }, [context]);
   const [bookmarkName, setBookmarkName] = useState<NameRequest>();
   const stopBookmarkHighlight = useRef<() => void>(undefined);
   const [viewMode, setViewMode] = useState<PdfViewMode>(defaultPdfView);
@@ -586,7 +619,9 @@ export default function PdfReader({
           anchors,
         });
         await bookmarks.invalidate();
-        setPanel(savePdfPanel(readPdfPanel(), { open: true, tab: "bookmarks" }));
+        setPanel(
+          savePdfPanel(readPdfPanel(), { open: true, tab: "bookmarks" }),
+        );
         setDrawerDismissed(false);
       },
     });
@@ -1187,9 +1222,14 @@ export default function PdfReader({
                 y: event.clientY,
                 page: Number(clicked?.dataset.pageNumber) || page,
                 text,
-                anchors: text && selection
-                  ? capturePdfText(event.currentTarget, selection)
-                  : [],
+                anchors:
+                  text && selection
+                    ? capturePdfText(event.currentTarget, selection)
+                    : [],
+                range:
+                  text && selection?.rangeCount
+                    ? selection.getRangeAt(0).cloneRange()
+                    : undefined,
               });
             }}
           >
@@ -1275,7 +1315,10 @@ export default function PdfReader({
           request={bookmarkName}
           onClose={() => {
             setBookmarkName(undefined);
-            requestAnimationFrame(focusDocument);
+            requestAnimationFrame(() => {
+              focusDocument();
+              restoreContextSelection();
+            });
           }}
         />
       )}

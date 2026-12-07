@@ -2,3 +2,5 @@ allowBuilds:
   edgedriver: false
   esbuild: true
   geckodriver: false
+patchedDependencies:
+  pdfjs-dist@6.5.438: patches/pdfjs-dist@6.5.438.patch

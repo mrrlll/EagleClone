@@ -1,0 +1,80 @@
+diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
+index e33f30991d4e81617c2fec43e4eec96de095a39d..d11113cd26da08bd6884dd00c7716b2e41e5cb8e 100644
+--- a/build/pdf.worker.mjs
++++ b/build/pdf.worker.mjs
+@@ -35920,6 +35920,7 @@ class PartialEvaluator {
+     const textContentItem = {
+       initialized: false,
+       str: [],
++      charOffsets: [],
+       totalWidth: 0,
+       totalHeight: 0,
+       width: 0,
+@@ -36062,13 +36063,26 @@ class PartialEvaluator {
+       }
+       textContentItem.textAdvanceScale = scaleFactor;
+     }
++    function textOffset(textChunk, current = getCurrentTextTransform()) {
++      const start = textChunk.transform;
++      return Math.round(Math.hypot(current[4] - start[4], current[5] - start[5]) * 100) / 100;
++    }
++    function spaceOffset(textChunk, nextOffset) {
++      if (!textChunk.str.length || !textChunk.prevTransform) {
++        return textChunk.str.length ? nextOffset : 0;
++      }
++      return Math.min(textOffset(textChunk, textChunk.prevTransform), nextOffset);
++    }
+     function runBidiTransform(textChunk) {
+-      let text = textChunk.str.join("");
++      const joined = textChunk.str.join("");
++      let text = joined;
+       if (!disableNormalization) {
+         text = normalizeUnicode(text);
+       }
+       const bidiResult = bidi(text, -1, textChunk.vertical);
++      const sameOrder = bidiResult.str === joined && textChunk.charOffsets.length === joined.length;
+       return {
++        charOffsets: sameOrder ? textChunk.charOffsets.slice() : undefined,
+         str: bidiResult.str,
+         dir: bidiResult.dir,
+         width: Math.abs(textChunk.totalWidth),
+@@ -36282,6 +36296,7 @@ class PartialEvaluator {
+           continue;
+         }
+         const textChunk = ensureTextContentItem();
++        const glyphOffset = textOffset(textChunk);
+         if (category.isZeroWidthDiacritic) {
+           scaledDim = 0;
+         }
+@@ -36302,11 +36317,15 @@ class PartialEvaluator {
+         }
+         const glyphUnicode = glyph.unicode;
+         if (saveLastChar(glyphUnicode)) {
++          textChunk.charOffsets.push(spaceOffset(textChunk, glyphOffset));
+           textChunk.str.push(" ");
+           intersector?.addExtraChar(" ");
+         }
+         if (!intersector) {
+           textChunk.str.push(glyphUnicode);
++          for (let k = 0; k < glyphUnicode.length; k++) {
++            textChunk.charOffsets.push(glyphOffset);
++          }
+         }
+         if (charSpacing) {
+           if (!font.vertical) {
+@@ -36339,6 +36358,7 @@ class PartialEvaluator {
+       if (textOrientation * textContentItem.spaceInFlowMin <= width && width <= textOrientation * textContentItem.spaceInFlowMax) {
+         if (textContentItem.initialized) {
+           resetLastChars();
++          textContentItem.charOffsets.push(spaceOffset(textContentItem, textOffset(textContentItem)));
+           textContentItem.str.push(" ");
+           intersector?.addExtraChar(" ");
+         }
+@@ -36372,6 +36392,7 @@ class PartialEvaluator {
+       textContent.items.push(runBidiTransform(textContentItem));
+       textContentItem.initialized = false;
+       textContentItem.str.length = 0;
++      textContentItem.charOffsets.length = 0;
+     }
+     function closePendingMarkedContentItems(level = 0) {
+       if (!includeMarkedContent || markedContentLevel <= level) {

@@ -1,2 +1,4 @@
 # ts-rs が出力する型。Windows の改行変換（core.autocrlf）で中身が同じでも変更扱いになるため、LF に固定する
 src/generated/** text eol=lf
+# pnpm のパッチ。CRLF に変わると pdfjs-dist に当たらなくなるので、LF に固定する
+patches/*.patch text eol=lf

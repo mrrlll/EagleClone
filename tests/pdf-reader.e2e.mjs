@@ -68,23 +68,36 @@ await withApp(
         const area = document
           .querySelector(".pdf-scroll")
           .getBoundingClientRect();
-        const span = [...document.querySelectorAll(".textLayer span")].find(
-          (s) => {
-            const r = s.getBoundingClientRect();
-            return (
-              s.firstChild?.nodeType === Node.TEXT_NODE &&
-              s.textContent.length > 6 &&
-              r.left >= area.left &&
-              r.right <= area.right &&
-              r.top >= area.top &&
-              r.bottom <= area.bottom
-            );
-          },
-        );
+        const span = [
+          ...document.querySelectorAll('.textLayer span[role="presentation"]'),
+        ].find((s) => {
+          const r = s.getBoundingClientRect();
+          return (
+            s.textContent.length > 6 &&
+            r.left >= area.left &&
+            r.right <= area.right &&
+            r.top >= area.top &&
+            r.bottom <= area.bottom
+          );
+        });
         if (!span) return null;
+        // Text spans may hold letter-spaced runs (pdfTextRuns.ts).
+        const point = (element, index) => {
+          const walker = document.createTreeWalker(
+            element,
+            NodeFilter.SHOW_TEXT,
+          );
+          let last;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (index < node.data.length) return [node, index];
+            index -= node.data.length;
+            last = node;
+          }
+          return [last, last.data.length];
+        };
         const range = document.createRange();
-        range.setStart(span.firstChild, 0);
-        range.setEnd(span.firstChild, 6);
+        range.setStart(...point(span, 0));
+        range.setEnd(...point(span, 6));
         const r = range.getBoundingClientRect();
         return { left: r.left, right: r.right, y: (r.top + r.bottom) / 2 };
       });

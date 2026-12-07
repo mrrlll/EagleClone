@@ -13,6 +13,7 @@ import { resolveSourceSelection, type SourceAnchor } from "./sourceSelection";
 import { matchesShortcut } from "../actions";
 import { isSelected } from "./selectionState";
 import { rowProblem, toFilter } from "../smart/rules";
+import { searchTerms, searchTextFilter } from "./searchTerms";
 import { useLibraryLocation, viewFilters } from "../app/useLibraryLocation";
 import { notifyError as setError } from "../app/useNotifications";
 import {
@@ -142,10 +143,12 @@ export function useExplorerPane(
     const t = setTimeout(() => setSearch(text), 180);
     return () => clearTimeout(t);
   }, [text, pane.selection]);
+  const terms = useMemo(() => searchTerms(search), [search]);
+  const textFilter = useMemo(() => searchTextFilter(terms), [terms]);
   const filter: Filter = {
     kind: "all",
     rules: [
-      { kind: "text", value: search },
+      textFilter,
       advanced,
       ...(viewFilters[libraryView] ? [viewFilters[libraryView]] : []),
       ...(tag ? [{ kind: "tag", value: tag } as Filter] : []),
@@ -335,6 +338,22 @@ export function useExplorerPane(
     [assets.data],
   );
   const total = assets.data?.pages[0]?.total ?? 0;
+  const recursiveFilter: Filter = {
+    kind: "all",
+    rules: filter.rules.map((rule) =>
+      rule.kind === "directory" ? { kind: "source", path: rule.path } : rule,
+    ),
+  };
+  const recursiveCount = useQuery({
+    queryKey: queryKeys.assets("recursiveSearchCount", recursiveFilter),
+    queryFn: () => invoke("count_assets", { filter: recursiveFilter }),
+    enabled: !!stored && !!source && !includeSubfolders && terms.length > 0,
+  });
+  function searchSubfolders() {
+    if (!source) return;
+    useFolderSubfolders.getState().set(source, true);
+    library.replace({ ...library.location, includeSubfolders: true });
+  }
   const loadMore = useCallback(() => {
     if (assets.hasNextPage && !assets.isFetching) void assets.fetchNextPage();
   }, [assets.hasNextPage, assets.isFetching, assets.fetchNextPage]);
@@ -461,6 +480,14 @@ export function useExplorerPane(
     assets,
     items,
     total,
+    recursiveSearchTotal:
+      terms.length > 0 &&
+      source &&
+      !includeSubfolders &&
+      !assets.isPlaceholderData
+        ? recursiveCount.data
+        : undefined,
+    searchSubfolders,
     loadMore,
     selected,
     setSelected,

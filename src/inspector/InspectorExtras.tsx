@@ -299,9 +299,10 @@ function AnnotationItems({
               >
                 {hit ? (
                   <>
-                    <small>注釈</small> {hit[0]}
-                    <mark>{hit[1]}</mark>
-                    {hit[2]}
+                    <small>注釈</small>{" "}
+                    {hit.map(({ text, match }, index) =>
+                      match ? <mark key={index}>{text}</mark> : text,
+                    )}
                   </>
                 ) : (
                   text

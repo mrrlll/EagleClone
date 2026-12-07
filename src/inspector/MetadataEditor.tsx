@@ -208,9 +208,10 @@ export function MetadataEditor({
           return (
             hit && (
               <p className="inspector-match" key={label}>
-                <small>{label}</small> {hit[0]}
-                <mark>{hit[1]}</mark>
-                {hit[2]}
+                <small>{label}</small>{" "}
+                {hit.map(({ text, match }, index) =>
+                  match ? <mark key={index}>{text}</mark> : text,
+                )}
               </p>
             )
           );

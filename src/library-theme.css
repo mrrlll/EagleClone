@@ -727,6 +727,9 @@
   font-size: 11px;
   color: var(--fg-muted);
 }
+.folder-search-scope {
+  padding: 4px 16px;
+}
 .folder-read-error {
   padding: 12px 16px;
   font-size: 11px;

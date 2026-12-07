@@ -37,5 +37,6 @@ export const ports = Object.freeze({
   "serial-relink": 4669,
   "pdf-bookmarks": 4671,
   "explorer-layout": 4673,
+  "explorer-search": 4675,
   collectorEdge: 9537,
 });

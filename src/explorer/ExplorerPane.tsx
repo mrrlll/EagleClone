@@ -93,6 +93,8 @@ export function ExplorerPane({
     setSelected,
     useFolderPick,
     total,
+    recursiveSearchTotal,
+    searchSubfolders,
     items,
     preferences,
     canvas,
@@ -112,6 +114,12 @@ export function ExplorerPane({
     library.location;
   const { sort, descending } = pane;
   const title = locationTitle(library.location);
+  const searchSubfoldersButton =
+    recursiveSearchTotal !== undefined && recursiveSearchTotal > total ? (
+      <button type="button" onClick={searchSubfolders}>
+        サブフォルダも探す（{recursiveSearchTotal.toLocaleString("ja-JP")} 件）
+      </button>
+    ) : null;
   const activate = () => useExplorerStore.getState().activate(paneId);
   const clearAssetPick = () => {
     selectionStore.getState().clear();
@@ -246,6 +254,9 @@ export function ExplorerPane({
           updating={assets.isPlaceholderData}
           beforeItems={
             <>
+              {total > 0 && searchSubfoldersButton && (
+                <div className="folder-search-scope">{searchSubfoldersButton}</div>
+              )}
               {source && (
                 <Subfolders
                   path={source}
@@ -291,6 +302,10 @@ export function ExplorerPane({
                     !!sources.data?.length,
                   )}
                 </h2>
+                {searchSubfoldersButton}
+                {recursiveSearchTotal === 0 && (
+                  <p>サブフォルダにも一致するファイルはありません。</p>
+                )}
                 {search && (
                   <button
                     onClick={() => {

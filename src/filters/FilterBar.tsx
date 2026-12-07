@@ -174,6 +174,12 @@ export function FilterBar({
     [collections.data],
   );
   const rowFor = (field: FieldId) => rows.find((row) => row.field === field);
+  const newFilterRow = (field: FieldId) => {
+    const row = newRow(field);
+    if (field === "color") return { ...row, text: "" };
+    if (field === "rating") return { ...row, min: NaN };
+    return row;
+  };
   const update = (row: Row) =>
     onChange(
       rows.some((r) => r.field === row.field)
@@ -215,7 +221,7 @@ export function FilterBar({
               aria-expanded={open === field}
               onClick={() => {
                 if (open === field) return close();
-                if (!row) update(newRow(field));
+                if (!row) update(newFilterRow(field));
                 setOpen(field);
               }}
             >

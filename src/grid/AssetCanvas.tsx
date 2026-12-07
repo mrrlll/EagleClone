@@ -36,6 +36,7 @@ interface Props {
     column: number,
     imageHeight?: number,
   ) => ReactNode;
+  beforeItems?: ReactNode;
   empty: ReactNode;
   updating?: boolean;
   sort?: import("../generated/Sort").Sort;
@@ -61,6 +62,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       onKeyDown,
       onError,
       renderItem,
+      beforeItems,
       empty,
       updating,
       sort,
@@ -74,7 +76,9 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
   ) {
     recordRender("canvas");
     const parent = useRef<HTMLDivElement>(null);
+    const prefix = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(800);
+    const [prefixHeight, setPrefixHeight] = useState(0);
     const zoom = useRef({ size, onSizeChange });
     zoom.current = { size, onSizeChange };
     useEffect(() => {
@@ -118,6 +122,14 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       observer.observe(parent.current);
       return () => observer.disconnect();
     }, []);
+    useEffect(() => {
+      if (!prefix.current) return;
+      const observer = new ResizeObserver(([entry]) =>
+        setPrefixHeight(entry.borderBoxSize[0].blockSize),
+      );
+      observer.observe(prefix.current, { box: "border-box" });
+      return () => observer.disconnect();
+    }, []);
     const columns =
       view === "list" ? 1 : Math.max(1, Math.floor(width / (size + 16)));
     const masonry = useMemo(
@@ -125,6 +137,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       [items, width, size, view],
     );
     const bandSize = size + 60;
+    const scrollMargin = prefixHeight + (view === "list" ? 30 : 0);
     const rows = useVirtualizer({
       count: masonry
         ? Math.ceil(masonry.height / bandSize)
@@ -137,7 +150,8 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
             ? listThumbnail + 8
             : size + 60,
       overscan: 3,
-      scrollMargin: view === "list" ? 30 : 0,
+      scrollMargin,
+      scrollPaddingStart: view === "list" ? 30 : 0,
     });
     useEffect(() => rows.measure(), [rows, size, columns, view, masonry]);
     useImperativeHandle(
@@ -153,13 +167,14 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
           const cell = masonry?.cells[index];
           if (cell && parent.current) {
             const viewport = parent.current;
-            if (cell.top < viewport.scrollTop) rows.scrollToOffset(cell.top);
+            const top = cell.top + scrollMargin;
+            if (top < viewport.scrollTop) rows.scrollToOffset(top);
             else if (
-              cell.top + cell.height >
+              top + cell.height >
               viewport.scrollTop + viewport.clientHeight
             ) {
               rows.scrollToOffset(
-                cell.top +
+                top +
                   Math.min(cell.height, viewport.clientHeight) -
                   viewport.clientHeight,
               );
@@ -176,7 +191,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
           );
         },
       }),
-      [rows, columns, masonry],
+      [rows, columns, masonry, scrollMargin],
     );
     const virtualRows = rows.getVirtualItems();
     useEffect(() => {
@@ -197,8 +212,8 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       masonry && virtualRows.length
         ? masonry.cells.filter(
             (cell) =>
-              cell.top + cell.height >= virtualRows[0].start &&
-              cell.top <= virtualRows[virtualRows.length - 1].end,
+              cell.top + scrollMargin + cell.height >= virtualRows[0].start &&
+              cell.top + scrollMargin <= virtualRows[virtualRows.length - 1].end,
           )
         : [];
     const visible = masonry
@@ -227,7 +242,9 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
         data-updating={updating || undefined}
         aria-multiselectable="true"
         tabIndex={0}
-        onKeyDown={onKeyDown}
+        onKeyDown={(event) => {
+          if (!prefix.current?.contains(event.target as Node)) onKeyDown(event);
+        }}
         style={
           {
             "--list-thumbnail": `${listThumbnail}px`,
@@ -236,6 +253,9 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
           } as CSSProperties
         }
       >
+        <div ref={prefix} className="canvas-prefix">
+          {beforeItems}
+        </div>
         {view === "list" && (
           <div className="asset-list-header" role="row">
             <span />
@@ -303,7 +323,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
                     aria-rowindex={row.index + 1}
                     style={{
                       position: "absolute",
-                      top: row.start - (view === "list" ? 30 : 0),
+                      top: row.start - scrollMargin,
                       width: "100%",
                       display: "grid",
                       gridTemplateColumns: `repeat(${columns}, 1fr)`,

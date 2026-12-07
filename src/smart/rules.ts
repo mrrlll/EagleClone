@@ -222,6 +222,13 @@ export function rowProblem(row: Row): string | null {
     row.op !== "not_empty";
   if ((needsText || row.field === "text") && !row.text.trim())
     return "文字を入力してください";
+  if (row.field === "color" && !row.text) return "色を選んでください";
+  if (
+    row.field === "rating" &&
+    row.op !== "between" &&
+    !Number.isFinite(row.min)
+  )
+    return "評価を選んでください";
   const needsList =
     row.field === "kinds" ||
     row.field === "formats" ||

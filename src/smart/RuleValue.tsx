@@ -167,7 +167,7 @@ export function RuleValue({
           <input
             aria-label="条件の色"
             type="color"
-            value={row.text}
+            value={row.text || "#000000"}
             onChange={(e) => onChange({ ...row, text: e.target.value })}
           />
           <select
@@ -226,9 +226,12 @@ export function RuleValue({
         return (
           <select
             aria-label="評価"
-            value={row.min}
+            value={Number.isFinite(row.min) ? row.min : ""}
             onChange={(e) => onChange({ ...row, min: Number(e.target.value) })}
           >
+            <option value="" disabled>
+              評価を選択
+            </option>
             {[0, 1, 2, 3, 4, 5].map((n) => (
               <option key={n} value={n}>
                 {n ? "★".repeat(n) : "未評価"}

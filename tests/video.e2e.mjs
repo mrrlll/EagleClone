@@ -104,6 +104,16 @@ test(
             },
           );
           const assets = (await all()).items;
+          const [firstAsset] = assets;
+          const videoBadge = browser.$(
+            `[data-asset-id="${firstAsset.id}"] .picture .video-kind`,
+          );
+          await videoBadge.waitForDisplayed();
+          assert.equal(
+            await videoBadge.getText(),
+            `▶ 0:0${Math.floor(firstAsset.duration_ms / 1000)}`,
+          );
+          await browser.saveScreenshot(join(run, "video-badges.png"));
           async function openVideo(asset, width, height) {
             const tile = await browser.$(`[data-asset-id="${asset.id}"]`);
             await tile.waitForDisplayed();

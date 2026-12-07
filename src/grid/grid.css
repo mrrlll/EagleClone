@@ -3,8 +3,18 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-3) var(--space-4);
+  padding: 0 var(--space-4) var(--space-3);
   outline: 0;
+}
+.canvas-prefix {
+  display: flow-root;
+}
+.canvas:not(.list-canvas) > .canvas-prefix {
+  padding-top: var(--space-3);
+}
+.canvas-prefix:not(:empty) ~ .empty {
+  height: auto;
+  padding: var(--space-4);
 }
 
 /* Grid and tile views: a bare image with a centred caption. */
@@ -118,10 +128,31 @@
   font-size: var(--text-m);
   line-height: 16px;
 }
+.thumbnail-badges {
+  position: absolute;
+  inset: auto 6px 6px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.thumbnail-badges > small {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #000c;
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.thumbnail-match {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+}
 .video-kind {
-  margin-right: var(--space-1);
-  color: var(--fg-muted);
-  font-size: var(--text-s);
+  margin-inline-start: auto;
 }
 
 /* Shown only for formats worth calling out (not JPG or PNG). */
@@ -274,8 +305,7 @@
   border-radius: 3px;
   outline: 0 !important;
 }
-.asset-list .format-label,
-.asset-list .video-kind {
+.asset-list .format-label {
   display: none;
 }
 .asset-list .asset-title {

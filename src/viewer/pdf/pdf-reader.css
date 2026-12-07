@@ -296,6 +296,12 @@
 .pdf-reader .textLayer {
   user-select: text;
 }
+.pdf-reader .textLayer [data-pdf-spacing-adjusted] {
+  text-spacing-trim: space-all;
+  transform: rotate(var(--rotate))
+    scaleX(calc(var(--scale-x) * var(--pdf-spacing-adjust)))
+    scale(var(--min-font-size-inv));
+}
 .pdf-reader ::selection {
   background: #358bd580;
 }

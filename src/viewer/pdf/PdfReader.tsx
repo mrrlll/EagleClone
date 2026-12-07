@@ -44,6 +44,7 @@ import { PdfSidePanel } from "./PdfSidePanel";
 import { usePdfBookmarks } from "./PdfBookmarks";
 import { capturePdfText, pdfBookmarkExcerpt } from "./pdfBookmarkText";
 import { highlightPdfBookmark } from "./pdfBookmarkHighlight";
+import { alignPdfTextSpacing } from "./pdfTextSpacing";
 import type {
   PDFViewer,
   PDFLinkService,
@@ -247,6 +248,12 @@ export default function PdfReader({
       } = await import("pdfjs-dist/web/pdf_viewer.mjs");
       if (disposed) return;
       const bus = new EventBus();
+      bus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) => {
+        const layer = container.current?.querySelector<HTMLElement>(
+          `.page[data-page-number="${pageNumber}"] .textLayer`,
+        );
+        if (layer) alignPdfTextSpacing(layer);
+      });
       class ReaderLinks extends PDFLinkService {
         override addLinkAttributes(link: HTMLAnchorElement, url: string) {
           const parsed = URL.parse(url);

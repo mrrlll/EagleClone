@@ -526,6 +526,7 @@
 /* The checkbox sits outside <details>, so it stays when the list is folded. */
 .subfolder-area {
   position: relative;
+  container-type: inline-size;
 }
 .subfolder-recursive {
   position: absolute;
@@ -551,6 +552,12 @@
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
+}
+@container (max-width: 280px) {
+  .subfolder-recursive {
+    position: static;
+    padding: 8px 16px 0;
+  }
 }
 .subfolder-section > summary {
   font-size: 11px;
@@ -581,11 +588,12 @@
   display: grid;
   grid-template-columns: repeat(
     auto-fill,
-    minmax(min(100%, var(--subfolder-size, 150px)), 1fr)
+    minmax(
+      min(100%, var(--subfolder-size, 150px), max(72px, (100% - 16px) / 2)),
+      1fr
+    )
   );
   gap: 14px 16px;
-  max-height: 40vh;
-  overflow: auto;
   padding: 10px 2px 2px;
 }
 .subfolder-card {

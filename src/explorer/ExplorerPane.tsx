@@ -220,32 +220,6 @@ export function ExplorerPane({
         {!hidden && active && (
           <SerialRelink missingView={libraryView === "missing"} onConfirm={onConfirm} />
         )}
-        {source && (
-          <Subfolders
-            path={source}
-            useFolderPick={useFolderPick}
-            recursive={includeSubfolders}
-            onRecursiveChange={(next) => onOpenFolder(source, next)}
-            onOpen={(path) => onOpenFolder(path)}
-            onPick={clearAssetPick}
-            onContextMenu={onFolderContext}
-            onRenamed={onFolderRenamed}
-          />
-        )}
-        {collection && !collection.filter && !tag && libraryView === "all" && (
-          <CollectionSubfolders
-            parentId={collection.id}
-            useFolderPick={useFolderPick}
-            onPick={clearAssetPick}
-            onOpen={onOpenCollection}
-            onContextMenu={onCollectionContext}
-          />
-        )}
-        {source && (
-          <div className="folder-content-heading">
-            内容 <small>({total})</small>
-          </div>
-        )}
         <AssetCanvas
           sort={sort}
           descending={descending}
@@ -270,6 +244,36 @@ export function ExplorerPane({
           onKeyDown={gridKeyDown}
           onError={setError}
           updating={assets.isPlaceholderData}
+          beforeItems={
+            <>
+              {source && (
+                <Subfolders
+                  path={source}
+                  useFolderPick={useFolderPick}
+                  recursive={includeSubfolders}
+                  onRecursiveChange={(next) => onOpenFolder(source, next)}
+                  onOpen={(path) => onOpenFolder(path)}
+                  onPick={clearAssetPick}
+                  onContextMenu={onFolderContext}
+                  onRenamed={onFolderRenamed}
+                />
+              )}
+              {collection && !collection.filter && !tag && libraryView === "all" && (
+                <CollectionSubfolders
+                  parentId={collection.id}
+                  useFolderPick={useFolderPick}
+                  onPick={clearAssetPick}
+                  onOpen={onOpenCollection}
+                  onContextMenu={onCollectionContext}
+                />
+              )}
+              {source && (
+                <div className="folder-content-heading">
+                  内容 <small>({total})</small>
+                </div>
+              )}
+            </>
+          }
           empty={
             assets.isPending ||
             sources.isPending ||

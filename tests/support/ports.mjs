@@ -36,5 +36,6 @@ export const ports = Object.freeze({
   "window-chrome": 4667,
   "serial-relink": 4669,
   "pdf-bookmarks": 4671,
+  "explorer-layout": 4673,
   collectorEdge: 9537,
 });

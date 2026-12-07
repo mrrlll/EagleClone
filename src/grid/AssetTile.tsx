@@ -92,6 +92,10 @@ export const AssetTile = memo(function AssetTile({
     !pendingRetry &&
     (thumbnail ? broken === thumbnail : thumbnailFailed);
   const matches = matchingFields(asset, search);
+  const matchLabels = [
+    ...matches.map((label) => `${label}で一致`),
+    ...(asset.annotation_match ? ["注釈で一致"] : []),
+  ];
 
   async function retryThumbnail() {
     if (thumbnail) {
@@ -205,6 +209,27 @@ export const AssetTile = memo(function AssetTile({
           {hoverSession && (
             <HoverAnimation asset={asset} session={hoverSession} />
           )}
+          {view !== "list" &&
+            (matchLabels.length > 0 || asset.kind === "video") && (
+              <div className="thumbnail-badges">
+                {matchLabels.length > 0 && (
+                  <small
+                    className="thumbnail-match"
+                    title={matchLabels.join("・")}
+                  >
+                    {matchLabels.join("・")}
+                  </small>
+                )}
+                {asset.kind === "video" && (
+                  <small className="video-kind">
+                    ▶{" "}
+                    {asset.duration_ms == null
+                      ? "動画"
+                      : formatDuration(asset.duration_ms)}
+                  </small>
+                )}
+              </div>
+            )}
           {sounding && (
             <span
               className="audio-now"
@@ -219,22 +244,12 @@ export const AssetTile = memo(function AssetTile({
           )}
         </div>
         <span className="asset-title">
-          {asset.kind === "video" && (
-            <small className="video-kind">
-              ▶ 動画
-              {asset.duration_ms != null
-                ? ` ${formatDuration(asset.duration_ms)}`
-                : ""}
-            </small>
-          )}
-          {matches.map((label) => (
-            <small key={label} className="annotation-match">
-              {label}で一致
-            </small>
-          ))}
-          {asset.annotation_match && (
-            <small className="annotation-match">注釈で一致</small>
-          )}
+          {view === "list" &&
+            matchLabels.map((label) => (
+              <small key={label} className="annotation-match">
+                {label}
+              </small>
+            ))}
           <span className="filename">{asset.name}</span>
         </span>
         <small className="asset-dimensions">

@@ -38,7 +38,8 @@ await withApp(
       for (const button of await browser.$$(
         ".filter-pill > button[aria-haspopup]",
       ))
-        if ((await button.$("span").getText()) === label) return button;
+        if ((await button.$("span:last-of-type").getText()) === label)
+          return button;
       throw Error(`no filter pill ${label}`);
     }
     await browser.setWindowSize(1440, 900);
@@ -55,6 +56,7 @@ await withApp(
       await ipc("update_metadata", {
         ...asset,
         tags: asset.name.startsWith("Poster") ? "poster,print" : "sketch",
+        rating: asset.name === "Poster square.svg" ? 4 : 0,
       });
     await browser.refresh();
     await browser.$(".sidebar-views").waitForDisplayed();
@@ -74,6 +76,31 @@ await withApp(
     // Shape pill: opening it applies its default, changing the value refilters.
     await browser.$('[aria-label="絞り込み"]').click();
     await browser.$(".filter-bar").waitForDisplayed();
+    for (const label of ["カラー", "評価"]) {
+      await (await pill(label)).click();
+      await browser.$(".filter-popover").waitForDisplayed();
+      assert.equal((await browser.$$(".filter-pill.active")).length, 0);
+      assert.equal((await tileNames(browser)).length, 6);
+      await browser.saveScreenshot(join(run, `${label}-未選択.png`));
+      await browser.keys("Escape");
+      await browser.$(".filter-popover").waitForExist({ reverse: true });
+      assert.equal((await browser.$$(".filter-pill.active")).length, 0);
+    }
+    await (await pill("カラー")).click();
+    const swatch = browser.$(".color-swatches button");
+    await swatch.click();
+    assert.equal(await swatch.getAttribute("aria-pressed"), "true");
+    await browser.keys("Escape");
+    await browser.$('[aria-label="カラーの条件を外す"]').click();
+    await (await pill("評価")).click();
+    await browser
+      .$('.filter-popover [aria-label="評価"]')
+      .selectByAttribute("value", "3");
+    await waitTileNames(browser, ["Poster square.svg"], "rating chosen");
+    await browser.keys("Escape");
+    await browser.$('[aria-label="評価の条件を外す"]').click();
+    check("カラーと評価は値を選ぶまで一覧を絞り込まず、Esc で取り消せる");
+
     await (await pill("形")).click();
     await browser.$(".filter-popover").waitForDisplayed();
     await waitTileNames(

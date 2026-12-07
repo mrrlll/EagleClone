@@ -619,7 +619,43 @@ await withApp(
       await browser.saveScreenshot(
         join(run, `pdf-reader-copy-joined-menu-${label}.png`),
       );
+      const painted = await browser.execute((expected) => {
+        const highlight = CSS.highlights.get("pdf-context-selection");
+        const span =
+          highlight && [...highlight][0].startContainer.parentElement;
+        return {
+          range:
+            highlight &&
+            [...highlight].some(
+              (range) =>
+                range.toString().replace(/\s/g, "") ===
+                expected.replace(/\s/g, ""),
+            ),
+          color:
+            span &&
+            getComputedStyle(span, "::highlight(pdf-context-selection)")
+              .backgroundColor,
+          focused: document.activeElement.getAttribute("aria-label"),
+        };
+      }, raw);
+      assert.equal(painted.range, true);
+      assert.equal(painted.color, "rgba(53, 139, 213, 0.5)");
+      assert.equal(painted.focused, "メニューの操作を検索");
+      await browser.keys("Escape");
+      await context().waitForExist({ reverse: true });
+      await browser.waitUntil(
+        async () =>
+          (await browser.execute(() => window.getSelection().toString())) ===
+          raw,
+      );
+      await rightClick((next.l + next.r) / 2, (next.t + next.b) / 2);
+      await context().waitForDisplayed();
       await context().$("button=改行なしでコピー").click();
+      await browser.waitUntil(
+        async () =>
+          (await browser.execute(() => window.getSelection().toString())) ===
+          raw,
+      );
       const joined = await browser.execute(() => window.pdfCopied);
       assert.ok(joined.includes("First") && joined.includes("In"), joined);
       assert.doesNotMatch(joined, /[\r\n]/, `${label}: no line breaks`);

@@ -299,6 +299,9 @@
 .pdf-reader ::selection {
   background: #358bd580;
 }
+.pdf-reader .textLayer ::highlight(pdf-context-selection) {
+  background: #358bd580;
+}
 
 .pdf-reader .pdf-toolbar {
   border-bottom: 1px solid var(--border);

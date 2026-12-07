@@ -7,7 +7,11 @@ import {
 } from "@tanstack/react-query";
 import { isUnder } from "../rename/renameStore";
 import { invoke } from "../ipc";
-import { showsSubfolders, useFolderSubfolders } from "./folderSubfolders";
+import {
+  showsSubfolders,
+  subfolderQuery,
+  useFolderSubfolders,
+} from "./folderSubfolders";
 import { parentTarget } from "./parentLocation";
 import { resolveSourceSelection, type SourceAnchor } from "./sourceSelection";
 import { matchesShortcut } from "../actions";
@@ -29,6 +33,7 @@ import type { Asset } from "../generated/Asset";
 import type { Filter } from "../generated/Filter";
 import type { SearchRequest } from "../generated/SearchRequest";
 import type { Selection } from "../generated/Selection";
+import type { ExplorerVisit } from "./useLocationHistory";
 
 const emptyIds: Selection = { kind: "ids", ids: [] };
 
@@ -83,10 +88,17 @@ export function useExplorerPane(
       typeof value === "function" ? value(current.selected) : value;
     if (selected !== current.selected) update({ selected });
   };
-  const library = useLibraryLocation(location, pane.history, (change) => {
-    const current = currentPane();
-    if (current) update({ location: change(current.location) });
-  });
+  const captureVisit = useRef<() => ExplorerVisit | undefined>(() => undefined);
+  const library = useLibraryLocation(
+    location,
+    pane.history,
+    (change) => {
+      const current = currentPane();
+      if (current) update({ location: change(current.location) });
+    },
+    () => captureVisit.current(),
+  );
+  const { restore, revision, finishRestore } = library.history;
   const setDisplay = (patch: Partial<ExplorerPaneState["display"]>) =>
     setExplorerDisplay(id, patch);
   const preferences = { ...display, set: setDisplay };
@@ -182,9 +194,14 @@ export function useExplorerPane(
   const selectedAt = (id: string, index: number) =>
     selectedSet ? selectedSet.has(id) : isSelected(selection, id, index);
   useEffect(() => {
-    useSelectionStore.getState().setScope(scope);
+    const current = useSelectionStore.getState();
+    if (current.scope === scope) current.clear();
+    else current.setScope(scope);
     setSelected(null);
-  }, [scope, pane.selection]);
+  }, [scope, revision, pane.selection]);
+  useEffect(() => {
+    useFolderPick.setState({ path: null, collectionId: null, editing: null });
+  }, [revision, useFolderPick]);
   // Whether the mouse, rather than the keyboard, points at a tile now.
   const pointerAims = useRef(true);
   useEffect(() => {
@@ -357,6 +374,148 @@ export function useExplorerPane(
   const loadMore = useCallback(() => {
     if (assets.hasNextPage && !assets.isFetching) void assets.fetchNextPage();
   }, [assets.hasNextPage, assets.isFetching, assets.fetchNextPage]);
+  captureVisit.current = () => {
+    const element = canvas.current?.element();
+    const state = selectionStore.getState();
+    const current = currentPane();
+    if (
+      !element ||
+      !current ||
+      state.scope !== scope ||
+      assets.isPlaceholderData
+    )
+      return;
+    const { path, collectionId } = useFolderPick.getState();
+    const selection = state.pending ? state.stable : state.selection;
+    const selectedId = current.selected?.id ?? null;
+    const neededIds = new Set(selection.kind === "ids" ? selection.ids : []);
+    if (selectedId) neededIds.add(selectedId);
+    if (state.anchorId) neededIds.add(state.anchorId);
+    for (const tile of element.querySelectorAll<HTMLElement>(
+      "[data-asset-id]",
+    )) {
+      const id = tile.dataset.assetId;
+      if (id) neededIds.add(id);
+    }
+    let loadedCount = items.length;
+    while (loadedCount > 0 && !neededIds.has(items[loadedCount - 1].id))
+      loadedCount--;
+    return {
+      scope,
+      scrollTop: element.scrollTop,
+      loadedCount,
+      folderExpanded:
+        element.querySelector<HTMLDetailsElement>(".subfolder-section")?.open,
+      selectedId,
+      selection: {
+        selection,
+        anchor: state.anchor,
+        anchorId: state.anchorId,
+        excludedPositions: state.excludedPositions,
+      },
+      folderPick: { path, collectionId },
+    };
+  };
+  const restoreFolders = useQuery({
+    ...subfolderQuery(source),
+    enabled: !!source && !!restore,
+  });
+  const foldersPending = !!source && restoreFolders.isPending;
+  const restoreAttempt = useRef<{
+    view: ExplorerVisit;
+    sequence: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!restore) {
+      restoreAttempt.current = null;
+      return;
+    }
+    const state = selectionStore.getState();
+    if (restoreAttempt.current?.view !== restore)
+      restoreAttempt.current = { view: restore, sequence: state.sequence };
+    if (restore.scope !== scope || assets.isError) {
+      finishRestore(restore);
+      return;
+    }
+    if (restoreAttempt.current.sequence !== state.sequence) {
+      finishRestore(restore);
+      return;
+    }
+    if (assets.isPending || assets.isPlaceholderData || foldersPending) return;
+    // A cache miss starts with only the first page. Rebuild the previous
+    // extent before setting scrollTop so the browser cannot clamp it early.
+    if (
+      items.length < Math.min(restore.loadedCount, total) &&
+      assets.hasNextPage
+    ) {
+      loadMore();
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (pane.history.getState().restore !== restore) return;
+      const element = canvas.current?.element();
+      const now = selectionStore.getState();
+      if (!element || now.sequence !== state.sequence) {
+        finishRestore(restore);
+        return;
+      }
+      const byId = new Map(
+        items.map((asset, index) => [asset.id, { asset, index }]),
+      );
+      const { selection, anchorId } = restore.selection;
+      const stable =
+        selection.kind === "ids"
+          ? { ...selection, ids: selection.ids.filter((id) => byId.has(id)) }
+          : selection;
+      const anchor = anchorId === null ? undefined : byId.get(anchorId);
+      selectionStore.setState({
+        ...restore.selection,
+        anchor: anchor?.index ?? null,
+        anchorId: anchor?.asset.id ?? null,
+        selection: stable,
+        stable,
+        sequence: now.sequence + 1,
+      });
+      setSelected(
+        restore.selectedId
+          ? (byId.get(restore.selectedId)?.asset ?? null)
+          : null,
+      );
+      useFolderPick.setState(restore.folderPick);
+      const restoreScroll = () => {
+        const folders =
+          element.querySelector<HTMLDetailsElement>(".subfolder-section");
+        if (folders && restore.folderExpanded !== undefined)
+          folders.open = restore.folderExpanded;
+        element.scrollTop = restore.scrollTop;
+      };
+      restoreScroll();
+      // A restored card can bring itself into view when its effect runs.
+      if (restore.folderPick.path || restore.folderPick.collectionId)
+        requestAnimationFrame(() => {
+          if (
+            pane.history.getState().revision === revision &&
+            element.isConnected
+          )
+            restoreScroll();
+        });
+      finishRestore(restore);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    restore,
+    revision,
+    scope,
+    assets.isPending,
+    assets.isPlaceholderData,
+    assets.isError,
+    assets.hasNextPage,
+    foldersPending,
+    items,
+    total,
+    loadMore,
+    selectionStore,
+  ]);
   useEffect(() => {
     if (!selected) return;
     const fresh = items.find((a) => a.id === selected.id);
@@ -469,6 +628,7 @@ export function useExplorerPane(
     filterBarOpen,
     setFilterBarOpen,
     scope,
+    canvasResetKey: `${revision}:${scope}`,
     request,
     preferences,
     random,

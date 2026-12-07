@@ -4,6 +4,7 @@ import { showsSubfolders } from "../explorer/folderSubfolders";
 import {
   useLocationHistory,
   type createLocationHistory,
+  type ExplorerVisit,
 } from "../explorer/useLocationHistory";
 
 export type LibraryView =
@@ -111,6 +112,7 @@ export function useLibraryLocation(
   location: LibraryLocation,
   useHistory: ReturnType<typeof createLocationHistory<LibraryLocation>>,
   change: (next: (previous: LibraryLocation) => LibraryLocation) => void,
+  capture: () => ExplorerVisit | undefined,
 ) {
   const history = useLocationHistory(
     useHistory,
@@ -124,32 +126,37 @@ export function useLibraryLocation(
           ? { ...visited, includeSubfolders: showsSubfolders(visited.source) }
           : visited,
       ),
+    capture,
   );
+  function open(next: (previous: LibraryLocation) => LibraryLocation) {
+    history.leave();
+    change(next);
+  }
   return {
     location,
     history,
     /** Replaces the whole location, e.g. after checking a restored one. */
     replace: (next: LibraryLocation) => change(() => next),
-    goHome: () => change(() => home),
+    goHome: () => open(() => home),
     showView: (libraryView: LibraryView) =>
-      change((previous) => ({
+      open((previous) => ({
         ...home,
         includeSubfolders: previous.includeSubfolders,
         libraryView,
       })),
     openFolder: (path: string, recursive = false) =>
-      change(() => ({ ...home, source: path, includeSubfolders: recursive })),
+      open(() => ({ ...home, source: path, includeSubfolders: recursive })),
     /** Follows a registered folder that was renamed or removed on disk. */
     replaceSource: (path: string | null) =>
       change((previous) => ({ ...previous, source: path })),
     openCollection: (collection: Collection | null) =>
-      change((previous) => ({
+      open((previous) => ({
         ...home,
         includeSubfolders: previous.includeSubfolders,
         collection,
       })),
     /** A tag narrows the current folder or collection instead of replacing it. */
     setTag: (tag: string | null) =>
-      change((previous) => ({ ...previous, libraryView: "all", tag })),
+      open((previous) => ({ ...previous, libraryView: "all", tag })),
   };
 }

@@ -16,6 +16,15 @@ import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
 import { useSettings } from "../settings/settingsStore";
 import { layoutMasonry, masonryNeighbor, type ViewMode } from "./masonry";
+import { ContextMenu } from "../ui/ContextMenu";
+import {
+  clampWidth,
+  columnWidth,
+  listColumns as allListColumns,
+  listTemplate,
+  type ListColumn,
+  type ListColumnSettings,
+} from "./listColumns";
 
 export interface AssetCanvasHandle {
   element(): HTMLDivElement | null;
@@ -49,6 +58,10 @@ interface Props {
   onEndReached?: () => void;
   /** Whether a further page can be requested now. Checked again whenever it changes. */
   canLoadMore?: boolean;
+  /** The list view's columns after the name, in order. */
+  listColumns?: readonly ListColumn[];
+  listSettings?: ListColumnSettings;
+  onListSettingsChange?: (settings: ListColumnSettings) => void;
 }
 
 // Scroll state belongs to the canvas. A virtual row change must not rerender
@@ -72,6 +85,9 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       resetKey,
       onEndReached,
       canLoadMore = false,
+      listColumns = [],
+      listSettings,
+      onListSettingsChange,
     },
     ref,
   ) {
@@ -195,6 +211,65 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       [rows, columns, masonry, scrollMargin],
     );
     const virtualRows = rows.getVirtualItems();
+    const [columnMenu, setColumnMenu] = useState<{
+      x: number;
+      y: number;
+    } | null>(null);
+    // While a column edge is dragged, its width stays here and is saved on release.
+    const [draftWidth, setDraftWidth] = useState<{
+      key: ListColumn["key"];
+      width: number;
+    } | null>(null);
+    const shownSettings: ListColumnSettings | undefined = draftWidth
+      ? {
+          ...listSettings,
+          widths: { ...listSettings?.widths, [draftWidth.key]: draftWidth.width },
+        }
+      : listSettings;
+    const listMinWidth =
+      listThumbnail +
+      12 +
+      110 +
+      listColumns.reduce(
+        (sum, column) => sum + columnWidth(shownSettings, column.key) + 12,
+        12 + 16,
+      );
+    const settings = useRef({ listSettings, onListSettingsChange });
+    settings.current = { listSettings, onListSettingsChange };
+    function setColumnWidth(key: ListColumn["key"], width: number | undefined) {
+      const { listSettings, onListSettingsChange } = settings.current;
+      const widths = { ...listSettings?.widths };
+      if (width === undefined) delete widths[key];
+      else widths[key] = clampWidth(width);
+      onListSettingsChange?.({ ...listSettings, widths });
+    }
+    function startResize(
+      event: React.PointerEvent<HTMLElement>,
+      key: ListColumn["key"],
+    ) {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const handle = event.currentTarget;
+      handle.setPointerCapture(event.pointerId);
+      const start = event.clientX;
+      const initial = columnWidth(settings.current.listSettings, key);
+      let width = initial;
+      const move = (next: PointerEvent) => {
+        width = clampWidth(initial + next.clientX - start);
+        setDraftWidth({ key, width });
+      };
+      const end = () => {
+        setDraftWidth(null);
+        if (width !== initial) setColumnWidth(key, width);
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", end);
+        handle.removeEventListener("pointercancel", end);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
+    }
     useLayoutEffect(() => {
       parent.current?.scrollTo({ top: 0 });
     }, [resetKey]);
@@ -250,7 +325,12 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
           {
             "--list-thumbnail": `${listThumbnail}px`,
             "--list-row-height": `${listThumbnail + 8}px`,
-            "--list-columns": `${listThumbnail + 12}px minmax(110px, 1fr) 100px 58px 92px 142px`,
+            "--list-columns": listTemplate(
+              shownSettings,
+              listColumns,
+              listThumbnail,
+            ),
+            "--list-min-width": `${listMinWidth}px`,
           } as CSSProperties
         }
       >
@@ -258,38 +338,95 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
           {beforeItems}
         </div>
         {view === "list" && (
-          <div className="asset-list-header" role="row">
+          <div
+            className="asset-list-header"
+            role="row"
+            title="右クリックで表示する列を選べます"
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setColumnMenu({ x: event.clientX, y: event.clientY });
+            }}
+          >
             <span />
             {(
               [
-                ["name", "名前"],
-                ["width", "解像度"],
-                [null, "拡張子"],
-                ["size", "ファイルサイズ"],
-                ["added", "追加日"],
+                { key: "name", label: "名前", sort: "name", align: "left" },
+                ...listColumns,
               ] as const
-            ).map(([key, label]) => (
+            ).map((column) => (
               <span
                 role="columnheader"
-                key={label}
+                key={column.key}
+                data-column={column.key}
+                data-align={column.align}
                 aria-sort={
-                  key && sort === key
+                  column.sort && sort === column.sort
                     ? descending
                       ? "descending"
                       : "ascending"
                     : undefined
                 }
               >
-                {key ? (
-                  <button onClick={() => onSort?.(key)}>
-                    {label} {sort === key ? (descending ? "↓" : "↑") : ""}
+                {column.sort ? (
+                  <button onClick={() => onSort?.(column.sort!)}>
+                    {column.label}{" "}
+                    {sort === column.sort ? (descending ? "↓" : "↑") : ""}
                   </button>
                 ) : (
-                  label
+                  column.label
+                )}
+                {column.key !== "name" && (
+                  <span
+                    className="column-resize"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={`${column.label}の幅`}
+                    onPointerDown={(event) =>
+                      startResize(event, column.key as ListColumn["key"])
+                    }
+                    onDoubleClick={() =>
+                      setColumnWidth(column.key as ListColumn["key"], undefined)
+                    }
+                  />
                 )}
               </span>
             ))}
           </div>
+        )}
+        {columnMenu && (
+          <ContextMenu
+            x={columnMenu.x}
+            y={columnMenu.y}
+            title="表示する列"
+            onClose={() => setColumnMenu(null)}
+            onError={onError}
+            groups={[
+              allListColumns.map((column) => {
+                const shown = listColumns.some(
+                  (visible) => visible.key === column.key,
+                );
+                return {
+                  id: `list-column-${column.key}`,
+                  label: column.label,
+                  checked: shown,
+                  run: () =>
+                    onListSettingsChange?.({
+                      ...listSettings,
+                      shown: { ...listSettings?.shown, [column.key]: !shown },
+                    }),
+                };
+              }),
+              [
+                {
+                  id: "list-columns-reset",
+                  label: "列を元に戻す",
+                  detail: "解像度と長さはファイルの種類に合わせます",
+                  disabled: !listSettings,
+                  run: () => onListSettingsChange?.({}),
+                },
+              ],
+            ]}
+          />
         )}
         {items.length === 0 ? (
           empty

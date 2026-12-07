@@ -6,7 +6,7 @@ export const contextMenu = (browser) => browser.$(".catalog-context-menu");
 export async function menuItem(browser, label) {
   const menu = contextMenu(browser);
   await menu.waitForDisplayed();
-  for (const item of await menu.$$("button[role=menuitem]"))
+  for (const item of await menu.$$("button[role^=menuitem]"))
     if ((await item.$(".context-label").getText()) === label) return item;
   throw Error(`no menu item ${label}`);
 }

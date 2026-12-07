@@ -21,6 +21,8 @@ import type { Asset } from "../generated/Asset";
 import type { FolderControls } from "../app/ContextActions";
 import type { Collection } from "../generated/Collection";
 import { CollectionSubfolders } from "./CollectionSubfolders";
+import { useMemo } from "react";
+import { visibleListColumns } from "../grid/listColumns";
 
 interface Props {
   paneId: ExplorerPaneId;
@@ -114,6 +116,15 @@ export function ExplorerPane({
     library.location;
   const { sort, descending } = pane;
   const title = locationTitle(library.location);
+  const listSettings = preferences.listColumns;
+  const listColumnKeys = visibleListColumns(listSettings, items)
+    .map((column) => column.key)
+    .join();
+  // A new array only when the columns change, so the memoized tiles stay put.
+  const listColumns = useMemo(
+    () => visibleListColumns(listSettings, items),
+    [listColumnKeys],
+  );
   const searchSubfoldersButton =
     recursiveSearchTotal !== undefined && recursiveSearchTotal > total ? (
       <button type="button" onClick={searchSubfolders}>
@@ -248,6 +259,11 @@ export function ExplorerPane({
           }
           view={preferences.view}
           size={preferences.size}
+          listColumns={listColumns}
+          listSettings={listSettings}
+          onListSettingsChange={(listColumns) =>
+            preferences.set({ listColumns })
+          }
           onSizeChange={(size) => preferences.set({ size })}
           onKeyDown={gridKeyDown}
           onError={setError}
@@ -358,6 +374,7 @@ export function ExplorerPane({
               disabled={pendingSelection || assets.isPlaceholderData}
               view={preferences.view}
               size={preferences.size}
+              listColumns={listColumns}
               imageHeight={imageHeight}
               total={total || items.length}
               onSelect={selectAsset}

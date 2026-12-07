@@ -12,11 +12,15 @@ import {
 import type { DisplayPreferences } from "../generated/DisplayPreferences";
 import type { Asset } from "../generated/Asset";
 import type { Row } from "../smart/rules";
+import { readListColumns, type ListColumnSettings } from "../grid/listColumns";
 
 export type ExplorerDisplay = Pick<
   DisplayPreferences,
   "view" | "size" | "sort" | "descending"
->;
+> & {
+  /** Columns chosen in the list view, kept with the pane like its sort. */
+  listColumns?: ListColumnSettings;
+};
 
 const explorerPaneIds = ["primary", "secondary"] as const;
 export type ExplorerPaneId = (typeof explorerPaneIds)[number];
@@ -152,13 +156,16 @@ export function setExplorerDisplay(
   state.updatePane(id, { display: { ...pane.display, ...patch } });
   // Keep the existing display preferences available to legacy callers and
   // for the first pane when opening a library without explorer state.
-  if (id === initialPaneId) usePreferences.getState().set(patch);
+  const { listColumns: _, ...shared } = patch;
+  if (id === initialPaneId && Object.keys(shared).length)
+    usePreferences.getState().set(shared);
 }
 
 function readDisplay(raw: unknown, fallback: ExplorerDisplay): ExplorerDisplay {
   const value = raw as Partial<ExplorerDisplay> | null;
-  const { view, size, sort, descending } = value ?? {};
+  const { view, size, sort, descending, listColumns } = value ?? {};
   return {
+    listColumns: readListColumns(listColumns) ?? fallback.listColumns,
     view:
       view === "grid" || view === "list" || view === "masonry"
         ? view
@@ -224,9 +231,10 @@ export async function initializeExplorers(migratedDisplay: boolean) {
     }
   }
   if (!panes.length) {
-    const restored = await legacyLocation
-      .load()
-      .then(({ value }) => value, () => null);
+    const restored = await legacyLocation.load().then(
+      ({ value }) => value,
+      () => null,
+    );
     panes.push(
       createPane(initialPaneId, restored ?? home, fallback, !!restored),
     );

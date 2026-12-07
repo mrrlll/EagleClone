@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { matchesMenuItem, runMenuAction } from "./menuSearch";
@@ -13,6 +19,8 @@ export type MenuItem = {
   paletteLabel?: string;
   disabled?: boolean;
   danger?: boolean;
+  /** Makes the item a checkbox that shows a check mark when on. */
+  checked?: boolean;
   items?: MenuItem[];
   run?: () => void | Promise<void>;
 };
@@ -105,7 +113,7 @@ export function ContextMenu({
       onKeyDown={(e) => {
         const items = [
           ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
-            'button[role="menuitem"]:not(:disabled)',
+            'button:is([role="menuitem"], [role="menuitemcheckbox"]):not(:disabled)',
           ),
         ];
         const index = items.indexOf(
@@ -165,14 +173,21 @@ export function ContextMenu({
               <div className="context-group" key={g}>
                 {group.map((item) => (
                   <button
-                    role="menuitem"
+                    role={
+                      item.checked === undefined
+                        ? "menuitem"
+                        : "menuitemcheckbox"
+                    }
+                    aria-checked={item.checked}
                     key={item.id}
                     disabled={item.disabled}
                     className={item.danger ? "context-danger" : ""}
                     aria-haspopup={item.items ? "menu" : undefined}
                     onClick={() => choose(item)}
                   >
-                    {item.icon ? (
+                    {item.checked ? (
+                      <Icon name="check" />
+                    ) : item.icon ? (
                       <Icon name={item.icon} />
                     ) : (
                       <span className="context-icon-space" />

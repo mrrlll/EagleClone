@@ -40,5 +40,6 @@ export const ports = Object.freeze({
   "explorer-search": 4675,
   "explorer-history": 4677,
   "list-columns": 4679,
+  "pdf-text-runs": 4681,
   collectorEdge: 9537,
 });

@@ -7,6 +7,7 @@ export function alignPdfTextSpacing(layer: HTMLElement) {
   const spans = [...layer.querySelectorAll<HTMLElement>("span")].filter(
     (span) =>
       span.style.getPropertyValue("--font-height") &&
+      !span.hasAttribute("data-pdf-runs") &&
       punctuation.test(span.textContent ?? ""),
   );
   const pairs = spans.map((span) => {

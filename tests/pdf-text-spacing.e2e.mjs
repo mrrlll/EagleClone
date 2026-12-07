@@ -32,19 +32,31 @@ await withApp(
       const result = await browser.execute(
         (text, rotated) => {
           const span = [...document.querySelectorAll(".textLayer span")].find(
-            (s) =>
-              s.textContent === text &&
-              s.firstChild?.nodeType === Node.TEXT_NODE,
+            (s) => s.textContent === text && s.matches('[role="presentation"]'),
           );
           if (!span) return null;
           const page = span.closest(".page").getBoundingClientRect();
           const factor = page.width / (rotated ? 300 : 900);
           let position = rotated ? 0 : 30;
           let first;
+          // Text spans may hold letter-spaced runs (pdfTextRuns.ts).
+          const point = (element, index) => {
+            const walker = document.createTreeWalker(
+              element,
+              NodeFilter.SHOW_TEXT,
+            );
+            let last;
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (index < node.data.length) return [node, index];
+              index -= node.data.length;
+              last = node;
+            }
+            return [last, last.data.length];
+          };
           const errors = [...text].map((char, i) => {
             const range = document.createRange();
-            range.setStart(span.firstChild, i);
-            range.setEnd(span.firstChild, i + 1);
+            range.setStart(...point(span, i));
+            range.setEnd(...point(span, i + 1));
             const bounds = range.getBoundingClientRect();
             const actual = rotated ? bounds.top : bounds.left;
             first ??= actual;
@@ -56,7 +68,10 @@ await withApp(
           return {
             max: Math.max(...errors.map(Math.abs)),
             errors,
-            adjusted: span.hasAttribute("data-pdf-spacing-adjusted"),
+            // Either the punctuation fix or the letter-spaced runs.
+            adjusted:
+              span.hasAttribute("data-pdf-spacing-adjusted") ||
+              span.hasAttribute("data-pdf-runs"),
           };
         },
         japanese,
@@ -74,7 +89,10 @@ await withApp(
       .selectByAttribute("value", "1.5");
     await browser.waitUntil(() =>
       browser.execute(
-        () => document.querySelector("[data-pdf-spacing-adjusted]") !== null,
+        () =>
+          document.querySelector(
+            "[data-pdf-spacing-adjusted], [data-pdf-runs]",
+          ) !== null,
       ),
     );
     await check("150%");
@@ -99,11 +117,22 @@ await withApp(
       const span = [...document.querySelectorAll(".textLayer span")].find(
         (element) =>
           element.textContent === text &&
-          element.firstChild?.nodeType === Node.TEXT_NODE,
+          element.matches('[role="presentation"]'),
       );
+      // Text spans may hold letter-spaced runs (pdfTextRuns.ts).
+      const point = (element, index) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let last;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (index < node.data.length) return [node, index];
+          index -= node.data.length;
+          last = node;
+        }
+        return [last, last.data.length];
+      };
       const range = document.createRange();
-      range.setStart(span.firstChild, 0);
-      range.setEnd(span.firstChild, 2);
+      range.setStart(...point(span, 0));
+      range.setEnd(...point(span, 2));
       const rect = range.getBoundingClientRect();
       return {
         start: rect.left + 1,

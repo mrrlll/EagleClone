@@ -45,6 +45,7 @@ import { usePdfBookmarks } from "./PdfBookmarks";
 import { capturePdfText, pdfBookmarkExcerpt } from "./pdfBookmarkText";
 import { highlightPdfBookmark } from "./pdfBookmarkHighlight";
 import { alignPdfTextSpacing } from "./pdfTextSpacing";
+import { applyPdfTextRuns, collectPageTextRuns } from "./pdfTextRuns";
 import type {
   PDFViewer,
   PDFLinkService,
@@ -248,12 +249,29 @@ export default function PdfReader({
       } = await import("pdfjs-dist/web/pdf_viewer.mjs");
       if (disposed) return;
       const bus = new EventBus();
-      bus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) => {
-        const layer = container.current?.querySelector<HTMLElement>(
-          `.page[data-page-number="${pageNumber}"] .textLayer`,
-        );
-        if (layer) alignPdfTextSpacing(layer);
-      });
+      type TextPageView = {
+        pdfPage?: object | null;
+        textLayer?: { div: HTMLElement } | null;
+      };
+      const alignTextLayer = ({ pdfPage, textLayer }: TextPageView) => {
+        if (!pdfPage || !textLayer) return;
+        applyPdfTextRuns(textLayer.div, pdfPage);
+        alignPdfTextSpacing(textLayer.div);
+      };
+      bus.on("textlayerrendered", ({ source }: { source: TextPageView }) =>
+        alignTextLayer(source),
+      );
+      // Search highlights rewrite the spans; restore the runs once PDF.js is
+      // done with them.
+      bus.on("updatetextlayermatches", ({ pageIndex }: { pageIndex: number }) =>
+        requestAnimationFrame(() => {
+          const viewer = engine.current?.viewer;
+          if (!viewer) return;
+          for (let index = 0; index < viewer.pagesCount; index++)
+            if (pageIndex === -1 || pageIndex === index)
+              alignTextLayer(viewer.getPageView(index) as TextPageView);
+        }),
+      );
       class ReaderLinks extends PDFLinkService {
         override addLinkAttributes(link: HTMLAnchorElement, url: string) {
           const parsed = URL.parse(url);
@@ -519,6 +537,9 @@ export default function PdfReader({
         await task.destroy();
         return;
       }
+      const getPage = document.getPage.bind(document);
+      document.getPage = async (number) =>
+        collectPageTextRuns(await getPage(number));
       setCount(document.numPages);
       setPdfDocument(document);
       viewer.setDocument(document);

@@ -296,6 +296,19 @@
 .pdf-reader .textLayer {
   user-select: text;
 }
+/* Runs are measured one character at a time (pdfTextRuns.ts), so lay them out
+   without punctuation trimming, kerning or ligatures. */
+.pdf-reader .textLayer [data-pdf-runs] {
+  text-spacing-trim: space-all;
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+/* Runs flow inside their text span; PDF.js positions every span in the layer. */
+.pdf-reader .textLayer [data-pdf-runs] > span.pdf-text-run {
+  position: static;
+  font-size: inherit;
+  transform: none;
+}
 .pdf-reader .textLayer [data-pdf-spacing-adjusted] {
   text-spacing-trim: space-all;
   transform: rotate(var(--rotate))

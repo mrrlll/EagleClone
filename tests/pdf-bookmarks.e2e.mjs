@@ -76,7 +76,9 @@ await withApp(
         const highlight = CSS.highlights.get("pdf-bookmark");
         const range = highlight && [...highlight][0];
         if (!range) return null;
-        const span = range.startContainer.parentElement;
+        const span = range.startContainer.parentElement.closest(
+          '[role="presentation"]',
+        );
         const box = range.getBoundingClientRect();
         const viewport = span.closest(".pdf-scroll").getBoundingClientRect();
         return {
@@ -132,9 +134,20 @@ await withApp(
       const span = [...layer.querySelectorAll("span")].find(
         (span) => span.textContent === "Two repeat there",
       );
+      // Text spans may hold letter-spaced runs (pdfTextRuns.ts).
+      const point = (element, index) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let last;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (index < node.data.length) return [node, index];
+          index -= node.data.length;
+          last = node;
+        }
+        return [last, last.data.length];
+      };
       const range = document.createRange();
-      range.setStart(span.firstChild, 4);
-      range.setEnd(span.firstChild, 10);
+      range.setStart(...point(span, 4));
+      range.setEnd(...point(span, 10));
       const box = range.getBoundingClientRect();
       const y = Math.round((box.top + box.bottom) / 2);
       return {

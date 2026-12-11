@@ -160,6 +160,7 @@ export type Commands = {
   retry_collector: { args: { id: string }; result: void; error: AppError };
   retry_job: { args: { id: string }; result: string; error: AppError };
   reveal_job_failure: { args: { id: string; index: number }; result: void; error: AppError };
+  reveal_pdf_image: { args: { path: string }; result: void; error: AppError };
   run_plugin: { args: { id: string; menu?: string | null; selection?: Selection | null }; result: void; error: AppError };
   save_annotation_layer: { args: { layer: AnnotationLayer; acceptSourceChange: boolean }; result: AnnotationLayer; error: AppError };
   save_clipboard_capture: { args: { id: string; path: string }; result: SavedCapture; error: AppError };

@@ -911,17 +911,20 @@ export default function PdfReader({
     }
     if (saved) {
       const name = saved.path.split(/[\\/]/).at(-1);
-      if (args.register) {
-        notify(`${name} をライブラリに取り込みました`, {
+      notify(
+        args.register
+          ? `${name} をライブラリに取り込みました`
+          : `${name} を保存しました`,
+        {
           label: "フォルダを開く",
-          run: () =>
-            void invoke("open_asset", { id: saved.id, reveal: true }).catch(
-              (error) => notifyError(String(error)),
-            ),
-        });
-      } else {
-        notifySuccess(`${name} を保存しました`);
-      }
+          run: () => {
+            const reveal = args.register
+              ? invoke("open_asset", { id: saved.id, reveal: true })
+              : invoke("reveal_pdf_image", { path: saved.path });
+            void reveal.catch((error) => notifyError(String(error)));
+          },
+        },
+      );
     }
   }
 
@@ -932,6 +935,7 @@ export default function PdfReader({
           {
             id: "save-image",
             label: "画像を保存",
+            icon: "download",
             run: () => performImageAction(image, "save"),
           },
           {
@@ -943,6 +947,7 @@ export default function PdfReader({
           {
             id: "import-image",
             label: "ライブラリに取り込む",
+            icon: "library",
             run: () => performImageAction(image, "import"),
           },
         ],

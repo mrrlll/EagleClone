@@ -221,3 +221,34 @@ pub(crate) async fn save_pdf_image(
     }
     Ok(Some(saved))
 }
+
+#[tauri::command]
+pub(crate) async fn reveal_pdf_image(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    path: String,
+) -> Result<(), AppError> {
+    let path = std::path::PathBuf::from(path);
+    if !path.is_absolute()
+        || !path.extension().is_some_and(|ext| {
+            ["png", "jpg"]
+                .iter()
+                .any(|name| ext.eq_ignore_ascii_case(name))
+        })
+        || path.starts_with(&cat.directory)
+        || tokio::fs::canonicalize(&path)
+            .await
+            .map_err(command_error)?
+            != path
+        || !tokio::fs::metadata(&path)
+            .await
+            .map_err(command_error)?
+            .is_file()
+    {
+        return Err(AppError::new(
+            catalog::error::ErrorCode::InvalidInput,
+            "保存した画像の場所を確認できません",
+        ));
+    }
+    app.opener().reveal_item_in_dir(path).map_err(command_error)
+}

@@ -48,18 +48,29 @@ await withApp(
         .perform();
       await menu().waitForDisplayed();
     };
+    async function checkRevealToast(text, screenshot) {
+      const toast = browser.$(
+        `//div[@role="status" and span[text()="${text}"]]`,
+      );
+      await toast.$("button=フォルダを開く").waitForDisplayed();
+      if (screenshot) await browser.saveScreenshot(screenshot);
+    }
     const waitToast = (text) =>
       browser
         .$(`//div[contains(@class,"toast")]/span[text()="${text}"]`)
         .waitForDisplayed();
     const jpgClick = () => rightClick(1, 0.18, 0.22);
     await jpgClick();
-    for (const label of menuItems) await item(label).waitForDisplayed();
+    for (const label of menuItems)
+      await item(label).$("svg.icon").waitForDisplayed();
     if (process.env.EAGLECLONE_PDF_SCREENSHOT) {
       await browser.saveScreenshot(process.env.EAGLECLONE_PDF_SCREENSHOT);
     }
     await item(menuItems[0]).click();
-    await waitToast("埋め込み画像_p1_1.jpg を保存しました");
+    await checkRevealToast(
+      "埋め込み画像_p1_1.jpg を保存しました",
+      process.env.EAGLECLONE_PDF_SAVE_SCREENSHOT,
+    );
     assert.deepEqual(
       await readFile(join(originals, "埋め込み画像_p1_1.jpg")),
       jpeg,
@@ -125,7 +136,10 @@ await withApp(
     await next().click();
     await rightClick(2, 0.44, 0.4);
     await item(menuItems[2]).click();
-    await waitToast("埋め込み画像_p2_1.png をライブラリに取り込みました");
+    await checkRevealToast(
+      "埋め込み画像_p2_1.png をライブラリに取り込みました",
+      process.env.EAGLECLONE_PDF_IMPORT_SCREENSHOT,
+    );
     const [source] = await ipc("sources");
     const registered = await ipc("query_assets", {
       text: "埋め込み画像_p2_1",

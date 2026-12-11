@@ -423,6 +423,7 @@ fn main() {
             save_clipboard_capture,
             copy_pdf_image,
             save_pdf_image,
+            reveal_pdf_image,
             recover_capture_imports,
             annotation_layers,
             collector_entries,

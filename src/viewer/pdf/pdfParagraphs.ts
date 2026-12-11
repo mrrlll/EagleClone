@@ -53,12 +53,18 @@ type Line = {
   /** Across the lines: grows from one line to the next. */
   position: number;
   size: number;
-  font: string;
+  /** Font and size of the first and the last printed item: a heading
+   * changes them where the lines meet, a run of emphasis that wraps does
+   * not. */
+  head: Face;
+  tail: Face;
   direction: string;
   block: number;
   /** Widest gap between two printed items of the line (table columns). */
   spread: number;
 };
+
+type Face = { font: string; size: number };
 
 type Frame = {
   start: number;
@@ -90,7 +96,6 @@ const blank = (text: string) => !text.trim();
 function buildLines(items: PdfTextItem[]): Line[] {
   const lines: Line[] = [];
   let line: Line | undefined;
-  const fonts = new Map<Line, Map<string, number>>();
   items.forEach((item, index) => {
     const g = frame(item);
     const empty = !Number.isFinite(line?.start);
@@ -111,19 +116,18 @@ function buildLines(items: PdfTextItem[]): Line[] {
         end: NaN,
         position: g.position,
         size: g.size,
-        font: item.fontName,
+        head: { font: item.fontName, size: g.size },
+        tail: { font: item.fontName, size: g.size },
         direction: g.direction,
         block: lines.length,
         spread: 0,
       };
       lines.push(line);
-      fonts.set(line, new Map());
     }
     line.items.push(index);
     line.text += item.vertical ? horizontalForms(item.str) : item.str;
     if (blank(item.str)) return;
-    const used = fonts.get(line)!;
-    used.set(item.fontName, (used.get(item.fontName) ?? 0) + item.str.length);
+    const face = { font: item.fontName, size: g.size };
     // Leading or trailing spaces inside the item do not print.
     const lead = item.str.length - item.str.trimStart().length;
     const trail = item.str.trimEnd().length;
@@ -134,15 +138,15 @@ function buildLines(items: PdfTextItem[]): Line[] {
       line.end = to;
       line.size = g.size;
       line.position = g.position;
+      line.head = face;
     } else {
       line.spread = Math.max(line.spread, from - line.end);
       line.start = Math.min(line.start, from);
       line.end = Math.max(line.end, to);
       line.size = Math.max(line.size, g.size);
     }
+    line.tail = face;
   });
-  for (const [line, used] of fonts)
-    line.font = [...used].sort((a, b) => b[1] - a[1])[0]?.[0] ?? line.font;
   return joinBaseLines(
     withoutRuby(lines.filter((line) => Number.isFinite(line.start))),
   );
@@ -193,6 +197,7 @@ function joinBaseLines(lines: Line[]) {
       last.spread = Math.max(last.spread, line.spread, line.start - last.end);
       last.items.push(...line.items);
       last.text += line.text;
+      last.tail = line.tail;
       last.end = Math.max(last.end, line.end);
       continue;
     }
@@ -405,8 +410,13 @@ function breaks(pa: Page, a: Line, pb: Page, b: Line): boolean {
 
   if (a.direction !== b.direction) return true;
   const size = Math.max(a.size, b.size);
-  if (size > 1.15 * Math.min(a.size, b.size)) return true;
-  if (a.font !== b.font) return true;
+  // Headings change the font or its size. Compared where the lines meet, so
+  // emphasis in another font that wraps onto the next line still runs on.
+  const { tail } = a;
+  const { head } = b;
+  if (tail.font !== head.font) return true;
+  if (Math.max(tail.size, head.size) > 1.15 * Math.min(tail.size, head.size))
+    return true;
   if (opening.test(b.text)) return true;
   // Rows of a table or of label: value fields.
   if (Math.max(a.spread, b.spread) >= 1.2 * size) return true;
@@ -479,6 +489,66 @@ function horizontalForms(text: string) {
   return text.replace(/[︐-︙︰-﹈]/gu, (char) => verticalForms[char] ?? char);
 }
 
+// Japanese punctuation and brackets, which carry their own blank.
+const punctuation = /[、-〿・！-／：-＠［-｀｛-･]/u;
+
+type Glyph = {
+  text: string;
+  /** Where it starts and where the next character starts (PDF units). */
+  start: number;
+  end: number;
+  size: number;
+};
+
+/** The selected characters of a line. Japanese is set without spaces, and
+ * PDF.js puts one wherever characters stand a little apart: after the
+ * punctuation of a proportional font, whose glyph is narrower than its cell,
+ * and between letter-spaced characters. A space between two wide characters
+ * is left out next to punctuation, or when the gap is a fraction of a
+ * character. A wider gap between two letters (a family and a given name)
+ * keeps its space. */
+function selectedText(source: SelectedPage, line: Line) {
+  const glyphs: Glyph[] = [];
+  for (const index of line.items) {
+    const range = source.selected.get(index);
+    if (!range) continue;
+    const item = source.items[index];
+    const g = frame(item);
+    const str = item.vertical ? horizontalForms(item.str) : item.str;
+    for (let k = range[0]; k < range[1];) {
+      const text = String.fromCodePoint(str.codePointAt(k)!);
+      glyphs.push({
+        text,
+        start: g.start + offsetAt(item, g.length, k),
+        end: g.start + offsetAt(item, g.length, k + text.length),
+        size: g.size,
+      });
+      k += text.length;
+    }
+  }
+  let text = "";
+  let spaces = "";
+  let before: Glyph | undefined;
+  for (const glyph of glyphs) {
+    if (blank(glyph.text)) {
+      spaces += glyph.text;
+      continue;
+    }
+    const gap =
+      before && wide.test(before.text) && wide.test(glyph.text)
+        ? (glyph.start - before.end) / Math.max(before.size, glyph.size)
+        : Infinity;
+    const tight =
+      gap < 0.25 ||
+      (gap < 0.9 &&
+        (punctuation.test(before!.text) || punctuation.test(glyph.text)));
+    text += (tight ? "" : spaces) + glyph.text;
+    spaces = "";
+    before = glyph;
+  }
+  return text + spaces;
+}
+
 /** The selected text, one paragraph per line. */
 export function paragraphText(pages: SelectedPage[]): string {
   const paragraphs: string[] = [];
@@ -487,15 +557,7 @@ export function paragraphText(pages: SelectedPage[]): string {
   for (const source of pages) {
     const page = analyse(source);
     for (const line of page.lines) {
-      let text = "";
-      for (const index of line.items) {
-        const range = source.selected.get(index);
-        if (!range) continue;
-        const item = source.items[index];
-        const part = item.str.slice(range[0], range[1]);
-        text += item.vertical ? horizontalForms(part) : part;
-      }
-      text = tidyLine(text);
+      const text = tidyLine(selectedText(source, line));
       if (!text) continue;
       if (previous && breaks(previous.page, previous.line, page, line)) {
         paragraphs.push(current);

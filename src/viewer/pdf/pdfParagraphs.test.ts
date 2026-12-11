@@ -150,6 +150,50 @@ describe("paragraphText", () => {
         page(lines(full("か"), "あ".repeat(19), "い" + "う".repeat(19), "え")),
       ]),
     ).toBe(full("か") + "あ".repeat(19) + "\nい" + "う".repeat(19) + "え");
+    // 「ー」 cannot start a line either: 「…ダ」 ends a character short.
+    expect(
+      paragraphText([
+        page(lines(full("か"), full("き"), "あ".repeat(18) + "ダ", "メージ。")),
+      ]),
+    ).toBe(full("か") + full("き") + "あ".repeat(18) + "ダメージ。");
+  });
+
+  it("別のフォントの強調が次の行へ続くときはつなぐ", () => {
+    // Emphasis in a smaller Gothic starts mid-line, fills the line and ends
+    // on the next one; the lines differ in their main font and size.
+    const emphasis = { font: "Gothic", size: 9 };
+    const items: PdfTextItem[] = [
+      ...lines(full("あ")),
+      item({ text: "い".repeat(11), x: 50, y: 686 }),
+      item({ text: "う".repeat(10), x: 160, y: 686, ...emphasis }),
+      item({ text: "えお。", x: 50, y: 672, ...emphasis }),
+      item({ text: full("か"), x: 50, y: 658 }),
+    ];
+    for (const it of items) it.eol = false;
+    expect(paragraphText([page(items)])).toBe(
+      `${full("あ")}${"い".repeat(11)}${"う".repeat(10)}えお。\n${full("か")}`,
+    );
+  });
+
+  it("日本語の字の間に PDF.js が補った空白は除き、名前の間の空白は残す", () => {
+    /** A line whose characters stand at `starts` (in characters). */
+    const spaced = (text: string, starts: number[], y: number) => {
+      const it = item({ text, x: 50, y });
+      it.offsets = starts.map((start) => start * size);
+      it.width = 20 * size;
+      return it;
+    };
+    // 「る。 詠唱、 しばらく」: a proportional 。 and 、 (half a character)
+    // stand in a full cell, and PDF.js put a space in the rest. 「幸 運」 is
+    // letter-spaced. 「雪永 雫久」 has a space of its own (0.4 character).
+    const text = "る。 詠唱、 幸 運 雪永 雫久";
+    const starts = [
+      0, 1, 1.5, 2, 3, 4, 4.5, 5, 6.1, 6.1, 7.2, 7.2, 8.2, 9.2, 9.6, 10.6,
+    ];
+    const latin = item({ text: "全員 5D10 のダ", x: 50, y: 686 });
+    expect(paragraphText([page([spaced(text, starts, 700), latin])])).toBe(
+      "る。詠唱、幸運雪永 雫久\n全員 5D10 のダ",
+    );
   });
 
   it("英語は単語が入るかで決め、スペースとハイフンの決まりでつなぐ", () => {

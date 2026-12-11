@@ -18,3 +18,4 @@ drag = "2.1.1"
 include_dir = "0.7"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
+base64 = "0.22"

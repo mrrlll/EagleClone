@@ -132,3 +132,92 @@ pub(crate) async fn recover_capture_imports(
     }
     Ok(report)
 }
+
+fn decode_pdf_image(encoded: &str) -> anyhow::Result<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    anyhow::ensure!(
+        encoded.len() <= (128 * 1024 * 1024_usize).div_ceil(3) * 4,
+        "画像が大きすぎます"
+    );
+    Ok(STANDARD.decode(encoded)?)
+}
+
+#[tauri::command]
+pub(crate) async fn copy_pdf_image(
+    window: tauri::WebviewWindow,
+    encoded: String,
+) -> Result<(), AppError> {
+    let owner = window.hwnd().map_err(command_error)?.0 as usize;
+    Ok(tokio::task::spawn_blocking(move || {
+        catalog::file_clipboard::write_image(owner, &decode_pdf_image(&encoded)?)
+    })
+    .await
+    .map_err(command_error)??)
+}
+
+#[tauri::command]
+pub(crate) async fn save_pdf_image(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    jobs: State<'_, Arc<JobManager>>,
+    asset_id: String,
+    page: u32,
+    number: u32,
+    encoded: String,
+    jpeg: bool,
+    register: bool,
+    choose_folder: bool,
+) -> Result<Option<catalog::capture::SavedCapture>, AppError> {
+    use anyhow::Context;
+    use tauri_plugin_dialog::DialogExt;
+
+    let path = cat.validated_source(&asset_id).await?;
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        || page == 0
+        || number == 0
+    {
+        return Err(AppError::new(
+            catalog::error::ErrorCode::InvalidInput,
+            "PDF画像の指定が不正です",
+        ));
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .context("PDFのファイル名が不正です")?;
+    let stem = format!("{stem}_p{page}_{number}");
+    let folder = if choose_folder {
+        let picked = tokio::task::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_title("画像の保存先フォルダを選ぶ")
+                .blocking_pick_folder()
+        })
+        .await
+        .map_err(command_error)?;
+        let Some(folder) = picked else {
+            return Ok(None);
+        };
+        folder.into_path().map_err(command_error)?
+    } else {
+        path.parent()
+            .context("PDFのフォルダが見つかりません")?
+            .to_owned()
+    };
+    let bytes = tokio::task::spawn_blocking(move || decode_pdf_image(&encoded))
+        .await
+        .map_err(command_error)??;
+    let saved = cat
+        .save_pdf_image(folder, stem, bytes, jpeg, register)
+        .await?;
+    if register {
+        if let Err(error) = jobs.submit(JobRequest::Changes {
+            paths: vec![saved.path.clone()],
+        }) {
+            jobs.warning(format!("取り込み画像の生成: {error}"));
+        }
+    }
+    Ok(Some(saved))
+}

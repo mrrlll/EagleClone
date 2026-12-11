@@ -6,6 +6,7 @@ import { joinWrappedLines } from "./joinWrappedLines";
 export function pdfContextActions(
   context: { page: number; text: string },
   {
+    imageActions,
     pageLabel,
     find,
     openFile,
@@ -13,6 +14,7 @@ export function pdfContextActions(
     bookmarkText,
     bookmarkPage,
   }: {
+    imageActions?: MenuItem[];
     pageLabel: (page: number) => string;
     /** Searches the document for the text. */
     find: (text: string) => void;
@@ -55,6 +57,7 @@ export function pdfContextActions(
             : []),
         ]
       : [],
+    imageActions ?? [],
     [
       {
         id: "bookmark-page",

@@ -13,16 +13,16 @@ import {
 } from "react";
 
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { invoke } from "../../ipc";
+import { invoke, NativeError } from "../../ipc";
 import workerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 import { installPdfViewerStyles } from "./pdfViewerStyles";
 import "./pdf-reader.css";
 import type { OutlineEntry } from "./PdfOutline";
 import { ContextMenu } from "../../ui/ContextMenu";
 import { readPdfPanel, savePdfPanel } from "../pdfPanel";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { Icon } from "../../ui/Icon";
-import { notify, notifyError } from "../../app/useNotifications";
+import { notify, notifyError, notifySuccess } from "../../app/useNotifications";
 import { NameDialog, type NameRequest } from "../../dialogs/NameDialog";
 import type { PdfBookmark } from "../../generated/PdfBookmark";
 import type { PdfTextAnchor } from "../../generated/PdfTextAnchor";
@@ -40,6 +40,12 @@ import { pdfLocation, type PdfLocation } from "../pdfNavigation";
 import { refit, zoomPresets, zoomSteps } from "./pdfZoom";
 import { loadError, PdfReadError } from "./pdfLoadError";
 import { pdfContextActions } from "./pdfContextMenu";
+import {
+  encodePdfImage,
+  pdfImageAt,
+  pdfImageBase64,
+  type PdfImage,
+} from "./pdfImages";
 import { PdfSidePanel } from "./PdfSidePanel";
 import { usePdfBookmarks } from "./PdfBookmarks";
 import { capturePdfText, pdfBookmarkExcerpt } from "./pdfBookmarkText";
@@ -85,6 +91,7 @@ export default function PdfReader({
     text: string;
     anchors: PdfTextAnchor[];
     range?: Range;
+    image?: { page: PDFPageProxy; item: PdfImage };
   }>();
   const pendingSelection = useRef<Range>(undefined);
   const restoreContextSelection = useCallback(() => {
@@ -870,8 +877,80 @@ export default function PdfReader({
     backPage === undefined
       ? ""
       : `${labels?.[backPage - 1] ?? backPage} ページへ戻る`;
+  async function performImageAction(
+    hit: { page: PDFPageProxy; item: PdfImage },
+    action: "save" | "copy" | "import",
+  ) {
+    const { bytes, jpeg } = await encodePdfImage(
+      hit.page,
+      hit.item,
+      action === "copy",
+    );
+    const encoded = await pdfImageBase64(bytes);
+    if (action === "copy") {
+      await invoke("copy_pdf_image", { encoded });
+      notifySuccess("画像をコピーしました");
+      return;
+    }
+    const args = {
+      assetId: asset.id,
+      page: hit.page.pageNumber,
+      number: hit.item.number,
+      encoded,
+      jpeg,
+      register: action === "import",
+    };
+    let saved;
+    try {
+      saved = await invoke("save_pdf_image", { ...args, chooseFolder: false });
+    } catch (error) {
+      if (!(error instanceof NativeError) || error.code !== "permission_denied")
+        throw error;
+      notifyError(error.message, "PDFと同じフォルダに保存できません");
+      saved = await invoke("save_pdf_image", { ...args, chooseFolder: true });
+    }
+    if (saved) {
+      const name = saved.path.split(/[\\/]/).at(-1);
+      notify(
+        args.register
+          ? `${name} をライブラリに取り込みました`
+          : `${name} を保存しました`,
+        {
+          label: "フォルダを開く",
+          run: () => {
+            const reveal = args.register
+              ? invoke("open_asset", { id: saved.id, reveal: true })
+              : invoke("reveal_pdf_image", { path: saved.path });
+            void reveal.catch((error) => notifyError(String(error)));
+          },
+        },
+      );
+    }
+  }
+
+  const image = context?.image;
   const contextActions = context
     ? pdfContextActions(context, {
+        imageActions: image && [
+          {
+            id: "save-image",
+            label: "画像を保存",
+            icon: "download",
+            run: () => performImageAction(image, "save"),
+          },
+          {
+            id: "copy-image",
+            label: "画像をコピー",
+            icon: "copy",
+            run: () => performImageAction(image, "copy"),
+          },
+          {
+            id: "import-image",
+            label: "ライブラリに取り込む",
+            icon: "library",
+            run: () => performImageAction(image, "import"),
+          },
+        ],
         pageLabel: (page) => labels?.[page - 1] ?? String(page),
         find: (text) => {
           updateQuery(text);
@@ -1245,7 +1324,7 @@ export default function PdfReader({
               const clicked = (
                 event.target as HTMLElement
               ).closest<HTMLElement>(".page");
-              setContext({
+              const next = {
                 x: event.clientX,
                 y: event.clientY,
                 page: Number(clicked?.dataset.pageNumber) || page,
@@ -1258,7 +1337,42 @@ export default function PdfReader({
                   text && selection?.rangeCount
                     ? selection.getRangeAt(0).cloneRange()
                     : undefined,
-              });
+              };
+              setContext(next);
+              const view =
+                clicked && engine.current?.viewer.getPageView(next.page - 1);
+              const pdfPage: PDFPageProxy | undefined = view?.pdfPage;
+              const rect = clicked
+                ?.querySelector(".canvasWrapper")
+                ?.getBoundingClientRect();
+              if (pdfPage && view && rect?.width && rect.height) {
+                const { viewport } = view;
+                const [x, y] = viewport.convertToPdfPoint(
+                  ((next.x - rect.left) * viewport.width) / rect.width,
+                  ((next.y - rect.top) * viewport.height) / rect.height,
+                );
+                void engine.current?.viewer.optionalContentConfigPromise
+                  .then((layers) =>
+                    pdfImageAt(
+                      pdfPage,
+                      x,
+                      y,
+                      (group) => layers?.isVisible(group) ?? true,
+                    ),
+                  )
+                  .then((item) => {
+                    if (item) {
+                      setContext((current) =>
+                        current === next
+                          ? { ...next, image: { page: pdfPage, item } }
+                          : current,
+                      );
+                    }
+                  })
+                  .catch((error) =>
+                    console.warn("PDF image hit test failed", error),
+                  );
+              }
             }}
           >
             <div ref={pages} className="pdfViewer" />

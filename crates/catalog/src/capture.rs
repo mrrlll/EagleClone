@@ -1,4 +1,4 @@
-//! Explicit clipboard capture and restartable publication of newly created PNGs.
+//! Explicit clipboard capture and restartable publication of newly created images.
 //! Neither clipboard reads nor recovery ever delete/overwrite a destination.
 use crate::{storage, Catalog};
 use anyhow::{ensure, Context, Result};
@@ -17,6 +17,7 @@ const MAX_PIXELS: u64 = 32_000_000;
 pub enum ClipboardFormat {
     Png,
     Dib,
+    Jpeg,
 }
 // image 0.25.10's headerless BMP path skips 12 extra mask bytes for
 // V4/V5 BI_BITFIELDS, although those masks are embedded in the header.
@@ -120,6 +121,9 @@ pub fn decode_clipboard(bytes: &[u8], format: ClipboardFormat) -> Result<Dynamic
     );
     let mut decoder: Box<dyn ImageDecoder> = match format {
         ClipboardFormat::Png => Box::new(image::codecs::png::PngDecoder::new(Cursor::new(bytes))?),
+        ClipboardFormat::Jpeg => {
+            Box::new(image::codecs::jpeg::JpegDecoder::new(Cursor::new(bytes))?)
+        }
         ClipboardFormat::Dib => Box::new(image::codecs::bmp::BmpDecoder::new(BufReader::new(
             DibReader::new(bytes)?,
         ))?),
@@ -303,6 +307,8 @@ struct Receipt {
     bytes: u64,
     #[serde(default)]
     atomic_publish: bool,
+    #[serde(default)]
+    prefer_source: bool,
 }
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct SavedCapture {
@@ -370,9 +376,10 @@ async fn load_receipt(path: &Path) -> Result<Receipt> {
 fn destination(directory: &Path, raw: &Path) -> Result<PathBuf> {
     ensure!(raw.is_absolute(), "保存先を絶対パスで指定してください");
     ensure!(
-        raw.extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("png")),
-        "PNGの保存先を指定してください"
+        raw.extension().is_some_and(|e| ["png", "jpg", "jpeg"]
+            .iter()
+            .any(|ext| e.eq_ignore_ascii_case(ext))),
+        "PNGまたはJPEGの保存先を指定してください"
     );
     let parent = raw.parent().context("保存先が不正です")?.canonicalize()?;
     ensure!(
@@ -387,7 +394,12 @@ fn destination(directory: &Path, raw: &Path) -> Result<PathBuf> {
             "内蔵ドライブの保存先を指定してください"
         );
     }
-    Ok(parent.join(raw.file_name().context("ファイル名を指定してください")?))
+    let name = raw
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("ファイル名を指定してください")?;
+    crate::naming::validate_filename(name)?;
+    Ok(parent.join(name))
 }
 fn staged(path: &Path, id: &str) -> PathBuf {
     path.parent()
@@ -396,11 +408,14 @@ fn staged(path: &Path, id: &str) -> PathBuf {
 }
 fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new().create_new(true).write(true).open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    Ok(())
+    let result = file.write_all(bytes).and_then(|_| file.sync_all());
+    drop(file);
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    Ok(result?)
 }
-fn publish_png(stage: &Path, destination: &Path) -> Result<()> {
+fn publish_image(stage: &Path, destination: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -409,11 +424,9 @@ fn publish_png(stage: &Path, destination: &Path) -> Result<()> {
         let to: Vec<u16> = destination.as_os_str().encode_wide().chain([0]).collect();
         // Same-directory rename consumes the staging name atomically. Deliberately
         // omit REPLACE_EXISTING and COPY_ALLOWED: an unrelated file is never replaced.
-        ensure!(
-            unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } != 0,
-            "{}",
-            std::io::Error::last_os_error()
-        );
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
     }
     #[cfg(not(windows))]
     {
@@ -541,21 +554,99 @@ impl Catalog {
         target: &Path,
         png: std::sync::Arc<Vec<u8>>,
     ) -> Result<SavedCapture> {
+        ensure!(
+            target
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("png")),
+            "PNGの保存先を指定してください"
+        );
         let _gate = self.capture_gate.lock().await;
-        ensure!(png.len() <= MAX_BYTES, "PNGが大きすぎます");
-        // Also validate input supplied by another platform adapter, not only OS clipboard.
+        let image = self.validate_capture(png, ClipboardFormat::Png).await?;
+        let target = destination(&self.directory, target)?;
+        self.register_capture(target, image, false).await
+    }
+
+    async fn validate_capture(
+        &self,
+        bytes: std::sync::Arc<Vec<u8>>,
+        format: ClipboardFormat,
+    ) -> Result<std::sync::Arc<Vec<u8>>> {
+        ensure!(bytes.len() <= MAX_BYTES, "画像が大きすぎます");
         let permit = self
             .render_queue
             .acquire(self.directory.join(".capture-validation"), true, None)
             .await
             .context("画像処理を開始できません")?;
-        let png = tokio::task::spawn_blocking(move || -> Result<std::sync::Arc<Vec<u8>>> {
+        tokio::task::spawn_blocking(move || {
             let _held = permit;
-            drop(decode_clipboard(&png, ClipboardFormat::Png)?);
-            Ok(png)
+            drop(decode_clipboard(&bytes, format)?);
+            Ok(bytes)
         })
-        .await??;
-        let target = destination(&self.directory, target)?;
+        .await?
+    }
+
+    pub async fn save_pdf_image(
+        &self,
+        folder: PathBuf,
+        stem: String,
+        bytes: Vec<u8>,
+        jpeg: bool,
+        register: bool,
+    ) -> Result<SavedCapture> {
+        let format = if jpeg {
+            ClipboardFormat::Jpeg
+        } else {
+            ClipboardFormat::Png
+        };
+        let extension = if jpeg { ".jpg" } else { ".png" };
+        let bytes = self
+            .validate_capture(std::sync::Arc::new(bytes), format)
+            .await?;
+        let _gate = self.capture_gate.lock().await;
+        for number in 1.. {
+            let name = crate::naming::bounded_filename(&stem, extension, number);
+            let target = destination(&self.directory, &folder.join(name))?;
+            if target.exists() {
+                continue;
+            }
+            if register {
+                return self.register_capture(target, bytes, true).await;
+            }
+            let stage = staged(&target, &uuid::Uuid::new_v4().to_string());
+            let bytes = bytes.clone();
+            let output = tokio::task::spawn_blocking(move || {
+                write_new(&stage, &bytes)?;
+                let result = publish_image(&stage, &target);
+                let _ = std::fs::remove_file(stage);
+                result.map(|()| target)
+            })
+            .await?;
+            match output {
+                Ok(path) => {
+                    return Ok(SavedCapture {
+                        id: String::new(),
+                        path: path.to_string_lossy().into(),
+                    })
+                }
+                Err(error)
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|io| io.kind() == std::io::ErrorKind::AlreadyExists) =>
+                {
+                    continue
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        unreachable!()
+    }
+
+    async fn register_capture(
+        &self,
+        target: PathBuf,
+        image: std::sync::Arc<Vec<u8>>,
+        prefer_source: bool,
+    ) -> Result<SavedCapture> {
         ensure!(
             !target.exists(),
             "同名のファイルが存在します。別の保存名を選んでください"
@@ -575,14 +666,15 @@ impl Catalog {
         let stage = staged(&target, &id);
         let staging = stage.clone();
         let receipt = tokio::task::spawn_blocking(move || -> Result<Receipt> {
-            write_new(&staging, &png)?;
+            write_new(&staging, &image)?;
             Ok(Receipt {
                 id: id.clone(),
                 destination: target.to_string_lossy().into(),
-                sha256: format!("{:x}", Sha256::digest(png.as_slice())),
+                sha256: format!("{:x}", Sha256::digest(image.as_slice())),
                 identity: storage::identity(&staging),
-                bytes: png.len() as u64,
+                bytes: image.len() as u64,
                 atomic_publish: true,
+                prefer_source,
             })
         })
         .await??;
@@ -600,7 +692,10 @@ impl Catalog {
         let _ = std::fs::remove_file(temporary);
         self.finish_capture(&journal, receipt, false)
             .await
-            .context("収集の登録が未完了です。「画像を貼り付け」の取り込み再試行で復旧できます")
+            .map_err(|error| crate::error::AppError::new(
+                crate::error::ErrorCode::OperationFailed,
+                format!("収集の登録が未完了です。「画像を貼り付け」の取り込み再試行で復旧できます: {error:#}"),
+            ).into())
     }
     async fn finish_capture(
         &self,
@@ -703,7 +798,7 @@ impl Catalog {
                     "旧形式の収集記録です。保存先を確認してから再開してください"
                 );
                 drop(verify(&original)?);
-                publish_png(&original, &next)
+                publish_image(&original, &next)
                     .context("同名のファイルが存在するか、保存先へ書き込めません")?;
             }
             Ok((verify(&next)?, next))
@@ -712,7 +807,15 @@ impl Catalog {
         let target = destination(&self.directory, &target)?;
         let since = crate::inbox::now_ms();
         self.index(target.clone(), false).await?;
-        self.enter_inbox(&target, since).await?;
+        if !receipt.prefer_source
+            || !self
+                .sources()
+                .await?
+                .iter()
+                .any(|source| target.starts_with(&source.path))
+        {
+            self.enter_inbox(&target, since).await?;
+        }
         let asset: String = sqlx::query_scalar("SELECT id FROM assets WHERE path=?")
             .bind(target.to_string_lossy().as_ref())
             .fetch_one(&self.db)

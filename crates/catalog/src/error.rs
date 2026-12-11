@@ -53,7 +53,8 @@ impl From<anyhow::Error> for AppError {
             if let Some(io) = cause.downcast_ref::<std::io::Error>() {
                 code = match io.kind() {
                     std::io::ErrorKind::NotFound => NotFound,
-                    std::io::ErrorKind::PermissionDenied => PermissionDenied,
+                    std::io::ErrorKind::PermissionDenied
+                    | std::io::ErrorKind::ReadOnlyFilesystem => PermissionDenied,
                     std::io::ErrorKind::AlreadyExists => AlreadyExists,
                     std::io::ErrorKind::WouldBlock => Busy,
                     std::io::ErrorKind::InvalidInput => InvalidInput,

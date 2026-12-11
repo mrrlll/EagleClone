@@ -172,3 +172,39 @@ pub fn clear_cut(owner: usize, expected: u32) -> Result<()> {
     }
     Ok(())
 }
+
+/// Publish both lossless PNG and a Windows bitmap for applications that expect CF_DIBV5.
+pub fn write_image(owner: usize, png: &[u8]) -> Result<()> {
+    let pixels =
+        crate::capture::decode_clipboard(png, crate::capture::ClipboardFormat::Png)?.into_rgba8();
+    let (width, height) = pixels.dimensions();
+    let mut dib = vec![0; 124];
+    dib[0..4].copy_from_slice(&124_u32.to_le_bytes());
+    dib[4..8].copy_from_slice(&width.to_le_bytes());
+    dib[8..12].copy_from_slice(&(-(height as i32)).to_le_bytes());
+    dib[12..14].copy_from_slice(&1_u16.to_le_bytes());
+    dib[14..16].copy_from_slice(&32_u16.to_le_bytes());
+    dib[16..20].copy_from_slice(&3_u32.to_le_bytes()); // BI_BITFIELDS
+    dib[20..24].copy_from_slice(&(width * height * 4).to_le_bytes());
+    dib[40..44].copy_from_slice(&0x00ff0000_u32.to_le_bytes());
+    dib[44..48].copy_from_slice(&0x0000ff00_u32.to_le_bytes());
+    dib[48..52].copy_from_slice(&0x000000ff_u32.to_le_bytes());
+    dib[52..56].copy_from_slice(&0xff000000_u32.to_le_bytes());
+    dib[56..60].copy_from_slice(&0x73524742_u32.to_le_bytes()); // LCS_sRGB
+    dib[108..112].copy_from_slice(&4_u32.to_le_bytes()); // LCS_GM_IMAGES
+    dib.reserve_exact(pixels.len());
+    for pixel in pixels.chunks_exact(4) {
+        dib.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+    }
+    let bitmap = ClipboardMemory::new(&dib)?;
+    let encoded = ClipboardMemory::new(png)?;
+    let png_format = registered("PNG");
+    ensure!(png_format != 0, "クリップボード形式を登録できません");
+    let _guard = OpenClipboardGuard::open(owner)?;
+    ensure!(
+        unsafe { EmptyClipboard() } != 0,
+        "クリップボードに書き込めません"
+    );
+    encoded.publish(png_format)?;
+    bitmap.publish(17) // CF_DIBV5
+}

@@ -1,8 +1,32 @@
 diff --git a/build/pdf.worker.mjs b/build/pdf.worker.mjs
-index e33f30991d4e81617c2fec43e4eec96de095a39d..d11113cd26da08bd6884dd00c7716b2e41e5cb8e 100644
+index e33f30991d4e81617c2fec43e4eec96de095a39d..ad8b1c81e044c97d37f1139d51e07afe7ce7756e 100644
 --- a/build/pdf.worker.mjs
 +++ b/build/pdf.worker.mjs
-@@ -35920,6 +35920,7 @@ class PartialEvaluator {
+@@ -34673,7 +34673,7 @@ class PartialEvaluator {
+     }
+     const SMALL_IMAGE_DIMENSIONS = 200;
+     const hasMask = dict.has("SMask") || dict.has("Mask");
+-    if (isInline && w + h < SMALL_IMAGE_DIMENSIONS && !hasMask) {
++    if (isInline && w + h < SMALL_IMAGE_DIMENSIONS && !hasMask && !(image instanceof JpegStream)) {
+       try {
+         const imageObj = new PDFImage({
+           xref: this.xref,
+@@ -34756,7 +34756,14 @@ class PartialEvaluator {
+       globalColorSpaceCache: this.globalColorSpaceCache,
+       localColorSpaceCache
+     }).then(async imageObj => {
++      // Keep an independent copy of the embedded JPEG for image export.
++      const jpeg = image instanceof JpegStream && !hasMask && !imageObj.smask && !imageObj.mask
++        ? image.bytes.slice()
++        : null;
+       imgData = await imageObj.createImageData(false, isOffscreenCanvasSupported);
++      if (jpeg?.[0] === 0xff && jpeg?.[1] === 0xd8) {
++        imgData.originalJpeg = jpeg;
++      }
+       imgData.dataLen = imgData.bitmap ? imgData.width * imgData.height * 4 : imgData.data.length;
+       imgData.ref = imageRef;
+       if (cacheGlobally) {
+@@ -35920,6 +35927,7 @@ class PartialEvaluator {
      const textContentItem = {
        initialized: false,
        str: [],
@@ -10,7 +34,7 @@ index e33f30991d4e81617c2fec43e4eec96de095a39d..d11113cd26da08bd6884dd00c7716b2e
        totalWidth: 0,
        totalHeight: 0,
        width: 0,
-@@ -36062,13 +36063,26 @@ class PartialEvaluator {
+@@ -36062,13 +36070,26 @@ class PartialEvaluator {
        }
        textContentItem.textAdvanceScale = scaleFactor;
      }
@@ -38,7 +62,7 @@ index e33f30991d4e81617c2fec43e4eec96de095a39d..d11113cd26da08bd6884dd00c7716b2e
          str: bidiResult.str,
          dir: bidiResult.dir,
          width: Math.abs(textChunk.totalWidth),
-@@ -36282,6 +36296,7 @@ class PartialEvaluator {
+@@ -36282,6 +36303,7 @@ class PartialEvaluator {
            continue;
          }
          const textChunk = ensureTextContentItem();
@@ -46,7 +70,7 @@ index e33f30991d4e81617c2fec43e4eec96de095a39d..d11113cd26da08bd6884dd00c7716b2e
          if (category.isZeroWidthDiacritic) {
            scaledDim = 0;
          }
-@@ -36302,11 +36317,15 @@ class PartialEvaluator {
+@@ -36302,11 +36324,15 @@ class PartialEvaluator {
          }
          const glyphUnicode = glyph.unicode;
          if (saveLastChar(glyphUnicode)) {
@@ -62,7 +86,7 @@ index e33f30991d4e81617c2fec43e4eec96de095a39d..d11113cd26da08bd6884dd00c7716b2e
          }
          if (charSpacing) {
            if (!font.vertical) {
-@@ -36339,6 +36358,7 @@ class PartialEvaluator {
+@@ -36339,6 +36365,7 @@ class PartialEvaluator {
        if (textOrientation * textContentItem.spaceInFlowMin <= width && width <= textOrientation * textContentItem.spaceInFlowMax) {
          if (textContentItem.initialized) {
            resetLastChars();
@@ -70,7 +94,7 @@ index e33f30991d4e81617c2fec43e4eec96de095a39d..d11113cd26da08bd6884dd00c7716b2e
            textContentItem.str.push(" ");
            intersector?.addExtraChar(" ");
          }
-@@ -36372,6 +36392,7 @@ class PartialEvaluator {
+@@ -36372,6 +36399,7 @@ class PartialEvaluator {
        textContent.items.push(runBidiTransform(textContentItem));
        textContentItem.initialized = false;
        textContentItem.str.length = 0;

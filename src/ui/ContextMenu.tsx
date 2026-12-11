@@ -44,21 +44,16 @@ export function ContextMenu({
   const [query, setQuery] = useState(""),
     [stack, setStack] = useState<{ label: string; items: MenuItem[] }[]>([]),
     [position, setPosition] = useState({ left: x, top: y });
+  const itemCount = groups.reduce((length, group) => length + group.length, 0);
   useLayoutEffect(() => {
     const menu = root.current;
     if (!menu) return;
     const rect = menu.getBoundingClientRect();
-    setPosition((previous) => ({
-      left: Math.max(
-        6,
-        Math.min(previous.left, window.innerWidth - rect.width - 6),
-      ),
-      top: Math.max(
-        6,
-        Math.min(previous.top, window.innerHeight - rect.height - 6),
-      ),
-    }));
-  }, [x, y, stack, query]);
+    setPosition({
+      left: Math.max(6, Math.min(x, window.innerWidth - rect.width - 6)),
+      top: Math.max(6, Math.min(y, window.innerHeight - rect.height - 6)),
+    });
+  }, [x, y, stack, query, itemCount]);
   const dismiss = useCallback(
     (event: PointerEvent | KeyboardEvent) => {
       if ("key" in event) {

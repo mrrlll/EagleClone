@@ -2,7 +2,10 @@
 // full-width space), dialogue in 「」, a heading, two columns where a
 // paragraph runs on into the next column, English with ragged lines and a
 // hyphen, a tagged page whose tags disagree with the layout, and vertical
-// text. Each page lists the paragraphs a full selection should give.
+// text, and a page set like a commercial scenario: punctuation narrower than
+// its cell (PDF.js puts a space after it), a line pushed out so that 「ー」
+// does not start the next one, and emphasis in a smaller Gothic that wraps.
+// Each page lists the paragraphs a full selection should give.
 
 const japaneseSize = 12;
 const englishSize = 11;
@@ -12,10 +15,10 @@ const pageHeight = 600;
 const top = 560;
 
 // Characters that cannot start a line: the character before moves down.
-const closing = /^[、。」』）]/u;
+const closing = /^[、。」』）ー]/u;
 
 /** Wrap Japanese text into lines of `width` characters (all full width). */
-function wrapJapanese(text, width, firstWidth = width) {
+export function wrapJapanese(text, width, firstWidth = width) {
   const chars = [...text];
   const lines = [];
   let start = 0;
@@ -121,6 +124,13 @@ const englishText = [
 const verticalText = [
   "夜が明けると、町の人々は何事もなかったかのように市場へ向かった。だが探索者たちは、広場の石畳に残る濡れた足跡に気づいていた。",
   "足跡は海から上がり、教会の裏手へと続いていた。",
+];
+
+const scenarioText = [
+  "鐘の音が止むと、町は急に静かになった。探索者たちは顔を見合わせ、誰からともなく歩き出した。坂の上の教会では、司祭が祭壇の前に立っている。振り向いた司祭は、探索者たちに向かって静かに告げた。この先に進めば、どれほど注意ぶかく進んだとしてもダメージを避けることはできない、と。",
+  "祭壇の奥の扉が開き、冷たい風が吹き込んでくる。司祭は扉の向こうを指さした。闇で何者かが動く気配がする。",
+  "探索者全員はただちに正気度ロールを行う。",
+  "扉の向こうには、長い階段が地下へと続いていた。",
 ];
 
 /** Pages: lines to print and the paragraphs a full selection gives. */
@@ -240,6 +250,34 @@ export function paragraphPages() {
     });
     pages.push({ lines, vertical: true, paragraphs: [a, b] });
   }
+
+  // 6: like the scenario. The body font has proportional 、。 (half a
+  // character, then a gap to fill the cell); 「ダ」 is pushed to the next
+  // line with 「メー」; the emphasis (Gothic, 0.9 the size) starts after 21
+  // characters, fills the line with 10 and ends on the next one.
+  {
+    const lines = [];
+    let y = top;
+    const push = (runs) => {
+      lines.push({ x: 30, y, runs });
+      y -= leading;
+    };
+    const [a, b, c, d] = scenarioText;
+    const wrapped = wrapJapanese(a, 30);
+    for (const text of wrapped) push([{ font: "P", size: japaneseSize, text }]);
+    const [bFull, bRest] = [b.slice(0, 30), b.slice(30)];
+    push([{ font: "P", size: japaneseSize, text: bFull }]);
+    const gothic = japaneseSize * 0.9;
+    push([
+      { font: "P", size: japaneseSize, text: bRest },
+      { font: "G", size: gothic, text: c.slice(0, 10) },
+    ]);
+    push([{ font: "G", size: gothic, text: c.slice(10) }]);
+    push([{ font: "P", size: japaneseSize, text: `　${d}` }]);
+    if (!wrapped.some((line) => line.endsWith("ダ")) || bRest.length !== 21)
+      throw Error("page 6 no longer has its push-out and full emphasis line");
+    pages.push({ lines, paragraphs: [a, b + c, d] });
+  }
   return pages;
 }
 
@@ -250,7 +288,10 @@ export function paragraphPdf(pages = paragraphPages()) {
   const chars = [
     ...new Set(
       pages.flatMap((page) =>
-        page.lines.filter((l) => l.font !== "H").flatMap((l) => [...l.text]),
+        page.lines
+          .flatMap((l) => l.runs ?? [l])
+          .filter((r) => r.font !== "H")
+          .flatMap((r) => [...r.text]),
       ),
     ),
   ];
@@ -280,9 +321,11 @@ export function paragraphPdf(pages = paragraphPages()) {
   ].join("\n");
 
   // 1 catalog, 2 pages, 3 Type0 H, 4 Type0 V, 5 CID font, 6 descriptor,
-  // 7 ToUnicode, 8 Helvetica, then per page: page and contents; the tags last.
+  // 7 ToUnicode, 8 Helvetica, 9 Type0 with proportional 、。, 10 its CID
+  // font, 11 Type0 Gothic, then per page: page and contents; the tags last.
   const objects = [];
-  const fixed = 8;
+  const fixed = 11;
+  const narrow = ["、", "。"].filter((char) => chars.includes(char));
   const pageRef = (i) => fixed + 1 + i * 2;
   const taggedIndex = pages.findIndex((page) => page.tagged);
   const structStart = fixed + pages.length * 2 + 1;
@@ -299,23 +342,44 @@ export function paragraphPdf(pages = paragraphPages()) {
     "<< /Type /FontDescriptor /FontName /SampleMincho /Flags 6 /FontBBox [0 -141 1000 859] /ItalicAngle 0 /Ascent 859 /Descent -141 /CapHeight 700 /StemV 80 >>",
     stream(toUnicode),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type0 /BaseFont /SamplePMincho /Encoding /Identity-H /DescendantFonts [10 0 R] /ToUnicode 7 0 R >>",
+    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SamplePMincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R /DW 1000 /W [${narrow.map((char) => `${cid(char)} [500]`).join(" ")}] >>`,
+    "<< /Type /Font /Subtype /Type0 /BaseFont /SampleGothic /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 7 0 R >>",
   );
+  const fonts = { J: "/F1", V: "/F2", H: "/F3", P: "/F4", G: "/F5" };
+  /** A run of text; the proportional 、。 inside a line are moved on by
+   * the rest of their cell. */
+  const show = (run, last) => {
+    if (run.font === "H") return `(${escape(run.text)}) Tj`;
+    const chars = [...run.text];
+    const parts = chars.map((char, i) => {
+      const code = `<${hex(cid(char))}>`;
+      const gap =
+        run.font === "P" &&
+        narrow.includes(char) &&
+        !(last && i === chars.length - 1);
+      return gap ? `${code} -500` : code;
+    });
+    return `[${parts.join(" ")}] TJ`;
+  };
   pages.forEach((page, i) => {
     const content = page.lines
       .map((line) => {
-        const font = { J: "/F1", V: "/F2", H: "/F3" }[line.font];
-        const text =
-          line.font === "H"
-            ? `(${escape(line.text)})`
-            : `<${[...line.text].map((char) => hex(cid(char))).join("")}>`;
-        const shown = `BT ${font} ${line.size} Tf 1 0 0 1 ${line.x} ${line.y} Tm ${text} Tj ET`;
+        const runs = line.runs ?? [line];
+        const text = runs
+          .map(
+            (run, i) =>
+              `${fonts[run.font]} ${run.size} Tf ${show(run, i === runs.length - 1)}`,
+          )
+          .join(" ");
+        const shown = `BT 1 0 0 1 ${line.x} ${line.y} Tm ${text} ET`;
         return line.mcid === undefined
           ? shown
           : `/P << /MCID ${line.mcid} >> BDC ${shown} EMC`;
       })
       .join("\n");
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 8 0 R >> >> /Contents ${pageRef(i) + 1} 0 R${page.tagged ? " /StructParents 0" : ""} >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 8 0 R /F4 9 0 R /F5 11 0 R >> >> /Contents ${pageRef(i) + 1} 0 R${page.tagged ? " /StructParents 0" : ""} >>`,
       stream(content),
     );
   });

@@ -4,14 +4,22 @@
 //
 // The fixture (tests/support/paragraph-pdf.mjs) has a heading, indented
 // paragraphs and dialogue, two columns, English, a tagged page and vertical
-// text, one per page.
+// text, and a page with proportional punctuation, a push-out before 「ー」
+// and emphasis in another font that wraps, one per page.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
 import { paragraphPages, paragraphPdf } from "./support/paragraph-pdf.mjs";
 
 const pages = paragraphPages();
-const labels = ["見出しと字下げ", "2段組み", "英語", "タグ付き", "縦書き"];
+const labels = [
+  "見出しと字下げ",
+  "2段組み",
+  "英語",
+  "タグ付き",
+  "縦書き",
+  "約物と強調",
+];
 
 await withApp(
   "pdf-paragraph-copy",

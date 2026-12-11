@@ -1,6 +1,6 @@
 {
   "productName": "EagleClone",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "identifier": "local.eagleclone.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev --host 127.0.0.1 --port 1420",

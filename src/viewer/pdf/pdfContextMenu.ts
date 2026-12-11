@@ -1,12 +1,12 @@
 import type { MenuItem } from "../../ui/ContextMenu";
 import { copyText } from "../../clipboard";
-import { joinWrappedLines } from "./joinWrappedLines";
 
 /** The PDF reader's right-click menu: the selected text, then the page. */
 export function pdfContextActions(
   context: { page: number; text: string },
   {
     imageActions,
+    paragraphText,
     pageLabel,
     find,
     openFile,
@@ -15,6 +15,8 @@ export function pdfContextActions(
     bookmarkPage,
   }: {
     imageActions?: MenuItem[];
+    /** The selection with the wrapped lines joined and the paragraphs kept. */
+    paragraphText: () => Promise<string>;
     pageLabel: (page: number) => string;
     /** Searches the document for the text. */
     find: (text: string) => void;
@@ -35,9 +37,9 @@ export function pdfContextActions(
           },
           {
             id: "copy-text-joined",
-            label: "改行なしでコピー",
+            label: "段落を保ってコピー",
             icon: "copy",
-            run: () => copyText(joinWrappedLines(context.text)),
+            run: () => paragraphText().then(copyText),
           },
           {
             id: "find-text",

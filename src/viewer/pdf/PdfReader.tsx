@@ -41,6 +41,11 @@ import { refit, zoomPresets, zoomSteps } from "./pdfZoom";
 import { loadError, PdfReadError } from "./pdfLoadError";
 import { pdfContextActions } from "./pdfContextMenu";
 import {
+  pdfParagraphText,
+  selectedPdfSpans,
+  type PdfSelectionPage,
+} from "./pdfParagraphCopy";
+import {
   encodePdfImage,
   pdfImageAt,
   pdfImageBase64,
@@ -91,6 +96,7 @@ export default function PdfReader({
     text: string;
     anchors: PdfTextAnchor[];
     range?: Range;
+    spans: PdfSelectionPage[];
     image?: { page: PDFPageProxy; item: PdfImage };
   }>();
   const pendingSelection = useRef<Range>(undefined);
@@ -951,6 +957,7 @@ export default function PdfReader({
             run: () => performImageAction(image, "import"),
           },
         ],
+        paragraphText: () => pdfParagraphText(context.spans, context.text),
         pageLabel: (page) => labels?.[page - 1] ?? String(page),
         find: (text) => {
           updateQuery(text);
@@ -1337,6 +1344,16 @@ export default function PdfReader({
                   text && selection?.rangeCount
                     ? selection.getRangeAt(0).cloneRange()
                     : undefined,
+                spans:
+                  text && selection?.rangeCount
+                    ? selectedPdfSpans(
+                        event.currentTarget,
+                        selection.getRangeAt(0),
+                        (number) =>
+                          engine.current?.viewer.getPageView(number - 1)
+                            ?.pdfPage,
+                      )
+                    : [],
               };
               setContext(next);
               const view =

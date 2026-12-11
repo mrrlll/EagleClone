@@ -742,22 +742,30 @@ await withApp(
       );
       await rightClick((next.l + next.r) / 2, (next.t + next.b) / 2);
       await context().waitForDisplayed();
-      await context().$("button=改行なしでコピー").click();
+      await context().$("button=段落を保ってコピー").click();
       await browser.waitUntil(
         async () =>
           (await browser.execute(() => window.getSelection().toString())) ===
           raw,
       );
-      const joined = await browser.execute(() => window.pdfCopied);
-      assert.ok(joined.includes("First") && joined.includes("In"), joined);
-      assert.doesNotMatch(joined, /[\r\n]/, `${label}: no line breaks`);
+      // A 12 pt line, then a 9 pt one: another paragraph, so the break
+      // stays (pdf-paragraph-copy covers the joining).
+      await browser.waitUntil(
+        async () =>
+          /First document page\nIn/.test(
+            await browser.execute(() => window.pdfCopied),
+          ),
+        {
+          timeoutMsg: `${label}: the break between the two lines stays`,
+        },
+      );
       await context().waitForExist({ reverse: true });
       // Right-clicking with nothing selected offers neither copy item.
       await browser.execute(() => window.getSelection().removeAllRanges());
       await rightClick((first.l + first.r) / 2, (first.t + first.b) / 2);
       await context().waitForDisplayed();
       assert.equal(
-        await context().$("button=改行なしでコピー").isExisting(),
+        await context().$("button=段落を保ってコピー").isExisting(),
         false,
       );
       assert.equal(await context().$("button=コピー").isExisting(), false);

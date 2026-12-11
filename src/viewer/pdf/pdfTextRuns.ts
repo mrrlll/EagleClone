@@ -1,3 +1,5 @@
+import type { PdfTextItem } from "./pdfParagraphs";
+
 /** Keep text-layer characters where the PDF draws them.
  *
  * PDF.js lays out each text item as one transparent span in a generic font
@@ -110,17 +112,18 @@ function isLowSurrogate(code: number) {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-type PdfTextItem = {
+type StreamedTextItem = {
   str: string;
   width: number;
   height: number;
   transform: number[];
   fontName: string;
+  hasEOL?: boolean;
   charOffsets?: number[];
 };
 
 type TextChunk = {
-  items: (PdfTextItem | { type: string; str?: undefined })[];
+  items: (StreamedTextItem | { type: string; id?: string; str?: undefined })[];
   styles: Record<string, { fontFamily: string; vertical?: boolean }>;
   lang?: string | null;
 };
@@ -131,6 +134,8 @@ type PageProxy = {
 
 /** Runs for each non-empty text item of a page, in text-layer order. */
 const pageRuns = new WeakMap<object, (TextRun[] | null)[]>();
+/** Position of each non-empty text item of a page, in text-layer order. */
+const pageItems = new WeakMap<object, PdfTextItem[]>();
 const wrapped = new WeakSet<object>();
 
 /** Work out the runs while PDF.js streams a page's text content. */
@@ -142,14 +147,37 @@ export function collectPageTextRuns<T extends object>(page: T): T {
   proxy.streamTextContent = (params) => {
     const styles: TextChunk["styles"] = {};
     const runs: (TextRun[] | null)[] = [];
+    const items: PdfTextItem[] = [];
+    const content: (string | undefined)[] = [];
     return stream(params).pipeThrough(
       new TransformStream<TextChunk, TextChunk>({
         transform(chunk, controller) {
           Object.assign(styles, chunk.styles);
           const measure = measurer(chunk.lang ?? "");
           for (const item of chunk.items) {
-            if (item.str === undefined || item.str === "") continue;
+            if (item.str === undefined) {
+              if (item.type === "endMarkedContent") content.pop();
+              else if (item.type.startsWith("beginMarkedContent"))
+                content.push(item.id || content.at(-1));
+              continue;
+            }
+            if (item.str === "") {
+              const last = items.at(-1);
+              if (item.hasEOL && last) last.eol = true;
+              continue;
+            }
             const style = styles[item.fontName];
+            items.push({
+              str: item.str,
+              transform: item.transform,
+              width: item.width,
+              height: item.height,
+              fontName: item.fontName,
+              vertical: !!style?.vertical,
+              eol: !!item.hasEOL,
+              offsets: item.charOffsets,
+              content: content.at(-1),
+            });
             const [, , c, d] = item.transform;
             runs.push(
               style
@@ -167,6 +195,7 @@ export function collectPageTextRuns<T extends object>(page: T): T {
         },
         flush() {
           pageRuns.set(page, runs);
+          pageItems.set(page, items);
         },
       }),
     );
@@ -174,12 +203,24 @@ export function collectPageTextRuns<T extends object>(page: T): T {
   return page;
 }
 
+/** The text items of the page's last streamed text content. */
+export function pdfPageTextItems(page: object) {
+  return pageItems.get(page);
+}
+
+/** The text-layer span of every non-empty text item, in order. PDF.js takes
+ * `role="presentation"` off a span that a link points to, but every one keeps
+ * its `--font-height`. */
+export function textLayerSpans(layer: HTMLElement) {
+  return layer.querySelectorAll<HTMLElement>('span[style*="--font-height"]');
+}
+
 /** Apply the collected runs to a rendered text layer. Spans that PDF.js
  * rewrote for search highlights are left alone. */
 export function applyPdfTextRuns(layer: HTMLElement, page: object) {
   const runs = pageRuns.get(page);
   if (!runs) return;
-  const divs = layer.querySelectorAll<HTMLElement>('span[role="presentation"]');
+  const divs = textLayerSpans(layer);
   if (divs.length !== runs.length) return;
   divs.forEach((div, index) => {
     const itemRuns = runs[index];

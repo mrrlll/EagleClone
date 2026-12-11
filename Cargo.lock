@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "catalog"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "csv",
@@ -1105,7 +1105,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "eagleclone"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "eagleclone-collector-host"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "catalog",

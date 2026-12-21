@@ -40,15 +40,18 @@ export async function copyText(
   if (!request.signal.aborted) await navigator.clipboard.writeText(value);
 }
 
-/** Reserve the current clipboard before awaiting PDF text work. The native
- * command verifies it again inside the OS clipboard lock before publishing. */
+/** Start before awaiting PDF text work. The native request is shared by all
+ * windows and includes a snapshot of the OS clipboard. */
 export async function copyPdfText(
   text: () => Promise<string>,
   request = beginClipboardWrite(),
 ): Promise<void> {
-  const sequence = await invoke("file_clipboard_sequence");
+  const nativeRequest = await invoke("begin_pdf_copy");
   if (request.signal.aborted) return;
   const value = await text();
   if (!request.signal.aborted)
-    await invoke("copy_pdf_text_if_current", { text: value, sequence });
+    await invoke("copy_pdf_text_if_current", {
+      text: value,
+      request: nativeRequest,
+    });
 }

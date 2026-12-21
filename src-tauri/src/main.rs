@@ -381,6 +381,7 @@ fn main() {
             app.manage(plugin_runtime::Runtime::new(&dir));
             app.manage(plugin_host::load(&dir, &cat)?);
             app.manage(cat);
+            app.manage(Arc::new(catalog::file_clipboard::PdfClipboard::default()));
             app.manage(jobs);
             app.manage(watcher);
             app.manage(tokio::sync::Mutex::new(()));
@@ -550,6 +551,7 @@ fn main() {
             write_file_clipboard,
             read_file_clipboard,
             file_clipboard_sequence,
+            begin_pdf_copy,
             copy_pdf_text_if_current,
             clear_file_cut,
             undo_file_paste,

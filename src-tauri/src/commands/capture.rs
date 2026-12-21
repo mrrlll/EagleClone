@@ -145,16 +145,14 @@ fn decode_pdf_image(encoded: &str) -> anyhow::Result<Vec<u8>> {
 #[tauri::command]
 pub(crate) async fn copy_pdf_image(
     window: tauri::WebviewWindow,
-    sequence: u32,
+    clipboard: State<'_, Arc<catalog::file_clipboard::PdfClipboard>>,
+    request: u32,
     encoded: String,
 ) -> Result<bool, AppError> {
     let owner = window.hwnd().map_err(command_error)?.0 as usize;
+    let clipboard = clipboard.inner().clone();
     Ok(tokio::task::spawn_blocking(move || {
-        catalog::file_clipboard::write_image_if_current(
-            owner,
-            sequence,
-            &decode_pdf_image(&encoded)?,
-        )
+        clipboard.write_image_if_current(owner, request, &decode_pdf_image(&encoded)?)
     })
     .await
     .map_err(command_error)??)

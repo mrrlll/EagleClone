@@ -84,17 +84,30 @@ pub(crate) fn file_clipboard_sequence() -> u32 {
     catalog::file_clipboard::sequence()
 }
 #[tauri::command]
+pub(crate) async fn begin_pdf_copy(
+    clipboard: State<'_, Arc<catalog::file_clipboard::PdfClipboard>>,
+) -> Result<u32, AppError> {
+    let clipboard = clipboard.inner().clone();
+    // Publishing can send a window message to the previous clipboard owner.
+    // Do not block the UI thread waiting for the publication's request lock.
+    Ok(tokio::task::spawn_blocking(move || clipboard.begin())
+        .await
+        .map_err(command_error)??)
+}
+#[tauri::command]
 pub(crate) async fn copy_pdf_text_if_current(
     window: tauri::WebviewWindow,
-    sequence: u32,
+    clipboard: State<'_, Arc<catalog::file_clipboard::PdfClipboard>>,
+    request: u32,
     text: String,
 ) -> Result<bool, AppError> {
     let owner = window.hwnd().map_err(command_error)?.0 as usize;
-    Ok(tokio::task::spawn_blocking(move || {
-        catalog::file_clipboard::write_text_if_current(owner, sequence, &text)
-    })
-    .await
-    .map_err(command_error)??)
+    let clipboard = clipboard.inner().clone();
+    Ok(
+        tokio::task::spawn_blocking(move || clipboard.write_text_if_current(owner, request, &text))
+            .await
+            .map_err(command_error)??,
+    )
 }
 #[tauri::command]
 pub(crate) async fn clear_file_cut(

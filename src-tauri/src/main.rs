@@ -434,6 +434,7 @@ fn main() {
             save_pdf_image,
             begin_pdf_html_export,
             append_pdf_html,
+            append_pdf_html_image,
             finish_pdf_html_export,
             reveal_pdf_image,
             recover_capture_imports,

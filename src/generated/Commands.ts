@@ -66,6 +66,7 @@ export type Commands = {
   annotation_layer: { args: { assetId: string; id: string }; result: AnnotationLayer; error: AppError };
   annotation_layers: { args: { assetId: string; offset: number }; result: AnnotationPage; error: AppError };
   append_pdf_html: { args: { id: string; chunk: string }; result: void; error: AppError };
+  append_pdf_html_image: { args: ArrayBuffer; result: void; error: AppError };
   apply_serial_relinks: { args: { revision: string }; result: SerialRelinkPreview; error: AppError };
   asset_collections: { args: { assetId: string }; result: Array<Collection>; error: AppError };
   asset_palette: { args: { id: string }; result: Array<PaletteColor>; error: AppError };

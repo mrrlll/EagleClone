@@ -151,10 +151,15 @@ pub fn generate(source: &str, folder: &Path) -> Result<String> {
             })?;
         }
         let mut args = vec![];
+        let mut binary = false;
         for arg in &function.sig.inputs {
             let FnArg::Typed(arg) = arg else {
                 bail!("コマンドのself引数は使用できません")
             };
+            if name(&arg.ty).as_deref() == Some("Request") {
+                binary = true;
+                continue;
+            }
             if name(&arg.ty).is_some_and(|n| {
                 matches!(
                     n.as_str(),
@@ -186,7 +191,10 @@ pub fn generate(source: &str, folder: &Path) -> Result<String> {
             }
             ReturnType::Type(_, ty) => (render(ty, &mut imports, folder)?, "never".into()),
         };
-        let args = if args.is_empty() {
+        let args = if binary {
+            ensure!(args.is_empty(), "バイナリIPCはJSON引数を指定できません");
+            "ArrayBuffer".into()
+        } else if args.is_empty() {
             "Record<string, never>".into()
         } else {
             format!("{{ {} }}", args.join("; "))

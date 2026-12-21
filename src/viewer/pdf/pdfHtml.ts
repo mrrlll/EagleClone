@@ -1,6 +1,8 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { invoke } from "../../ipc";
 import selectionScript from "./pdfHtmlSelection.js?raw";
+import preloadScript from "./pdfHtmlPreload.js?raw";
+import type { PdfHtmlMode } from "./pdfHtmlMode";
 import { joinLine } from "./joinWrappedLines";
 import { tagParagraphs } from "./pdfParagraphCopy";
 import {
@@ -19,13 +21,14 @@ function escapeText(text: string) {
     .replaceAll(">", "&gt;");
 }
 
-// The fixed script is the only script permitted by the document's CSP.
+// Only the two fixed scripts are permitted by the document's CSP.
 const selectionScriptHash = "LxAc8tEoTlZmIzqEeTiCbnvXfhFR/v3xZtJltfI/z3c=";
+const preloadScriptHash = "hvqa+j76DZ1yxLDSFdsRD8vwITXJzGOadGK7nmhNxik=";
 
 export function htmlHeader(name: string) {
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-${selectionScriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-${selectionScriptHash}' 'sha256-${preloadScriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeText(name)}</title>
 <style>
@@ -40,7 +43,8 @@ span[data-angle] span{position:relative;vertical-align:top;line-height:1}
 span::selection{background:rgba(44,126,246,.35);color:transparent}
 @media print{body{background:white}article{display:block;margin:0;break-after:page}article:last-child{break-after:auto}section{box-shadow:none}}
 </style>
-<script>${selectionScript.replaceAll("\r\n", "\n")}</script></head><body>`;
+<script>${selectionScript.replaceAll("\r\n", "\n")}</script>
+<script>${preloadScript.replaceAll("\r\n", "\n")}</script></head><body>`;
 }
 
 type Paragraph = ReturnType<typeof mappedPdfParagraphs>[number];
@@ -127,6 +131,8 @@ function textLayer(
         y: top + inline * sin - ascent * cos,
         angle,
         fontSize,
+        font: item.fontName,
+        vertical: item.vertical,
         width,
       };
     });
@@ -138,12 +144,13 @@ function textLayer(
   function renderLine({ text, glyphs }: Paragraph, start: number, end: number) {
     let origin: ReturnType<typeof runsForItem>[number] | undefined;
     let advance = 0;
-    let html = "";
+    let simple = true;
+    const fragments: { full: string; plain?: string }[] = [];
     for (let i = start; i < end; ) {
       const glyph = glyphs[i];
       if (!glyph) {
         const space = text[i++];
-        html += escapeText(space);
+        fragments.push({ full: escapeText(space) });
         if (origin) advance += measure(space) * origin.fontSize;
         continue;
       }
@@ -161,6 +168,15 @@ function textLayer(
       )) {
         if (!run.text) continue;
         origin ??= run;
+        // Merging text nodes can change shaping across fragment boundaries.
+        // Keep the original boxes for vertical, mixed-font and complex lines.
+        simple &&=
+          run.angle === 0 &&
+          !run.vertical &&
+          run.font === origin.font &&
+          run.fontSize === origin.fontSize &&
+          /^[\u0020-\u007e\u3000-\u30ff\u3400-\u9fff]+$/u.test(run.text) &&
+          !/[\u3099\u309a]/u.test(run.text);
         const cos = Math.cos(origin.angle);
         const sin = Math.sin(origin.angle);
         const x = run.x - origin.x;
@@ -170,14 +186,29 @@ function textLayer(
         const measured = measure(run.text) * run.fontSize;
         const characters = Array.from(graphemes.segment(run.text)).length;
         const spacing = (run.width - measured) / characters;
-        html += `<span style="font-size:${unit(run.fontSize)};letter-spacing:${unit(spacing)};margin-inline-start:${unit(inline - advance)};top:${unit(across)}">${escapeText(run.text)}</span>`;
+        const text = escapeText(run.text);
+        const letter = unit(spacing);
+        const margin = unit(inline - advance);
+        const top = unit(across);
+        fragments.push({
+          full: `<span style="font-size:${unit(run.fontSize)};letter-spacing:${letter};margin-inline-start:${margin};top:${top}">${text}</span>`,
+          plain: [letter, margin, top].every((value) => value === "0cqw")
+            ? text
+            : undefined,
+        });
         advance = inline + run.width;
       }
       i = next;
     }
+    const html = fragments
+      .map(({ full, plain }) => (simple ? (plain ?? full) : full))
+      .join("");
     if (!origin) return html;
     const angle = rounded(origin.angle);
-    return `<span data-angle="${angle}" style="--x:${unit(origin.x)};--y:${unit(origin.y)};--size:${unit(origin.fontSize)};--angle:${angle}rad">${html}</span>`;
+    const style = simple
+      ? `left:${unit(origin.x)};top:${unit(origin.y)};font-size:${unit(origin.fontSize)}`
+      : `--x:${unit(origin.x)};--y:${unit(origin.y)};--size:${unit(origin.fontSize)};--angle:${angle}rad`;
+    return `<span data-angle="${angle}" style="${style}">${html}</span>`;
   }
 
   return paragraphs
@@ -241,13 +272,10 @@ async function renderPage(
   try {
     await task.promise;
     signal.throwIfAborted();
-    const image = await new Promise<string>((resolve, reject) => {
+    const image = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob) => {
         if (!blob) return reject(new Error("ページを画像に変換できません。"));
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
+        resolve(blob);
       }, "image/png");
     });
     return { image, viewport };
@@ -264,6 +292,7 @@ export async function exportPdfHtml(
   signal: AbortSignal,
   progress: (page: number | null) => void,
   isCached: (page: number) => boolean,
+  mode: PdfHtmlMode,
 ) {
   const id = await invoke("begin_pdf_html_export", { assetId: asset.id });
   if (!id) return null;
@@ -276,6 +305,23 @@ export async function exportPdfHtml(
       const chunk = html.slice(start, end);
       await untilAborted(signal, () =>
         invoke("append_pdf_html", { id, chunk }),
+      );
+      start = end;
+    }
+  };
+  const writeImage = async (image: Blob) => {
+    for (let start = 0; start < image.size; ) {
+      const end = Math.min(start + 1024 * 1024, image.size);
+      const bytes = await untilAborted(signal, () =>
+        image.slice(start, end).arrayBuffer(),
+      );
+      await untilAborted(signal, () =>
+        invoke("append_pdf_html_image", bytes, {
+          headers: {
+            "x-pdf-export-id": id,
+            "x-pdf-image": end === image.size ? mode : "chunk",
+          },
+        }),
       );
       start = end;
     }
@@ -313,8 +359,10 @@ export async function exportPdfHtml(
       const { width, height } = viewport;
       const body = textLayer(layout, viewport, normalizeUnicode);
       await write(
-        `<article aria-label="${n}ページ"><section style="width:${rounded(width)}px;aspect-ratio:${width}/${height}"><img alt="" loading="lazy" src="${image}">`,
+        `<article aria-label="${n}ページ"><section style="width:${rounded(width)}px;aspect-ratio:${width}/${height}"><img alt="" loading="lazy" src="`,
       );
+      await writeImage(image);
+      await write('">');
       if (body) {
         await write(before + body);
         before = separator;

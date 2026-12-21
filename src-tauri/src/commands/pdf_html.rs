@@ -1,18 +1,24 @@
 use crate::{command_error, AppError, SharedCatalog};
 use anyhow::{ensure, Context, Result};
+use base64::{engine::general_purpose::STANDARD, write::EncoderWriter};
 use std::{
     collections::HashMap,
-    io::Write,
+    io::{BufWriter, Cursor, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{
+    ipc::{InvokeBody, Request},
+    AppHandle, Manager, State, WebviewWindow,
+};
 use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
 struct Export {
     file: NamedTempFile,
     destination: PathBuf,
+    png: Vec<u8>,
+    encoding: bool,
 }
 
 impl Export {
@@ -32,15 +38,143 @@ impl Export {
         Ok(Self {
             file: NamedTempFile::new_in(parent).context("一時ファイルを作成できません")?,
             destination,
+            png: Vec::new(),
+            encoding: false,
         })
     }
 
     fn finish(mut self) -> Result<String> {
+        ensure!(
+            self.png.is_empty() && !self.encoding,
+            "ページ画像が未完了です"
+        );
         self.file.flush()?;
         self.file
             .persist(&self.destination)
             .context("HTMLを保存できません")?;
         Ok(self.destination.to_string_lossy().into_owned())
+    }
+
+    fn receive_image(&mut self, bytes: &[u8], last: bool) -> Result<()> {
+        ensure!(!self.encoding, "ページ画像を圧縮しています");
+        let required = self.png.len() + bytes.len();
+        ensure!(required <= MAX_PNG, "ページ画像が大きすぎます");
+        if required > self.png.capacity() {
+            let capacity = required.max(self.png.capacity() * 2).min(MAX_PNG);
+            self.png.try_reserve_exact(capacity - self.png.len())?;
+        }
+        self.png.extend_from_slice(bytes);
+        self.encoding = last;
+        Ok(())
+    }
+}
+
+const IMAGE_CHUNK: usize = 1024 * 1024;
+// PNG can be slightly larger than raw pixels for noisy pages.
+const MAX_PNG: usize = 34 * 1024 * 1024;
+static ENCODER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+#[derive(Clone, Copy)]
+enum ImageMode {
+    Compact,
+    Fast,
+}
+
+fn read_png(bytes: &[u8]) -> Result<(png::Info<'static>, Vec<u8>)> {
+    let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info()?;
+    let info = reader.info();
+    ensure!(
+        info.width <= 8192 && info.height <= 8192
+            // The existing renderer rounds each side up to a whole pixel.
+            && u64::from(info.width) * u64::from(info.height) <= 8_020_000
+            && info.bit_depth == png::BitDepth::Eight
+            && matches!(info.color_type, png::ColorType::Rgb | png::ColorType::Rgba)
+            && !info.interlaced
+            && info.trns.is_none()
+            && info.animation_control.is_none(),
+        "再圧縮に未対応のPNGです"
+    );
+    let mut pixels = vec![0; reader.output_buffer_size().context("画像が大きすぎます")?];
+    reader.next_frame(&mut pixels)?;
+    reader.finish()?;
+    Ok((reader.info().clone(), pixels))
+}
+
+fn optimize_png(original: &[u8], mode: ImageMode) -> Result<(&'static str, Vec<u8>)> {
+    let (info, pixels) = read_png(original)?;
+    let mut encoded = Vec::new();
+    match mode {
+        ImageMode::Compact => {
+            // WebP defaults to sRGB. Preserve an explicit ICC profile byte for
+            // byte and keep PNG if its other color metadata cannot be mapped.
+            ensure!(
+                info.coding_independent_code_points.is_none()
+                    && info.mastering_display_color_volume.is_none()
+                    && info.content_light_level.is_none()
+                    && info.exif_metadata.is_none()
+                    && (info.icc_profile.is_some()
+                        || info.srgb.is_some()
+                        || (info.gama_chunk.is_none() && info.chrm_chunk.is_none())),
+                "色空間を保持できません"
+            );
+            let mut encoder = image_webp::WebPEncoder::new(&mut encoded);
+            if let Some(icc) = &info.icc_profile {
+                encoder.set_icc_profile(icc.to_vec());
+            }
+            let alpha = info.color_type == png::ColorType::Rgba;
+            let color = if alpha {
+                image_webp::ColorType::Rgba8
+            } else {
+                image_webp::ColorType::Rgb8
+            };
+            // WebPEncoder writes VP8L (lossless) exclusively.
+            encoder.encode(&pixels, info.width, info.height, color)?;
+            ensure!(encoded.len() < original.len(), "PNGの方が小さい画像です");
+            let mut decoder = image_webp::WebPDecoder::new(Cursor::new(&encoded))?;
+            ensure!(
+                !decoder.is_lossy()
+                    && decoder.dimensions() == (info.width, info.height)
+                    && decoder.has_alpha() == alpha
+                    && decoder.icc_profile()?.as_deref() == info.icc_profile.as_deref(),
+                "画像の属性が一致しません"
+            );
+            let mut decoded = vec![0; pixels.len()];
+            decoder.read_image(&mut decoded)?;
+            ensure!(decoded == pixels, "画像の画素が一致しません");
+            Ok(("webp", encoded))
+        }
+        ImageMode::Fast => {
+            let mut header = info.clone();
+            // The decoder reports the original chunks separately from the
+            // source values used by the encoder.
+            header.source_gamma = info.gama_chunk;
+            header.source_chromaticities = info.chrm_chunk;
+            let mut encoder = png::Encoder::with_info(&mut encoded, header)?;
+            encoder.set_compression(png::Compression::Fast);
+            let mut writer = encoder.write_header()?;
+            writer.write_image_data(&pixels)?;
+            writer.finish()?;
+            ensure!(
+                encoded.len() < original.len(),
+                "元のPNGの方が小さい画像です"
+            );
+            let (check, decoded) = read_png(&encoded)?;
+            ensure!(
+                decoded == pixels
+                    && (check.width, check.height, check.color_type)
+                        == (info.width, info.height, info.color_type)
+                    && check.icc_profile == info.icc_profile
+                    && check.srgb == info.srgb
+                    && check.gama_chunk == info.gama_chunk
+                    && check.chrm_chunk == info.chrm_chunk
+                    && check.coding_independent_code_points == info.coding_independent_code_points
+                    && check.mastering_display_color_volume == info.mastering_display_color_volume
+                    && check.content_light_level == info.content_light_level
+                    && check.exif_metadata == info.exif_metadata,
+                "再圧縮したPNGが元の画像と一致しません"
+            );
+            Ok(("png", encoded))
+        }
     }
 }
 
@@ -150,6 +284,89 @@ pub(crate) async fn append_pdf_html(
     .map_err(command_error)
 }
 
+// Binary IPC keeps the incoming page at its original PNG size. Only the
+// selected image is converted to base64, directly into the temporary HTML.
+#[tauri::command]
+pub(crate) async fn append_pdf_html_image(
+    window: WebviewWindow,
+    request: Request<'_>,
+) -> Result<(), AppError> {
+    let parse = || -> Result<_> {
+        let id = request
+            .headers()
+            .get("x-pdf-export-id")
+            .context("書き出しIDがありません")?
+            .to_str()?;
+        let mode = match request.headers().get("x-pdf-image").map(|v| v.as_bytes()) {
+            Some(b"chunk") => None,
+            Some(b"compact") => Some(ImageMode::Compact),
+            Some(b"fast") => Some(ImageMode::Fast),
+            _ => anyhow::bail!("画像の書き出し形式が不正です"),
+        };
+        let InvokeBody::Raw(bytes) = request.body() else {
+            anyhow::bail!("ページ画像がありません");
+        };
+        ensure!(
+            !bytes.is_empty() && bytes.len() <= IMAGE_CHUNK,
+            "画像チャンクが不正です"
+        );
+        Ok(((window.label().to_owned(), id.to_owned()), mode, bytes))
+    };
+    let (key, mode, bytes) = parse().map_err(command_error)?;
+    let state = window.state::<Arc<HtmlExports>>();
+    {
+        let mut exports = state
+            .0
+            .lock()
+            .map_err(|_| command_error(anyhow::anyhow!("保存中のデータを取得できません")))?;
+        let export = exports
+            .get_mut(&key)
+            .context("書き出しが終了しました")
+            .map_err(command_error)?;
+        export
+            .receive_image(bytes, mode.is_some())
+            .map_err(command_error)?;
+    }
+    let Some(mode) = mode else { return Ok(()) };
+    let permit = ENCODER.acquire().await.map_err(command_error)?;
+    let exports = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let _permit = permit;
+        let original = {
+            let mut active = exports
+                .0
+                .lock()
+                .map_err(|_| anyhow::anyhow!("保存中のデータを取得できません"))?;
+            let export = active.get_mut(&key).context("書き出しが終了しました")?;
+            std::mem::take(&mut export.png)
+        };
+        let optimized = optimize_png(&original, mode);
+        let (format, image) = match &optimized {
+            Ok((format, bytes)) => (*format, bytes.as_slice()),
+            Err(_) => ("png", original.as_slice()),
+        };
+        let mut active = exports
+            .0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("保存中のデータを取得できません"))?;
+        let export = active.get_mut(&key).context("書き出しが終了しました")?;
+        write!(export.file, "data:image/{format};base64,")?;
+        // Encode in blocks to avoid retaining another full-sized image buffer.
+        let mut buffered = BufWriter::with_capacity(64 * 1024, &mut export.file);
+        {
+            let mut base64 = EncoderWriter::new(&mut buffered, &STANDARD);
+            base64.write_all(image)?;
+            base64.finish()?;
+        }
+        buffered.flush()?;
+        export.encoding = false;
+        Ok(())
+    })
+    .await
+    .map_err(command_error)?
+    .map_err(command_error)
+}
+
 #[tauri::command]
 pub(crate) async fn finish_pdf_html_export(
     window: WebviewWindow,
@@ -178,6 +395,47 @@ pub(crate) async fn finish_pdf_html_export(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rgba_png(gamma: Option<f32>) -> Result<(Vec<u8>, Vec<u8>)> {
+        let pixels: Vec<_> = (0..128 * 64)
+            .flat_map(|i| [30, 80, 190, (i % 256) as u8])
+            .collect();
+        let mut input = Vec::new();
+        let mut encoder = png::Encoder::new(&mut input, 128, 64);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_compression(png::Compression::NoCompression);
+        if let Some(gamma) = gamma {
+            encoder.set_source_gamma(png::ScaledFloat::new(gamma));
+        }
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&pixels)?;
+        writer.finish()?;
+        Ok((input, pixels))
+    }
+
+    #[test]
+    fn both_modes_preserve_rgba_including_rgb_under_transparent_pixels() -> Result<()> {
+        let (input, pixels) = rgba_png(None)?;
+        let (format, webp) = optimize_png(&input, ImageMode::Compact)?;
+        assert_eq!(format, "webp");
+        let mut decoder = image_webp::WebPDecoder::new(Cursor::new(webp))?;
+        let mut rgba = vec![0; pixels.len()];
+        decoder.read_image(&mut rgba)?;
+        assert_eq!(rgba, pixels);
+        let (format, png) = optimize_png(&input, ImageMode::Fast)?;
+        assert_eq!(format, "png");
+        assert_eq!(read_png(&png)?.1, pixels);
+        Ok(())
+    }
+
+    #[test]
+    fn non_srgb_png_uses_original_for_webp_and_keeps_gamma_in_fast_mode() -> Result<()> {
+        let (input, _) = rgba_png(Some(0.75))?;
+        assert!(optimize_png(&input, ImageMode::Compact).is_err());
+        let (_, png) = optimize_png(&input, ImageMode::Fast)?;
+        assert_eq!(read_png(&png)?.0.gama_chunk, read_png(&input)?.0.gama_chunk);
+        Ok(())
+    }
 
     #[test]
     fn cancellation_preserves_existing_file_and_only_html_can_be_written() -> Result<()> {

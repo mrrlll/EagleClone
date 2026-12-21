@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { stat } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { withApp } from "./support/app.mjs";
 import { readingPdf } from "./support/reading-pdf.mjs";
@@ -13,6 +14,8 @@ await withApp(
   async (app) => {
     let { browser } = app;
     const { run } = app;
+    const [original] = app.files.keys();
+    const originalModified = (await stat(original)).mtimeMs;
     await app.waitTiles(1);
     await browser.$(".tile").doubleClick();
     let pdf = browser.$(".pdf-reader");
@@ -187,6 +190,10 @@ await withApp(
     await hover(3, "深淵");
     assert.match(await bubble().getText(), /しんえん.*原文のルビ候補/s);
     await closeBubble();
+    await goPage(4);
+    await hover(4, "深淵");
+    assert.match(await bubble().getText(), /しんえん.*原文のルビ候補/s);
+    await closeBubble();
     await goPage(2);
     await hover(2, "小鳥");
     await bubble().$("button=範囲を調整").click();
@@ -213,18 +220,39 @@ await withApp(
       (await dictionary.getText()).includes("たかなし"),
     );
     await browser.saveScreenshot(join(run, "pdf-reading-dictionary.png"));
+    const remoteResources = await browser.execute(() =>
+      performance
+        .getEntriesByType("resource")
+        .map(({ name }) => new URL(name))
+        .filter(
+          ({ protocol, hostname }) =>
+            /^https?:$/.test(protocol) &&
+            hostname !== "localhost" &&
+            !hostname.endsWith(".localhost"),
+        )
+        .map(({ origin }) => origin),
+    );
+    assert.deepEqual(remoteResources, []);
+    assert.equal((await stat(original)).mtimeMs, originalModified);
     browser = await app.restart();
     pdf = browser.$(".pdf-reader");
     dictionary = pdf.$(".pdf-dictionary");
     await app.waitTiles(1);
     await browser.$(".tile").doubleClick();
     await pdf.waitForDisplayed();
+    const reopenedPanel = pdf.$('button[aria-label="PDFのパネル"]');
+    await reopenedPanel.waitForEnabled({ timeout: 30000 });
+    if ((await reopenedPanel.getAttribute("aria-pressed")) !== "true")
+      await reopenedPanel.click();
+    await pdf.$("button=辞書").click();
+    await dictionary.waitForDisplayed();
     await browser.waitUntil(async () =>
       (await dictionary.getText()).includes("たかなし"),
     );
     app.check(
-      "全ページ調査、タグなしルビ、範囲調整、PDF内の別ページへの辞書適用と再起動後の保持",
+      "全ページ調査、横書き・縦書きのタグなしルビ、範囲調整、PDF内の別ページへの辞書適用と再起動後の保持",
     );
+    app.check("WebViewのリソース取得先はローカル。元PDFの更新日時は不変");
     app.check(
       `元ルビ、個別修正、別ページの読み、RTだけ・部分選択、送り仮名付きコピー。Altから表示まで ${warmup}/${localMs}/${remoteMs} ms (WebDriver含む)`,
     );

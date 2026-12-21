@@ -64,6 +64,30 @@ function candidateResult(
     : { start, end, candidates };
 }
 
+/** NFC may join multiple UTF-16 units. Keep the original glyph boundaries. */
+function comparisonText(text: string) {
+  const normalized = text.normalize("NFC");
+  if (normalized === text)
+    return {
+      text,
+      original: (index: number) => index,
+      comparable: (index: number) => index,
+    };
+  const toOriginal = new Map([[0, 0]]);
+  const toComparable = new Map([[0, 0]]);
+  let end = 0;
+  for (const { index, segment } of graphemes.segment(text)) {
+    end += segment.normalize("NFC").length;
+    toOriginal.set(end, index + segment.length);
+    toComparable.set(index + segment.length, end);
+  }
+  return {
+    text: normalized,
+    original: (index: number) => toOriginal.get(index),
+    comparable: (index: number) => toComparable.get(index),
+  };
+}
+
 export async function resolveReadings(
   row: ReadingParagraph,
   page: number,
@@ -74,6 +98,7 @@ export async function resolveReadings(
 ): Promise<ResolvedReading[]> {
   const out: ResolvedReading[] = [];
   const { text } = row;
+  const comparison = comparisonText(text);
   const append = (spans: ResolvedReading[]) => {
     spans.sort((a, b) => a.start - b.start || b.end - a.end);
     for (const span of spans)
@@ -83,12 +108,15 @@ export async function resolveReadings(
   const substitutions = await Promise.all(
     local.map(async (entry) => {
       const start = entry.position!.start - offset;
-      const end = start + entry.surface.length;
+      const comparableStart = comparison.comparable(start);
       if (
         start < 0 ||
-        text.slice(start, end).normalize("NFC") !== entry.surface
+        comparableStart === undefined ||
+        !comparison.text.startsWith(entry.surface, comparableStart)
       )
         return null;
+      const end = comparison.original(comparableStart + entry.surface.length);
+      if (end === undefined || end > text.length) return null;
       const position = await readingPosition(page, offset, text, start, end);
       if (position.context !== entry.position!.context) return null;
       return { start, end, reading: entry.reading };
@@ -134,28 +162,29 @@ export async function resolveReadings(
     members.push(entry);
     manual.set(entry.surface, members);
   }
-  const spans = tokens.length ? tokens : wordSpans(text);
+  // The higher-priority sources must pick the same ranges before and after the
+  // analyzer is ready. Only inferred readings depend on analyzer boundaries.
+  const spans = wordSpans(text);
   const starts = new Set(spans.map(({ start }) => start));
   const ends = new Set(spans.map(({ end }) => end));
-  const fallback = wordSpans(text);
-  const fallbackStarts = new Set(fallback.map(({ start }) => start));
-  const fallbackEnds = new Set(fallback.map(({ end }) => end));
   const manualMatches: ResolvedReading[] = [];
   for (const [surface, entries] of manual) {
-    if (!han.test(surface)) continue;
     const preferred = entries.find((entry) => entry.preferred);
     const candidates = (preferred ? [preferred] : entries).map(
       ({ reading }) => ({ reading, source: "このPDFの辞書" }),
     );
     for (
-      let start = text.indexOf(surface);
-      start !== -1;
-      start = text.indexOf(surface, start + 1)
+      let comparableStart = comparison.text.indexOf(surface);
+      comparableStart !== -1;
+      comparableStart = comparison.text.indexOf(surface, comparableStart + 1)
     ) {
-      const end = start + surface.length;
+      const start = comparison.original(comparableStart);
+      const end = comparison.original(comparableStart + surface.length);
       if (
-        (starts.has(start) && ends.has(end)) ||
-        (fallbackStarts.has(start) && fallbackEnds.has(end))
+        start !== undefined &&
+        end !== undefined &&
+        starts.has(start) &&
+        ends.has(end)
       )
         manualMatches.push(candidateResult({ start, end }, candidates));
     }
@@ -200,7 +229,6 @@ export async function resolveReadings(
 /** Find all alignments of the printed kana in the reading. Insert only if
  * one alignment leaves a nonempty reading for every kanji group. */
 export function withFurigana(surface: string, reading: string) {
-  if (!han.test(surface)) return surface;
   const whole = `${surface}（${reading}）`;
   const parts = Array.from(
     graphemes.segment(surface),

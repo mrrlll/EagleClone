@@ -109,6 +109,31 @@ describe("PDFの読み", () => {
     ).toEqual([]);
   });
 
+  it("NFCで照合し、推定の分割に関係なく手動範囲を保つ", async () => {
+    const text = row("か\u3099ま");
+    const term = { ...entry("ガマ"), surface: "がま" };
+    const first = await resolveReadings(text, 1, 0, [term], []);
+    const next = await resolveReadings(
+      text,
+      1,
+      0,
+      [term],
+      [],
+      [{ start: 0, end: 1, reading: null, ambiguous: true }],
+    );
+    expect(first).toEqual([
+      { start: 0, end: 3, reading: "ガマ", source: "このPDFの辞書" },
+    ]);
+    expect(next).toEqual(first);
+    expect(withFurigana("がま", "ガマ")).toBe("がま（ガマ）");
+    const position = await readingPosition(1, 0, text.text, 0, 3);
+    expect(
+      await resolveReadings(text, 1, 0, [{ ...term, position }], []),
+    ).toMatchObject([
+      { start: 0, end: 3, reading: "ガマ", source: "ここだけの修正" },
+    ]);
+  });
+
   it("送り仮名と括弧を保持する", () => {
     expect(withFurigana("読む", "よむ")).toBe("読（よ）む");
     expect(withFurigana("取り戻す", "とりもどす")).toBe(

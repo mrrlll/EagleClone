@@ -374,6 +374,7 @@ impl Catalog {
                 .await?;
             crate::annotations::transfer(&mut tx, &current.id, &original.id).await?;
             crate::pdf_bookmarks::transfer(&mut tx, &current.id, &original.id).await?;
+            crate::pdf_readings::transfer(&mut tx, &current.id, &original.id).await?;
             crate::collector::transfer(&mut tx, &current.id, &original.id).await?;
             sqlx::query("DELETE FROM assets WHERE id=?")
                 .bind(&current.id)

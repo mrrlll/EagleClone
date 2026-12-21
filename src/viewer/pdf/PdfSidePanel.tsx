@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { ColumnResizer } from "../../ui/ColumnResizer";
 import { PdfOutline, type OutlineEntry } from "./PdfOutline";
@@ -23,6 +23,7 @@ export function PdfSidePanel({
   onDestination,
   onPage,
   bookmarks,
+  readings,
 }: {
   id: string;
   panel: Panel;
@@ -38,6 +39,7 @@ export function PdfSidePanel({
   onDestination: ComponentProps<typeof PdfOutline>["onNavigate"];
   onPage: (page: number) => void;
   bookmarks: ComponentProps<typeof PdfBookmarks>;
+  readings: ReactNode;
 }) {
   return (
     <>
@@ -51,6 +53,7 @@ export function PdfSidePanel({
             { id: "thumbnails", label: "サムネイル" },
             { id: "outline", label: "アウトライン" },
             { id: "bookmarks", label: "ブックマーク" },
+            { id: "readings", label: "辞書" },
           ]}
           buttonType="button"
           idPrefix={id}
@@ -72,6 +75,8 @@ export function PdfSidePanel({
             />
           ) : tab === "bookmarks" ? (
             <PdfBookmarks {...bookmarks} />
+          ) : tab === "readings" ? (
+            readings
           ) : (
             <PdfThumbnails
               key={rotation}

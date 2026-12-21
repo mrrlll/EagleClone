@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use std::{os::windows::ffi::OsStrExt, path::PathBuf};
+use std::{os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex};
 use windows_sys::Win32::{
     Foundation::{GlobalFree, HGLOBAL, HWND},
     System::{DataExchange::*, Memory::*},
@@ -173,38 +173,163 @@ pub fn clear_cut(owner: usize, expected: u32) -> Result<()> {
     Ok(())
 }
 
-/// Publish both lossless PNG and a Windows bitmap for applications that expect CF_DIBV5.
-pub fn write_image(owner: usize, png: &[u8]) -> Result<()> {
-    let pixels =
-        crate::capture::decode_clipboard(png, crate::capture::ClipboardFormat::Png)?.into_rgba8();
-    let (width, height) = pixels.dimensions();
-    let mut dib = vec![0; 124];
-    dib[0..4].copy_from_slice(&124_u32.to_le_bytes());
-    dib[4..8].copy_from_slice(&width.to_le_bytes());
-    dib[8..12].copy_from_slice(&(-(height as i32)).to_le_bytes());
-    dib[12..14].copy_from_slice(&1_u16.to_le_bytes());
-    dib[14..16].copy_from_slice(&32_u16.to_le_bytes());
-    dib[16..20].copy_from_slice(&3_u32.to_le_bytes()); // BI_BITFIELDS
-    dib[20..24].copy_from_slice(&(width * height * 4).to_le_bytes());
-    dib[40..44].copy_from_slice(&0x00ff0000_u32.to_le_bytes());
-    dib[44..48].copy_from_slice(&0x0000ff00_u32.to_le_bytes());
-    dib[48..52].copy_from_slice(&0x000000ff_u32.to_le_bytes());
-    dib[52..56].copy_from_slice(&0xff000000_u32.to_le_bytes());
-    dib[56..60].copy_from_slice(&0x73524742_u32.to_le_bytes()); // LCS_sRGB
-    dib[108..112].copy_from_slice(&4_u32.to_le_bytes()); // LCS_GM_IMAGES
-    dib.reserve_exact(pixels.len());
-    for pixel in pixels.chunks_exact(4) {
-        dib.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+/// Orders deferred PDF clipboard writes across this application's windows.
+#[derive(Default)]
+pub struct PdfClipboard {
+    pending: Mutex<PendingPdfCopy>,
+}
+
+#[derive(Default)]
+struct PendingPdfCopy {
+    request: u32,
+    sequence: Option<u32>,
+}
+
+impl PdfClipboard {
+    pub fn begin(&self) -> Result<u32> {
+        self.begin_with(sequence)
     }
-    let bitmap = ClipboardMemory::new(&dib)?;
-    let encoded = ClipboardMemory::new(png)?;
-    let png_format = registered("PNG");
-    ensure!(png_format != 0, "クリップボード形式を登録できません");
-    let _guard = OpenClipboardGuard::open(owner)?;
-    ensure!(
-        unsafe { EmptyClipboard() } != 0,
-        "クリップボードに書き込めません"
-    );
-    encoded.publish(png_format)?;
-    bitmap.publish(17) // CF_DIBV5
+
+    fn begin_with(&self, snapshot: impl FnOnce() -> u32) -> Result<u32> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| anyhow::anyhow!("コピーの順序を確認できません"))?;
+        pending.request = pending.request.checked_add(1).ok_or_else(|| {
+            anyhow::anyhow!("コピー要求の上限に達しました。アプリを開き直してください")
+        })?;
+        pending.sequence = Some(snapshot());
+        Ok(pending.request)
+    }
+
+    // The OS clipboard is already locked. Keep the request lock through the
+    // sequence check and publication so a new request cannot slip in between.
+    fn publish_current(
+        &self,
+        request: u32,
+        current_sequence: impl FnOnce() -> u32,
+        publish: impl FnOnce() -> Result<()>,
+    ) -> Result<bool> {
+        let mut pending = self
+            .pending
+            .lock()
+            .map_err(|_| anyhow::anyhow!("コピーの順序を確認できません"))?;
+        if request != pending.request {
+            return Ok(false);
+        }
+        let Some(expected) = pending.sequence.take() else {
+            return Ok(false);
+        };
+        if expected == 0 || current_sequence() != expected {
+            return Ok(false);
+        }
+        publish()?;
+        Ok(true)
+    }
+
+    pub fn write_text_if_current(&self, owner: usize, request: u32, text: &str) -> Result<bool> {
+        const CF_UNICODETEXT: u32 = 13;
+        let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+        let bytes: Vec<u8> = text
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let _clipboard = OpenClipboardGuard::open(owner)?;
+        self.publish_current(request, sequence, || {
+            let memory = ClipboardMemory::new(&bytes)?;
+            ensure!(
+                unsafe { EmptyClipboard() } != 0,
+                "クリップボードを空にできません"
+            );
+            memory.publish(CF_UNICODETEXT)
+        })
+    }
+
+    /// Publish both lossless PNG and a Windows bitmap for applications that expect CF_DIBV5.
+    pub fn write_image_if_current(&self, owner: usize, request: u32, png: &[u8]) -> Result<bool> {
+        let pixels = crate::capture::decode_clipboard(png, crate::capture::ClipboardFormat::Png)?
+            .into_rgba8();
+        let (width, height) = pixels.dimensions();
+        let mut dib = vec![0; 124];
+        dib[0..4].copy_from_slice(&124_u32.to_le_bytes());
+        dib[4..8].copy_from_slice(&width.to_le_bytes());
+        dib[8..12].copy_from_slice(&(-(height as i32)).to_le_bytes());
+        dib[12..14].copy_from_slice(&1_u16.to_le_bytes());
+        dib[14..16].copy_from_slice(&32_u16.to_le_bytes());
+        dib[16..20].copy_from_slice(&3_u32.to_le_bytes()); // BI_BITFIELDS
+        dib[20..24].copy_from_slice(&(width * height * 4).to_le_bytes());
+        dib[40..44].copy_from_slice(&0x00ff0000_u32.to_le_bytes());
+        dib[44..48].copy_from_slice(&0x0000ff00_u32.to_le_bytes());
+        dib[48..52].copy_from_slice(&0x000000ff_u32.to_le_bytes());
+        dib[52..56].copy_from_slice(&0xff000000_u32.to_le_bytes());
+        dib[56..60].copy_from_slice(&0x73524742_u32.to_le_bytes()); // LCS_sRGB
+        dib[108..112].copy_from_slice(&4_u32.to_le_bytes()); // LCS_GM_IMAGES
+        dib.reserve_exact(pixels.len());
+        for pixel in pixels.chunks_exact(4) {
+            dib.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+        }
+        let bitmap = ClipboardMemory::new(&dib)?;
+        let encoded = ClipboardMemory::new(png)?;
+        let png_format = registered("PNG");
+        ensure!(png_format != 0, "クリップボード形式を登録できません");
+        let _guard = OpenClipboardGuard::open(owner)?;
+        self.publish_current(request, sequence, || {
+            ensure!(
+                unsafe { EmptyClipboard() } != 0,
+                "クリップボードに書き込めません"
+            );
+            encoded.publish(png_format)?;
+            bitmap.publish(17) // CF_DIBV5
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn later_pdf_copy_wins_in_either_completion_order() -> Result<()> {
+        for newer_finishes_first in [false, true] {
+            let clipboard = PdfClipboard::default();
+            let os_sequence = Cell::new(1);
+            let pasted = Cell::new("original");
+            let older = clipboard.begin_with(|| os_sequence.get())?;
+            let newer = clipboard.begin_with(|| os_sequence.get())?;
+            let mut results = [(older, "A"), (newer, "B")];
+            if newer_finishes_first {
+                results.reverse();
+            }
+            for (request, text) in results {
+                let published = clipboard.publish_current(
+                    request,
+                    || os_sequence.get(),
+                    || {
+                        assert!(clipboard.pending.try_lock().is_err());
+                        pasted.set(text);
+                        os_sequence.set(os_sequence.get() + 1);
+                        Ok(())
+                    },
+                )?;
+                assert_eq!(published, request == newer);
+            }
+            assert_eq!(pasted.get(), "B");
+            assert_eq!(os_sequence.get(), 2);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_external_update_invalidates_the_current_pdf_copy() -> Result<()> {
+        let clipboard = PdfClipboard::default();
+        let request = clipboard.begin_with(|| 12)?;
+        assert!(!clipboard.publish_current(
+            request,
+            || 13,
+            || panic!("would overwrite clipboard")
+        )?);
+        assert!(!clipboard.publish_current(request, || 12, || panic!("would reuse a request"))?);
+        Ok(())
+    }
 }

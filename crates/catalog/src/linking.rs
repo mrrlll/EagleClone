@@ -257,6 +257,7 @@ impl Catalog {
             };
             crate::annotations::transfer(&mut tx, &new_id, &old_id).await?;
             crate::pdf_bookmarks::transfer(&mut tx, &new_id, &old_id).await?;
+            crate::pdf_readings::transfer(&mut tx, &new_id, &old_id).await?;
             let previous_captures: Vec<String> = if previous_exists {
                 sqlx::query_scalar("SELECT id FROM collector_imports WHERE asset_id=?")
                     .bind(&old_id)

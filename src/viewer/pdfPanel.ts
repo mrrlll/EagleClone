@@ -1,6 +1,6 @@
 import { readLocal, writeLocal } from "../persist";
 
-export type PdfPanelTab = "outline" | "thumbnails" | "bookmarks";
+export type PdfPanelTab = "outline" | "thumbnails" | "bookmarks" | "readings";
 
 type Preferences = {
   open?: boolean;
@@ -20,7 +20,8 @@ export function readPdfPanel(): Preferences {
         tab:
           saved?.tab === "outline" ||
           saved?.tab === "thumbnails" ||
-          saved?.tab === "bookmarks"
+          saved?.tab === "bookmarks" ||
+          saved?.tab === "readings"
             ? saved.tab
             : undefined,
         width:

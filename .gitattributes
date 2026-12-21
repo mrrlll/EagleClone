@@ -2,3 +2,6 @@
 src/generated/** text eol=lf
 # pnpm のパッチ。CRLF に変わると pdfjs-dist に当たらなくなるので、LF に固定する
 patches/*.patch text eol=lf
+
+# 生成した辞書索引のハッシュを改行変換で変えない
+crates/catalog/pdf-readings/ambiguous-ipadic.txt text eol=lf linguist-generated=true

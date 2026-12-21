@@ -30,6 +30,7 @@ mod naming;
 pub mod navigation;
 pub mod operations;
 pub mod pdf_bookmarks;
+pub mod pdf_readings;
 pub mod plugin_files;
 pub mod plugins;
 pub mod preferences;

@@ -1,6 +1,7 @@
 // The PDF reader in the real app: it opens in the centre pane without
 // disturbing the side panes, with outline, text selection, search and page
 // navigation, and Esc, the sidebar or the back button return to the list.
+import { afterPdfClipboardWrite } from "./support/pdf-clipboard.mjs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { outlinedPdf, studies, withApp } from "./support/app.mjs";
@@ -742,22 +743,20 @@ await withApp(
       );
       await rightClick((next.l + next.r) / 2, (next.t + next.b) / 2);
       await context().waitForDisplayed();
-      await context().$("button=段落を保ってコピー").click();
-      await browser.waitUntil(
-        async () =>
-          (await browser.execute(() => window.getSelection().toString())) ===
-          raw,
-      );
+      const copied = await afterPdfClipboardWrite(app, async () => {
+        await context().$("button=段落を保ってコピー").click();
+        await browser.waitUntil(
+          async () =>
+            (await browser.execute(() => window.getSelection().toString())) ===
+            raw,
+        );
+      });
       // A 12 pt line, then a 9 pt one: another paragraph, so the break
       // stays (pdf-paragraph-copy covers the joining).
-      await browser.waitUntil(
-        async () =>
-          /First document page\nIn/.test(
-            await browser.execute(() => window.pdfCopied),
-          ),
-        {
-          timeoutMsg: `${label}: the break between the two lines stays`,
-        },
+      assert.match(
+        copied,
+        /First document page\nIn/,
+        `${label}: the break between the two lines stays`,
       );
       await context().waitForExist({ reverse: true });
       // Right-clicking with nothing selected offers neither copy item.

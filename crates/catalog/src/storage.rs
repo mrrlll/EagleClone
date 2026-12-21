@@ -518,6 +518,24 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         .await?;
         tx.commit().await?;
     }
+    if version < 25 {
+        let mut tx = db.begin().await?;
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS pdf_readings(
+                asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                version TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                entries TEXT NOT NULL,
+                PRIMARY KEY(asset_id,version)
+             );
+             CREATE TRIGGER IF NOT EXISTS pdf_readings_purge AFTER UPDATE OF purged ON assets
+             WHEN new.purged=1 AND old.purged=0 BEGIN
+                DELETE FROM pdf_readings WHERE asset_id=new.id;
+             END;
+             PRAGMA user_version=25;",
+        ).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

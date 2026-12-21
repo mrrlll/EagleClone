@@ -67,7 +67,7 @@ async fn migrates_v23_and_persists_bookmark_crud_in_page_order() -> Result<()> {
         sqlx::query_scalar::<_, i64>("PRAGMA user_version")
             .fetch_one(&cat.db)
             .await?,
-        24
+        25
     );
     assert_eq!(cat.asset(&asset_id).await?.name, "document.pdf");
     let anchor = PdfTextAnchor {
@@ -193,5 +193,73 @@ async fn keeps_bookmarks_after_rename_move_and_relink() -> Result<()> {
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].id, original.id);
     assert_eq!(list[1].id, second.id);
+    Ok(())
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn relinks_reading_dictionaries_and_drops_conflicting_defaults() -> Result<()> {
+    use catalog::operations::{OperationRequest, OperationState};
+    use catalog::pdf_readings::PdfReadingEntry;
+
+    let (folder, _, cat, original) = fixture().await?;
+    let replacement = folder.path().join("replacement.pdf");
+    let other = register(&cat, &replacement).await?;
+    for (asset, reading) in [(&original, "しんえん"), (&other, "アビス")] {
+        let source = cat.pdf_reading_source(asset).await?;
+        let first = cat.pdf_reading_dictionary(asset, &source, true).await?;
+        cat.save_pdf_reading_dictionary(
+            asset,
+            &source,
+            first.version.as_deref().unwrap(),
+            0,
+            vec![PdfReadingEntry {
+                id: uuid::Uuid::new_v4().to_string(),
+                surface: "深淵".into(),
+                reading: reading.into(),
+                position: None,
+                preferred: true,
+            }],
+        )
+        .await?;
+    }
+    let old = cat.asset(&original).await?;
+    std::fs::rename(&old.path, folder.path().join("moved-away.pdf"))?;
+    let operation = cat
+        .plan_operation(OperationRequest::Relink {
+            asset_id: original.clone(),
+            path: replacement.to_string_lossy().into(),
+        })
+        .await?;
+    assert_eq!(
+        cat.execute_operation(&operation.id).await?.state,
+        OperationState::Completed
+    );
+    let source = cat.pdf_reading_source(&original).await?;
+    let loaded = cat
+        .pdf_reading_dictionary(&original, &source, false)
+        .await?;
+    assert_eq!(loaded.entries.len(), 2);
+    assert!(loaded.entries.iter().all(|entry| !entry.preferred));
+
+    let selection = || Selection::Ids {
+        ids: vec![original.clone()],
+    };
+    cat.trash_selection(selection()).await?;
+    cat.restore_selection(selection()).await?;
+    assert_eq!(
+        cat.pdf_reading_dictionary(&original, &source, false)
+            .await?
+            .entries
+            .len(),
+        2
+    );
+    cat.trash_selection(selection()).await?;
+    assert_eq!(cat.purge_selection(selection()).await?, 1);
+    assert!(cat
+        .pdf_reading_dictionary(&original, &source, false)
+        .await?
+        .entries
+        .is_empty());
     Ok(())
 }

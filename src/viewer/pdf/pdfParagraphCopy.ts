@@ -12,6 +12,8 @@ export type PdfSelectionPage = {
   page: PageProxy;
   /** Number of text-layer spans, to check them against the text items. */
   count: number;
+  number: number;
+  matches: boolean;
   /** Selected UTF-16 range [from, to) of each text-layer span, by index. */
   selected: Map<number, [number, number]>;
 };
@@ -48,8 +50,21 @@ export function selectedPdfSpans(
       const to = from + part.toString().length;
       if (to > from) selected.set(index, [from, to]);
     });
-    if (selected.size)
-      pages.push({ page: page as PageProxy, count: spans.length, selected });
+    if (selected.size) {
+      const items = pdfPageTextItems(page);
+      const matches =
+        items?.length === spans.length &&
+        Array.from(spans).every(
+          (span, index) => span.textContent === items[index].str,
+        );
+      pages.push({
+        page: page as PageProxy,
+        count: spans.length,
+        number,
+        matches,
+        selected,
+      });
+    }
   }
   return pages;
 }
@@ -78,10 +93,13 @@ const inline = new Set([
 ]);
 
 /** Paragraph number of each marked-content id, from the page's tags. */
-async function tagParagraphs(page: PageProxy) {
-  const tree = await page.getStructTree().catch(() => null);
+export async function tagParagraphs(
+  page: PageProxy,
+  tree = page.getStructTree().catch(() => null),
+) {
+  const structure = await tree;
   const map = new Map<string, number>();
-  if (!tree) return map;
+  if (!structure) return map;
   let count = 0;
   const visit = (node: StructTreeNode, paragraph: number | undefined) => {
     const own = inline.has(node.role) ? paragraph : count++;
@@ -94,7 +112,7 @@ async function tagParagraphs(page: PageProxy) {
         map.set((child as StructTreeContent).id, own);
     }
   };
-  for (const child of tree.children)
+  for (const child of structure.children)
     if ("role" in child) visit(child, undefined);
   return map;
 }

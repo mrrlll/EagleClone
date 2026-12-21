@@ -1,5 +1,5 @@
 import type { MenuItem } from "../../ui/ContextMenu";
-import { copyText } from "../../clipboard";
+import { copyPdfText, copyText } from "../../clipboard";
 
 /** The PDF reader's right-click menu: the selected text, then the page. */
 export function pdfContextActions(
@@ -7,6 +7,8 @@ export function pdfContextActions(
   {
     imageActions,
     paragraphText,
+    readingCopy,
+    registerReading,
     pageLabel,
     find,
     openFile,
@@ -17,6 +19,8 @@ export function pdfContextActions(
     imageActions?: MenuItem[];
     /** The selection with the wrapped lines joined and the paragraphs kept. */
     paragraphText: () => Promise<string>;
+    readingCopy?: () => Promise<void>;
+    registerReading?: () => Promise<void>;
     pageLabel: (page: number) => string;
     /** Searches the document for the text. */
     find: (text: string) => void;
@@ -39,8 +43,27 @@ export function pdfContextActions(
             id: "copy-text-joined",
             label: "段落を保ってコピー",
             icon: "copy",
-            run: () => paragraphText().then(copyText),
+            run: () => copyPdfText(paragraphText),
           },
+          ...(readingCopy
+            ? [
+                {
+                  id: "copy-text-readings",
+                  label: "ふりがな付きでコピー",
+                  icon: "copy" as const,
+                  run: readingCopy,
+                },
+              ]
+            : []),
+          ...(registerReading
+            ? [
+                {
+                  id: "register-reading",
+                  label: "選択範囲の読みを登録",
+                  run: registerReading,
+                },
+              ]
+            : []),
           {
             id: "find-text",
             label: "この語で文書内を検索",

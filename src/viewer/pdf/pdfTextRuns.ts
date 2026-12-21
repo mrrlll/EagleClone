@@ -145,6 +145,19 @@ export function collectPageTextRuns<T extends object>(page: T): T {
   const proxy = page as unknown as PageProxy;
   const stream = proxy.streamTextContent.bind(proxy);
   proxy.streamTextContent = (params) => {
+    const options = params as
+      | {
+          includeMarkedContent?: boolean;
+          disableNormalization?: boolean;
+          readingScan?: boolean;
+        }
+      | undefined;
+    if (
+      options?.readingScan ||
+      !options?.includeMarkedContent ||
+      !options.disableNormalization
+    )
+      return stream(params);
     const styles: TextChunk["styles"] = {};
     const runs: (TextRun[] | null)[] = [];
     const items: PdfTextItem[] = [];
@@ -154,30 +167,8 @@ export function collectPageTextRuns<T extends object>(page: T): T {
         transform(chunk, controller) {
           Object.assign(styles, chunk.styles);
           const measure = measurer(chunk.lang ?? "");
-          for (const item of chunk.items) {
-            if (item.str === undefined) {
-              if (item.type === "endMarkedContent") content.pop();
-              else if (item.type.startsWith("beginMarkedContent"))
-                content.push(item.id || content.at(-1));
-              continue;
-            }
-            if (item.str === "") {
-              const last = items.at(-1);
-              if (item.hasEOL && last) last.eol = true;
-              continue;
-            }
-            const style = styles[item.fontName];
-            items.push({
-              str: item.str,
-              transform: item.transform,
-              width: item.width,
-              height: item.height,
-              fontName: item.fontName,
-              vertical: !!style?.vertical,
-              eol: !!item.hasEOL,
-              offsets: item.charOffsets,
-              content: content.at(-1),
-            });
+          for (const entry of extractItems(chunk, styles, content, items)) {
+            const { item, style } = entry;
             const [, , c, d] = item.transform;
             runs.push(
               style
@@ -201,6 +192,68 @@ export function collectPageTextRuns<T extends object>(page: T): T {
     );
   };
   return page;
+}
+
+function* extractItems(
+  chunk: TextChunk,
+  styles: TextChunk["styles"],
+  content: (string | undefined)[],
+  items: PdfTextItem[],
+) {
+  for (const item of chunk.items) {
+    if (item.str === undefined) {
+      if (item.type === "endMarkedContent") content.pop();
+      else if (item.type.startsWith("beginMarkedContent"))
+        content.push(item.id);
+      continue;
+    }
+    if (!item.str) {
+      const last = items.at(-1);
+      if (item.hasEOL && last) last.eol = true;
+      continue;
+    }
+    const style = styles[item.fontName];
+    const ancestors = content.filter((id): id is string => !!id);
+    items.push({
+      str: item.str,
+      transform: item.transform,
+      width: item.width,
+      height: item.height,
+      fontName: item.fontName,
+      vertical: !!style?.vertical,
+      eol: !!item.hasEOL,
+      offsets: item.charOffsets,
+      content: ancestors.at(-1),
+      ancestors,
+    });
+    yield { item, style };
+  }
+}
+
+export async function readPdfTextItems(
+  page: PageProxy,
+): Promise<PdfTextItem[]> {
+  const options = {
+    includeMarkedContent: true,
+    disableNormalization: true,
+    readingScan: true,
+  };
+  const reader = page.streamTextContent(options).getReader();
+  const styles: TextChunk["styles"] = {};
+  const items: PdfTextItem[] = [];
+  const content: (string | undefined)[] = [];
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return items;
+      Object.assign(styles, value.styles);
+      for (const _item of extractItems(value, styles, content, items)) {
+        // The scan collects layout without measuring text-layer fonts.
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 /** The text items of the page's last streamed text content. */

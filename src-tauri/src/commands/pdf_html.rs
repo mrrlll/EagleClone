@@ -14,6 +14,8 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
+mod webp;
+
 struct Export {
     file: NamedTempFile,
     destination: PathBuf,
@@ -102,7 +104,6 @@ fn read_png(bytes: &[u8]) -> Result<(png::Info<'static>, Vec<u8>)> {
 
 fn optimize_png(original: &[u8], mode: ImageMode) -> Result<(&'static str, Vec<u8>)> {
     let (info, pixels) = read_png(original)?;
-    let mut encoded = Vec::new();
     match mode {
         ImageMode::Compact => {
             // WebP defaults to sRGB. Preserve an explicit ICC profile byte for
@@ -117,40 +118,46 @@ fn optimize_png(original: &[u8], mode: ImageMode) -> Result<(&'static str, Vec<u
                         || (info.gama_chunk.is_none() && info.chrm_chunk.is_none())),
                 "色空間を保持できません"
             );
-            let mut encoder = image_webp::WebPEncoder::new(&mut encoded);
-            if let Some(icc) = &info.icc_profile {
-                encoder.set_icc_profile(icc.to_vec());
-            }
             let alpha = info.color_type == png::ColorType::Rgba;
-            let color = if alpha {
-                image_webp::ColorType::Rgba8
-            } else {
-                image_webp::ColorType::Rgb8
-            };
-            // WebPEncoder writes VP8L (lossless) exclusively.
-            encoder.encode(&pixels, info.width, info.height, color)?;
+            let encoded = webp::encode(
+                &pixels,
+                info.width,
+                info.height,
+                alpha,
+                info.icc_profile.as_deref(),
+            )?;
             ensure!(encoded.len() < original.len(), "PNGの方が小さい画像です");
             let mut decoder = image_webp::WebPDecoder::new(Cursor::new(&encoded))?;
             ensure!(
                 !decoder.is_lossy()
                     && decoder.dimensions() == (info.width, info.height)
-                    && decoder.has_alpha() == alpha
                     && decoder.icc_profile()?.as_deref() == info.icc_profile.as_deref(),
                 "画像の属性が一致しません"
             );
-            let mut decoded = vec![0; pixels.len()];
+            let mut decoded =
+                vec![0; decoder.output_buffer_size().context("画像が大きすぎます")?];
             decoder.read_image(&mut decoded)?;
-            ensure!(decoded == pixels, "画像の画素が一致しません");
+            // libwebp can omit the alpha channel when the page is fully opaque.
+            let identical = if alpha && !decoder.has_alpha() {
+                pixels
+                    .chunks_exact(4)
+                    .zip(decoded.chunks_exact(3))
+                    .all(|(rgba, rgb)| rgba[3] == 255 && &rgba[..3] == rgb)
+            } else {
+                decoder.has_alpha() == alpha && decoded == pixels
+            };
+            ensure!(identical, "画像の画素が一致しません");
             Ok(("webp", encoded))
         }
         ImageMode::Fast => {
+            let mut encoded = Vec::new();
             let mut header = info.clone();
             // The decoder reports the original chunks separately from the
             // source values used by the encoder.
             header.source_gamma = info.gama_chunk;
             header.source_chromaticities = info.chrm_chunk;
             let mut encoder = png::Encoder::with_info(&mut encoded, header)?;
-            encoder.set_compression(png::Compression::Fast);
+            encoder.set_deflate_compression(png::DeflateCompression::Level(3));
             let mut writer = encoder.write_header()?;
             writer.write_image_data(&pixels)?;
             writer.finish()?;
@@ -434,6 +441,20 @@ mod tests {
         assert!(optimize_png(&input, ImageMode::Compact).is_err());
         let (_, png) = optimize_png(&input, ImageMode::Fast)?;
         assert_eq!(read_png(&png)?.0.gama_chunk, read_png(&input)?.0.gama_chunk);
+        Ok(())
+    }
+
+    #[test]
+    fn webp_container_copies_icc_profile_bytes() -> Result<()> {
+        let (input, pixels) = rgba_png(None)?;
+        let (info, _) = read_png(&input)?;
+        let profile = b"test profile payload";
+        let encoded = webp::encode(&pixels, info.width, info.height, true, Some(profile))?;
+        let mut decoder = image_webp::WebPDecoder::new(Cursor::new(encoded))?;
+        assert_eq!(decoder.icc_profile()?.as_deref(), Some(profile.as_slice()));
+        let mut rgba = vec![0; pixels.len()];
+        decoder.read_image(&mut rgba)?;
+        assert_eq!(rgba, pixels);
         Ok(())
     }
 

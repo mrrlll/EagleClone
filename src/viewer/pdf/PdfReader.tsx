@@ -1402,8 +1402,11 @@ export default function PdfReader({
                     type="button"
                     key={mode}
                     aria-pressed={exportMode === mode}
-                    disabled={exportPage !== null || exportModePending}
-                    onClick={() => setExportMode(mode)}
+                    disabled={exportPage !== null || loadingExportMode}
+                    aria-disabled={savingExportMode}
+                    onClick={() => {
+                      if (!savingExportMode) setExportMode(mode);
+                    }}
                   >
                     {pdfHtmlModes[mode]}
                   </button>

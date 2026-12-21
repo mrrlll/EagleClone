@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { htmlHeader, pageSeparator } from "./pdfHtml";
+import { htmlHeader, pageSeparator, untilAborted } from "./pdfHtml";
+import selectionScript from "./pdfHtmlSelection.js?raw";
 import { mappedPdfParagraphs, type SelectedPage } from "./pdfParagraphs";
 
 function layout(lines: string[], tagged = false) {
@@ -22,7 +23,7 @@ function layout(lines: string[], tagged = false) {
 
 it("keeps the HTML title inert and the export offline", () => {
   const header = htmlHeader("</title><script>test & text</script>");
-  expect(header).not.toContain("<script>");
+  expect(header.match(/<script>/g)).toHaveLength(1);
   expect(header).toContain("&lt;/title&gt;&lt;script&gt;test &amp; text");
   expect(header).toContain("default-src 'none'");
 });
@@ -45,4 +46,28 @@ it("preserves word spacing and removes only a hyphen at a continuing page bounda
   const last = prev.paragraphs.at(-1);
   expect(last?.text).toMatch(/inter$/);
   expect(last?.glyphs).toHaveLength(last?.text.length ?? 0);
+});
+
+it("allows only the fixed clipboard script", async () => {
+  const script = new TextEncoder().encode(
+    selectionScript.replaceAll("\r\n", "\n"),
+  );
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", script));
+  const hash = btoa(String.fromCharCode(...digest));
+  expect(htmlHeader("test")).toContain(`script-src 'sha256-${hash}'`);
+  expect(selectionScript).not.toMatch(/<\/script/i);
+});
+
+it("unblocks a pending PDF stage and ignores its late rejection", async () => {
+  const controller = new AbortController();
+  let fail!: (reason: Error) => void;
+  const pending = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  const running = untilAborted(controller.signal, () => pending);
+  await Promise.resolve();
+  const reason = new Error("Range failed");
+  controller.abort(reason);
+  await expect(running).rejects.toBe(reason);
+  fail(new Error("late PDF.js rejection"));
 });

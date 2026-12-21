@@ -279,7 +279,10 @@ export default function PdfReader({
     history.current = { back: [], forward: [] };
     passwordCallback.current = null;
     const fail = (error: unknown) => {
-      if (disposed) return;
+      if (disposed || controller.signal.aborted) return;
+      exportJob.current?.abort(error);
+      controller.abort();
+      destroy();
       setReady(false);
       setNeedsPassword(false);
       setError(loadError(error));
@@ -593,7 +596,8 @@ export default function PdfReader({
         }
         viewer.setDocument(null);
         links.setDocument(null);
-        void task.destroy();
+        void task.destroy().catch(() => {});
+        destroy = () => {};
       };
       const document = await task.promise;
       if (disposed) {

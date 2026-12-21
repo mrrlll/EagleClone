@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { remote } from "webdriverio";
@@ -86,8 +86,9 @@ await withApp(
       timeout: 20000,
     });
     await browser.$(".pdf-export-progress button").click();
-    await browser.execute(() => window.resumeWrite());
     await browser.$(".pdf-export-progress").waitForExist({ reverse: true });
+    assert.deepEqual(await temporaryExports(data), []);
+    await browser.execute(() => window.resumeWrite());
     assert.equal(await readFile(path, "utf8"), "original");
     check("取消時に既存の保存先を保持");
     await start();
@@ -97,7 +98,7 @@ await withApp(
     );
     const html = await readFile(path, "utf8");
     await writeFile(join(run, "sample.html"), html);
-    assert.ok(!html.includes("<script>"));
+    assert.equal(html.match(/<script>/g)?.length, 1);
     assert.ok(html.includes("&lt;") && html.includes("&gt;"));
     assert.ok(!html.includes(data));
     assert.equal(html.match(/data:image\/png;base64,/g)?.length, pages.length);
@@ -165,6 +166,8 @@ await withApp(
         await edge.execute(() => {
           const input = document.createElement("textarea");
           document.body.append(input);
+          input.style.position = "fixed";
+          input.style.inset = "0 auto auto 0";
           input.focus({ preventScroll: true });
         });
         await edge.keys(["Control", "v"]);
@@ -214,6 +217,38 @@ await withApp(
         x: Math.round(box.x + (x * 4) / 3),
         y: Math.round(box.y + ((600 - y) * 4) / 3),
       });
+      // Release one and five CSS pixels beyond the measured end of the line.
+      const line = await edge.execute(() => {
+        const run = [
+          ...document.querySelectorAll(
+            "section:first-of-type span[data-angle]",
+          ),
+        ].find((span) => span.textContent.startsWith("霧の深い朝"));
+        const box = run.getBoundingClientRect();
+        return {
+          left: box.left,
+          right: box.right,
+          y: Math.round(box.top + box.height / 2),
+        };
+      });
+      for (const delta of [-2, 1, 5]) {
+        await edge.execute(() => getSelection().removeAllRanges());
+        await edge
+          .action("pointer")
+          .move({ x: Math.ceil(line.left + 1), y: line.y })
+          .down()
+          .move({ x: Math.ceil(line.right + delta), y: line.y, duration: 300 })
+          .up()
+          .perform();
+        await edge.waitUntil(
+          () => edge.execute(() => getSelection().toString().length === 29),
+          { timeoutMsg: `29 characters selected at the line end (${delta}px)` },
+        );
+        assert.equal(await copy(), pages[0].paragraphs[1].slice(0, 29));
+      }
+      check("Edgeで行末のすぐ外までドラッグして29文字をコピー");
+      await edge.execute(() => getSelection().removeAllRanges());
+
       // Drag from the first line of the first paragraph to its second line.
       await edge
         .action("pointer")
@@ -273,5 +308,25 @@ await withApp(
       await edge?.deleteSession().catch(() => {});
       driver.kill();
     }
+    // Opt in with an absolute Python executable with Playwright and Firefox installed.
+    if (process.env.EAGLECLONE_TEST_FIREFOX_PYTHON) {
+      const result = execFileSync(
+        process.env.EAGLECLONE_TEST_FIREFOX_PYTHON,
+        [
+          join(root, "tests/support/pdf-html-firefox.py"),
+          join(run, "sample.html"),
+        ],
+        { input: JSON.stringify({ expectedCopy }), encoding: "utf8" },
+      );
+      check(result.trim());
+    } else {
+      console.log(
+        "Firefox clipboard test disabled. Set EAGLECLONE_TEST_FIREFOX_PYTHON to enable it.",
+      );
+    }
   },
 );
+
+async function temporaryExports(data) {
+  return (await readdir(data)).filter((name) => name.startsWith(".tmp"));
+}

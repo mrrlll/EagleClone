@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { invoke } from "../../ipc";
+import selectionScript from "./pdfHtmlSelection.js?raw";
 import { joinLine } from "./joinWrappedLines";
 import { tagParagraphs } from "./pdfParagraphCopy";
 import {
@@ -19,26 +20,27 @@ function escapeText(text: string) {
     .replaceAll(">", "&gt;");
 }
 
-// Inline boxes keep native selection/copy in paragraph order. Their layout
-// advances are zero, so only the literal paragraph separators create newlines.
-// The image and the text share the same coordinate system at every width.
+// The fixed script is the only script permitted by the document's CSP.
+const selectionScriptHash = "/U+GA8ed2+BfMEJ3rUnGc1Qc5bjAxzU8l6k/FS3mplM=";
+
 export function htmlHeader(name: string) {
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'sha256-${selectionScriptHash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeText(name)}</title>
 <style>
 body{margin:0;background:#e6e7e9;font:0/0 sans-serif;text-align:center}
-article,section,span{display:inline-block;vertical-align:top}
+article,section{display:inline-block;vertical-align:top}
 article{width:100%;margin:8px 0}
 section{container-type:inline-size;position:relative;overflow:hidden;max-width:100%;background:white;box-shadow:0 1px 5px #0003;text-align:left;white-space:pre}
 img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
 p{display:contents}
-span{position:relative;left:var(--x);top:var(--y);font-size:var(--size);transform:rotate(var(--angle)) scaleX(var(--stretch));transform-origin:0 0;width:0;height:0;line-height:1;color:transparent;cursor:text;font-kerning:none;font-variant-ligatures:none;text-spacing-trim:space-all}
+span{position:absolute;left:var(--x);top:var(--y);font-size:var(--size);transform:rotate(var(--angle)) scaleX(var(--stretch));transform-origin:0 0;width:max-content;height:1em;line-height:1;color:transparent;cursor:text;font-kerning:none;font-variant-ligatures:none;text-spacing-trim:space-all}
 span::selection{background:rgba(44,126,246,.35);color:transparent}
 @media print{body{background:white}article{display:block;margin:0;break-after:page}article:last-child{break-after:auto}section{box-shadow:none}}
-</style></head><body>`;
+</style>
+<script>${selectionScript.replaceAll("\r\n", "\n")}</script></head><body>`;
 }
 
 type Layout = { source: SelectedPage; paragraphs: PdfMappedParagraph[] };
@@ -128,7 +130,7 @@ function textLayer(
           `--angle:${rounded(angle)}rad`,
           `--stretch:${Number.isFinite(stretch) && stretch > 0 ? rounded(stretch) : 1}`,
         ];
-        return `<span style="${style.join(";")}">${escapeText(part)}</span>`;
+        return `<span data-angle="${rounded(angle)}" style="${style.join(";")}">${escapeText(part)}</span>`;
       })
       .join("");
   }
@@ -155,6 +157,21 @@ function textLayer(
       return `${html}</p>`;
     })
     .join("\n");
+}
+
+export function untilAborted<T>(signal: AbortSignal, start: () => Promise<T>) {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    Promise.resolve()
+      .then(() => {
+        signal.throwIfAborted();
+        return start();
+      })
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 async function renderPage(
@@ -218,7 +235,10 @@ export async function exportPdfHtml(
       signal.throwIfAborted();
       let end = Math.min(start + 1024 * 1024, html.length);
       if (end < html.length && /[\uD800-\uDBFF]/.test(html[end - 1])) end--;
-      await invoke("append_pdf_html", { id, chunk: html.slice(start, end) });
+      const chunk = html.slice(start, end);
+      await untilAborted(signal, () =>
+        invoke("append_pdf_html", { id, chunk }),
+      );
       start = end;
     }
   };
@@ -231,26 +251,26 @@ export async function exportPdfHtml(
     for (let n = 1; n <= pdf.numPages; n++) {
       signal.throwIfAborted();
       progress(n);
-      const page = await pdf.getPage(n);
-      layout ??= await pageLayout(page);
+      const page = await untilAborted(signal, () => pdf.getPage(n));
+      layout ??= await untilAborted(signal, () => pageLayout(page));
       const next =
         n < pdf.numPages
-          ? await pageLayout(await pdf.getPage(n + 1))
+          ? await untilAborted(signal, async () =>
+              pageLayout(await pdf.getPage(n + 1)),
+            )
           : undefined;
       const separator =
         next?.paragraphs.length && layout.paragraphs.length
           ? pageSeparator(layout, next)
           : "\n";
       signal.throwIfAborted();
-      const { image, viewport } = await renderPage(
-        page,
-        rotation,
-        signal,
-      ).finally(() => {
-        // PDF.js retains the decoded page resources until cleanup. Leave
-        // the viewer's live pages (including image context menus) alone.
-        if (!isCached(n)) page.cleanup();
-      });
+      const { image, viewport } = await untilAborted(signal, () =>
+        renderPage(page, rotation, signal).finally(() => {
+          // PDF.js retains the decoded page resources until cleanup. Leave
+          // the viewer's live pages (including image context menus) alone.
+          if (!isCached(n)) page.cleanup();
+        }),
+      );
       signal.throwIfAborted();
       const { width, height } = viewport;
       const body = textLayer(layout, viewport, normalizeUnicode);

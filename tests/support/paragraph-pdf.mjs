@@ -381,7 +381,7 @@ export function paragraphPdf(pages = paragraphPages()) {
       .join("\n");
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 8 0 R /F4 9 0 R /F5 11 0 R >> >> /Contents ${pageRef(i) + 1} 0 R${page.tagged ? " /StructParents 0" : ""} >>`,
-      stream(content),
+      stream([page.graphics, content].filter(Boolean).join("\n")),
     );
   });
   if (tagged) {

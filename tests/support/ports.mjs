@@ -46,5 +46,7 @@ export const ports = Object.freeze({
   "pdf-readings": 4687,
   "pdf-readings-windows": 4689,
   "pdf-reading-cells": 4691,
+  "pdf-html": 4693,
+  pdfHtmlEdge: 4695,
   collectorEdge: 9537,
 });

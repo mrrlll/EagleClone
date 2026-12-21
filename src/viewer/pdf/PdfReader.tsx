@@ -22,6 +22,7 @@ import type { OutlineEntry } from "./PdfOutline";
 import { ContextMenu } from "../../ui/ContextMenu";
 import { readPdfPanel, savePdfPanel } from "../pdfPanel";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import { exportPdfHtml } from "./pdfHtml";
 import { Icon } from "../../ui/Icon";
 import { notify, notifyError, notifySuccess } from "../../app/useNotifications";
 import { NameDialog, type NameRequest } from "../../dialogs/NameDialog";
@@ -144,6 +145,9 @@ export default function PdfReader({
   const [bookmarkName, setBookmarkName] = useState<NameRequest>();
   const stopBookmarkHighlight = useRef<() => void>(undefined);
   const [viewMode, setViewMode] = useState<PdfViewMode>(defaultPdfView);
+  const exportJob = useRef<AbortController | null>(null);
+  const [exportPage, setExportPage] = useState<number | null>(null);
+  const [canExport, setCanExport] = useState(false);
   const viewMenu = useRef<HTMLDetailsElement>(null);
   const viewMenuButton = useRef<HTMLElement>(null);
   const rememberJump = useCallback((position: PdfLocation) => {
@@ -263,6 +267,8 @@ export default function PdfReader({
     setPageDraft(null);
     setOutline([]);
     setPdfDocument(null);
+    setExportPage(null);
+    setCanExport(false);
     setReadingSource(null);
     setReadingEdit(undefined);
     setEncrypted(false);
@@ -601,6 +607,15 @@ export default function PdfReader({
       setPdfDocument(document);
       viewer.setDocument(document);
       links.setDocument(document);
+      void document.getPermissions().then(
+        (permissions) => {
+          if (!disposed)
+            setCanExport(
+              !permissions || permissions.has(pdfjs.PermissionFlag.COPY),
+            );
+        },
+        () => {},
+      );
       const [entries, pageLabels] = await Promise.all([
         document.getOutline(),
         document.getPageLabels(),
@@ -613,6 +628,8 @@ export default function PdfReader({
     }
     void load().catch(fail);
     return () => {
+      exportJob.current?.abort();
+      exportJob.current = null;
       stopBookmarkHighlight.current?.();
       savePending();
       disposed = true;
@@ -982,6 +999,39 @@ export default function PdfReader({
     }
   }
 
+  async function exportHtml() {
+    if (!pdfDocument || !canExport || exportJob.current) return;
+    const job = new AbortController();
+    exportJob.current = job;
+    setExportPage(0);
+    try {
+      const path = await exportPdfHtml(
+        pdfDocument,
+        asset,
+        viewMode.rotation,
+        job.signal,
+        (page) => setExportPage(page ?? 0),
+        (number) => {
+          const viewer = engine.current?.viewer;
+          if (!viewer) return false;
+          return viewer
+            .getCachedPageViews()
+            .has(viewer.getPageView(number - 1));
+        },
+      );
+      if (path && !job.signal.aborted)
+        notifySuccess(`${path.split(/[\\/]/).at(-1)} を保存しました`);
+    } catch (error) {
+      if (!job.signal.aborted)
+        notifyError(String(error), "HTMLを書き出せませんでした");
+    } finally {
+      if (exportJob.current === job) {
+        exportJob.current = null;
+        setExportPage(null);
+      }
+    }
+  }
+
   const image = context?.image;
   const contextActions = context
     ? pdfContextActions(context, {
@@ -1321,6 +1371,22 @@ export default function PdfReader({
                 </button>
               </div>
               <button
+                type="button"
+                disabled={!ready || !canExport || exportPage !== null}
+                title={
+                  canExport
+                    ? "すべてのページを、段落単位でコピーできるHTMLに保存します"
+                    : "読み込み中またはコピーが制限されたPDFです"
+                }
+                onClick={() => {
+                  finishViewMenu();
+                  void exportHtml();
+                }}
+              >
+                <Icon name="download" /> HTMLでエクスポート
+                {encrypted && "（パスワードなし）"}
+              </button>
+              <button
                 onClick={() => {
                   openFile(false);
                   finishViewMenu();
@@ -1463,6 +1529,14 @@ export default function PdfReader({
             <div ref={pages} className="pdfViewer" />
           </div>
           <PdfReadingBubble readings={readings} onEdit={setReadingEdit} />
+          {exportPage !== null && exportPage > 0 && (
+            <div className="pdf-export-progress" role="status">
+              HTMLを書き出しています　{exportPage} / {count} ページ
+              <button type="button" onClick={() => exportJob.current?.abort()}>
+                取消
+              </button>
+            </div>
+          )}
           {readings.copying && (
             <div className="pdf-reading-progress" role="status">
               ふりがなを付けています…

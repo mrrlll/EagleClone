@@ -1,3 +1,5 @@
+import { invoke } from "./ipc";
+
 let latest: AbortController | undefined;
 
 function invalidateClipboardWrite() {
@@ -36,4 +38,17 @@ export async function copyText(
 ): Promise<void> {
   const value = typeof text === "string" ? text : await text();
   if (!request.signal.aborted) await navigator.clipboard.writeText(value);
+}
+
+/** Reserve the current clipboard before awaiting PDF text work. The native
+ * command verifies it again inside the OS clipboard lock before publishing. */
+export async function copyPdfText(
+  text: () => Promise<string>,
+  request = beginClipboardWrite(),
+): Promise<void> {
+  const sequence = await invoke("file_clipboard_sequence");
+  if (request.signal.aborted) return;
+  const value = await text();
+  if (!request.signal.aborted)
+    await invoke("copy_pdf_text_if_current", { text: value, sequence });
 }

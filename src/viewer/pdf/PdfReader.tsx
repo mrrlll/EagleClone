@@ -932,6 +932,10 @@ export default function PdfReader({
     action: "save" | "copy" | "import",
   ) {
     const request = action === "copy" ? beginClipboardWrite() : undefined;
+    const sequence = request
+      ? await invoke("file_clipboard_sequence")
+      : undefined;
+    if (request?.signal.aborted) return;
     const { bytes, jpeg } = await encodePdfImage(
       hit.page,
       hit.item,
@@ -939,9 +943,9 @@ export default function PdfReader({
     );
     const encoded = await pdfImageBase64(bytes);
     if (action === "copy") {
-      if (request?.signal.aborted) return;
-      await invoke("copy_pdf_image", { encoded });
-      notifySuccess("画像をコピーしました");
+      if (request?.signal.aborted || sequence === undefined) return;
+      if (await invoke("copy_pdf_image", { encoded, sequence }))
+        notifySuccess("画像をコピーしました");
       return;
     }
     const args = {

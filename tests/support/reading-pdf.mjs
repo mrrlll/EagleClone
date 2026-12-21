@@ -70,11 +70,12 @@ export function readingPdf() {
           paragraph: 5,
         },
         {
-          ...text("なまもの", 60, 328, 8),
+          ...text("ナマモノ", 60, 328, 8),
           ruby: { role: "RT", group: 5 },
           mcid: 11,
           paragraph: 5,
         },
+        { ...text("小鳥湖", 58, 268), mcid: 12, paragraph: 6 },
       ],
     },
     {
@@ -82,6 +83,7 @@ export function readingPdf() {
         text("深淵を覗く", 40, 530),
         text("小鳥遊", 58, 482),
         text("生物の授業", 58, 434),
+        text("小鳥湖", 58, 385),
       ],
     },
     {
@@ -96,6 +98,19 @@ export function readingPdf() {
         text("深淵を覗く", 315, 555, 18, "V"),
         text("しんえん", 331, 553, 8, "V"),
         text("小鳥遊", 265, 555, 18, "V"),
+      ],
+    },
+  ]);
+}
+
+export function cellReadingPdf() {
+  return paragraphPdf([
+    {
+      tagged: true,
+      lines: [
+        { ...text("生", 40, 530), paragraph: 0, mcid: 0, paragraphRole: "TD" },
+        { ...text("物", 58, 530), paragraph: 1, mcid: 1, paragraphRole: "TD" },
+        { ...text("生物の授業", 40, 425), paragraph: 2, mcid: 2 },
       ],
     },
   ]);

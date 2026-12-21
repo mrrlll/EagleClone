@@ -1,8 +1,12 @@
+/// <reference types="vite/client" />
+
+import ambiguousIpadic from "../../../crates/catalog/pdf-readings/ambiguous-ipadic.txt?raw";
 import type { PdfReadingEntry } from "../../generated/PdfReadingEntry";
 import type { PdfReadingPosition } from "../../generated/PdfReadingPosition";
 import type { PdfReadingToken } from "../../generated/PdfReadingToken";
 import {
   graphemes,
+  readingRegion,
   han,
   type IndexedReading,
   type ReadingParagraph,
@@ -24,10 +28,15 @@ export type ResolvedReading = {
 
 type Span = Pick<ResolvedReading, "start" | "end">;
 const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
+const ambiguousSurfaces = new Set(ambiguousIpadic.trimEnd().split(/\r?\n/));
 const kanaFold = (text: string) =>
-  text.replace(/[ァ-ヶ]/g, (ch) =>
-    String.fromCharCode(ch.charCodeAt(0) - 0x60),
-  );
+  text
+    // Only normalize compatibility forms of kana for pronunciation comparison.
+    .replace(/[\uFF66-\uFF9F]+/g, (kana) => kana.normalize("NFKC"))
+    .normalize("NFC")
+    .replace(/[ァ-ヶヽヾ]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0x60),
+    );
 const kana = /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u;
 
 export async function readingPosition(
@@ -62,6 +71,39 @@ export function wordSpans(text: string) {
       start: index,
       end: index + segment.length,
     }));
+}
+
+function regionalWordSpans(row: ReadingParagraph) {
+  const boundaries = [0, ...(row.boundaries ?? []), row.text.length];
+  return boundaries
+    .slice(0, -1)
+    .flatMap((offset, i) =>
+      wordSpans(row.text.slice(offset, boundaries[i + 1])).map(
+        ({ start, end }) => ({ start: start + offset, end: end + offset }),
+      ),
+    );
+}
+
+export function hoverReadingSpan(
+  row: ReadingParagraph,
+  at: number,
+  spans: readonly Span[],
+) {
+  const contains = ({ start, end }: Span) => start <= at && at < end;
+  const known = spans.find(
+    (span) => contains(span) && readingRegion(row, span.start, span.end),
+  );
+  if (known) return known;
+  const region = readingRegion(row, at, at + 1);
+  if (!region) return undefined;
+  // Segment the part in this column or cell independently. Otherwise a word
+  // like 生物 is suggested even when 生 and 物 belong to different cells.
+  return wordSpans(row.text.slice(region.start, region.end))
+    .map(({ start, end }) => ({
+      start: start + region.start,
+      end: end + region.start,
+    }))
+    .find(contains);
 }
 
 function candidateResult(
@@ -142,6 +184,7 @@ export async function resolveReadings(
   const append = (spans: ResolvedReading[]) => {
     spans.sort((a, b) => a.start - b.start || b.end - a.end);
     for (const span of spans) {
+      if (!readingRegion(row, span.start, span.end)) continue;
       let lo = 0;
       let hi = out.length;
       while (lo < hi) {
@@ -200,7 +243,7 @@ export async function resolveReadings(
   }
   // The higher-priority sources must pick the same ranges before and after the
   // analyzer is ready. Only inferred readings depend on analyzer boundaries.
-  const spans = wordSpans(text);
+  const spans = regionalWordSpans(row);
   const starts = new Set(spans.map(({ start }) => start));
   const ends = new Set(spans.map(({ end }) => end));
   function* matchingSpans(surface: string) {
@@ -234,32 +277,37 @@ export async function resolveReadings(
 
   // Each reading keeps one representative source, preferring this page.
   // Group evidence before walking the text so repeated ruby is cheap to use.
-  const indexed = new Map<string, Map<string, number>>();
+  const indexed = new Map<string, Map<string, IndexedReading>>();
   for (const item of index) {
-    const readings = indexed.get(item.surface) ?? new Map<string, number>();
-    const existing = readings.get(item.reading);
-    if (existing === undefined || item.page === page)
-      readings.set(item.reading, item.page);
+    const readings =
+      indexed.get(item.surface) ?? new Map<string, IndexedReading>();
+    const normalized = kanaFold(item.reading);
+    const existing = readings.get(normalized);
+    if (!existing || (existing.page !== page && item.page === page))
+      readings.set(normalized, item);
     indexed.set(item.surface, readings);
   }
   const context = new Map(tokens.map((token) => [token.start, token]));
   const indexedMatches: ResolvedReading[] = [];
   for (const [surface, readings] of indexed) {
-    const candidates = Array.from(readings, ([reading, sourcePage]) => ({
-      reading,
-      source:
-        sourcePage === page
-          ? "同じページの別箇所のルビ"
-          : `${sourcePage}ページのルビ`,
-    }));
+    const candidates = Array.from(
+      readings.values(),
+      ({ reading, page: sourcePage }) => ({
+        reading,
+        source:
+          sourcePage === page
+            ? "同じページの別箇所のルビ"
+            : `${sourcePage}ページのルビ`,
+      }),
+    );
     for (const span of matchingSpans(surface)) {
       const token = context.get(span.start);
       const suggested = candidates[0].reading;
-      const creative = /^[\p{Script=Katakana}ー]+$/u.test(suggested);
       const ordinary =
         token?.end === span.end && !token.ambiguous ? token.reading : null;
+      const ambiguous = ambiguousSurfaces.has(surface);
       const conflicting =
-        !!ordinary && !creative && kanaFold(ordinary) !== kanaFold(suggested);
+        ambiguous && !!ordinary && kanaFold(ordinary) !== kanaFold(suggested);
       if (incompleteIndex || candidates.length > 1 || conflicting) {
         indexedMatches.push({
           ...span,
@@ -268,8 +316,12 @@ export async function resolveReadings(
               ? [...candidates, { reading: ordinary, source: "文脈からの推定" }]
               : candidates,
         });
-      } else if (!tokens.length && !creative) {
-        indexedMatches.push({ ...span, candidates, needsContext: true });
+      } else if (ambiguous && !ordinary) {
+        indexedMatches.push({
+          ...span,
+          candidates,
+          needsContext: !tokens.length,
+        });
       } else {
         indexedMatches.push(candidateResult(span, candidates));
       }
@@ -320,6 +372,9 @@ export function withFurigana(surface: string, reading: string) {
   )
     return whole;
   const folded = kanaFold(reading);
+  // The alignment slices the original ruby by UTF-16 offset. If folding
+  // composed voiced kana, keep the original spelling on the whole word.
+  if (folded.length !== reading.length) return whole;
   const slices: string[] = [];
   let budget = 512;
   function align(part: number, at: number, result: string) {
@@ -330,8 +385,9 @@ export function withFurigana(surface: string, reading: string) {
     }
     const value = parts[part];
     if (!han.test(value)) {
-      if (folded.startsWith(kanaFold(value), at))
-        align(part + 1, at + value.length, result + value);
+      const foldedValue = kanaFold(value);
+      if (folded.startsWith(foldedValue, at))
+        align(part + 1, at + foldedValue.length, result + value);
       return;
     }
     const minEnd = part === parts.length - 1 ? reading.length : at + 1;

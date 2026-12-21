@@ -1,5 +1,5 @@
 import type { MenuItem } from "../../ui/ContextMenu";
-import { copyText } from "../../clipboard";
+import { copyPdfText, copyText } from "../../clipboard";
 
 /** The PDF reader's right-click menu: the selected text, then the page. */
 export function pdfContextActions(
@@ -43,7 +43,7 @@ export function pdfContextActions(
             id: "copy-text-joined",
             label: "段落を保ってコピー",
             icon: "copy",
-            run: () => copyText(paragraphText),
+            run: () => copyPdfText(paragraphText),
           },
           ...(readingCopy
             ? [

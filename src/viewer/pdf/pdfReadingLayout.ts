@@ -235,6 +235,7 @@ export function buildReadingLayout(
     )
       return false;
     const row = paragraphs[first.paragraph];
+    if (!readingRegion(row, first.start, last.start + 1)) return false;
     const surface = row.text.slice(first.start, last.start + 1);
     if (
       !surface ||
@@ -315,6 +316,7 @@ export function readingRegion(
   start: number,
   end: number,
 ) {
+  if (start < 0 || start >= end || end > row.text.length) return null;
   const boundaries = row.boundaries ?? [];
   if (boundaries.some((boundary) => start < boundary && boundary < end))
     return null;

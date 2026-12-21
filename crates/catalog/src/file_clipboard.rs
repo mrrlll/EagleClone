@@ -79,6 +79,29 @@ pub fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
+/// Check and publish while holding the same OS clipboard lock. Checking before
+/// taking the lock would let another window copy in between these operations.
+pub fn write_text_if_current(owner: usize, expected: u32, text: &str) -> Result<bool> {
+    const CF_UNICODETEXT: u32 = 13;
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    let bytes: Vec<u8> = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let _clipboard = OpenClipboardGuard::open(owner)?;
+    if expected == 0 || sequence() != expected {
+        return Ok(false);
+    }
+    let memory = ClipboardMemory::new(&bytes)?;
+    ensure!(
+        unsafe { EmptyClipboard() } != 0,
+        "クリップボードを空にできません"
+    );
+    memory.publish(CF_UNICODETEXT)?;
+    Ok(true)
+}
+
 pub fn write(owner: usize, paths: &[PathBuf], cut: bool) -> Result<u32> {
     ensure!(
         !paths.is_empty(),
@@ -174,7 +197,7 @@ pub fn clear_cut(owner: usize, expected: u32) -> Result<()> {
 }
 
 /// Publish both lossless PNG and a Windows bitmap for applications that expect CF_DIBV5.
-pub fn write_image(owner: usize, png: &[u8]) -> Result<()> {
+pub fn write_image_if_current(owner: usize, expected: u32, png: &[u8]) -> Result<bool> {
     let pixels =
         crate::capture::decode_clipboard(png, crate::capture::ClipboardFormat::Png)?.into_rgba8();
     let (width, height) = pixels.dimensions();
@@ -201,10 +224,14 @@ pub fn write_image(owner: usize, png: &[u8]) -> Result<()> {
     let png_format = registered("PNG");
     ensure!(png_format != 0, "クリップボード形式を登録できません");
     let _guard = OpenClipboardGuard::open(owner)?;
+    if expected == 0 || sequence() != expected {
+        return Ok(false);
+    }
     ensure!(
         unsafe { EmptyClipboard() } != 0,
         "クリップボードに書き込めません"
     );
     encoded.publish(png_format)?;
-    bitmap.publish(17) // CF_DIBV5
+    bitmap.publish(17)?; // CF_DIBV5
+    Ok(true)
 }

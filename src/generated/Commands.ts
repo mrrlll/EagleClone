@@ -84,7 +84,8 @@ export type Commands = {
   collections: { args: Record<string, never>; result: Array<Collection>; error: AppError };
   collector_entries: { args: { assetId?: string | null; offset: number }; result: CollectorPage; error: AppError };
   collector_folder: { args: Record<string, never>; result: string | null; error: AppError };
-  copy_pdf_image: { args: { encoded: string }; result: void; error: AppError };
+  copy_pdf_image: { args: { sequence: number; encoded: string }; result: boolean; error: AppError };
+  copy_pdf_text_if_current: { args: { sequence: number; text: string }; result: boolean; error: AppError };
   count_assets: { args: { filter: Filter }; result: number; error: AppError };
   create_plugin_template: { args: { parent: string; id: string; name: string; kinds: Array<string> }; result: string; error: AppError };
   create_subfolder: { args: { parent: string; name: string; uniqueName?: boolean | null }; result: FolderEntry; error: AppError };

@@ -4,6 +4,7 @@ import type { PdfTextItem } from "./pdfParagraphs";
 import { buildReadingLayout, type ReadingParagraph } from "./pdfReadingLayout";
 import {
   hasInlineReading,
+  hoverReadingSpan,
   readingPosition,
   resolveReadings,
   withFurigana,
@@ -198,11 +199,87 @@ describe("PDFの読み", () => {
     expect(await resolveReadings(text, 2, 0, [], [], tokens, true)).toEqual([]);
   });
 
+  it("一般語の異読は仮名字種によらず候補にし、出版物固有の読みを保持する", async () => {
+    for (const variant of ["なまもの", "ナマモノ", "ﾅﾏﾓﾉ"]) {
+      const source = [{ page: 1, surface: "生物", reading: variant }];
+      const [preparing] = await resolveReadings(
+        row("生物の授業"),
+        2,
+        0,
+        [],
+        source,
+      );
+      expect(preparing.needsContext).toBe(true);
+      const [resolved] = await resolveReadings(
+        row("生物の授業"),
+        2,
+        0,
+        [],
+        source,
+        [{ ...guess[0], reading: "せいぶつ" }],
+      );
+      expect(resolved.reading).toBeUndefined();
+      expect(resolved.candidates?.map(({ reading }) => reading)).toEqual([
+        variant,
+        "せいぶつ",
+      ]);
+    }
+    const [identical] = await resolveReadings(
+      row("市場"),
+      2,
+      0,
+      [],
+      [
+        { page: 1, surface: "市場", reading: "イチバ" },
+        { page: 3, surface: "市場", reading: "ｲﾁﾊﾞ" },
+      ],
+      [{ ...guess[0], reading: "いちば" }],
+    );
+    expect(identical).toMatchObject({
+      reading: "イチバ",
+      source: "1ページのルビ",
+    });
+    const [authored] = await resolveReadings(
+      row("深淵を覗く"),
+      2,
+      0,
+      [],
+      [{ page: 1, surface: "深淵", reading: "アビス" }],
+      guess,
+    );
+    expect(authored.reading).toBe("アビス");
+    const [original] = await resolveReadings(
+      {
+        ...row("生物"),
+        ruby: [{ start: 0, end: 2, reading: "ナマモノ", tagged: true }],
+      },
+      1,
+      0,
+      [],
+      [],
+      [{ ...guess[0], reading: "せいぶつ" }],
+    );
+    expect(original.reading).toBe("ナマモノ");
+  });
+
+  it("推定とホバーをセル境界の内側に留める", async () => {
+    const cells = { ...row("生物"), boundaries: [1] };
+    const tokens = [{ ...guess[0], reading: "せいぶつ" }];
+    expect(await resolveReadings(cells, 1, 0, [], [], tokens)).toEqual([]);
+    expect(hoverReadingSpan(cells, 0, tokens)).toEqual({ start: 0, end: 1 });
+    expect(hoverReadingSpan(cells, 1, tokens)).toEqual({ start: 1, end: 2 });
+    const manual = { ...entry("いきる"), surface: "生" };
+    expect(
+      await resolveReadings(cells, 1, 0, [manual], [], tokens),
+    ).toMatchObject([{ start: 0, end: 1, reading: "いきる" }]);
+  });
+
   it("送り仮名と括弧を保持する", () => {
     expect(withFurigana("読む", "よむ")).toBe("読（よ）む");
     expect(withFurigana("取り戻す", "とりもどす")).toBe(
       "取（と）り戻（もど）す",
     );
+    expect(withFurigana("取り戻す", "ﾄﾘﾓﾄﾞｽ")).toBe("取り戻す（ﾄﾘﾓﾄﾞｽ）");
     expect(withFurigana("今日", "きょう")).toBe("今日（きょう）");
     expect(withFurigana("取る", "トル")).toBe("取（ト）る");
     expect(withFurigana("𠮷󠄀野", "よしの")).toBe("𠮷󠄀野（よしの）");

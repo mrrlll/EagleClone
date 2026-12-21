@@ -145,11 +145,16 @@ fn decode_pdf_image(encoded: &str) -> anyhow::Result<Vec<u8>> {
 #[tauri::command]
 pub(crate) async fn copy_pdf_image(
     window: tauri::WebviewWindow,
+    sequence: u32,
     encoded: String,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let owner = window.hwnd().map_err(command_error)?.0 as usize;
     Ok(tokio::task::spawn_blocking(move || {
-        catalog::file_clipboard::write_image(owner, &decode_pdf_image(&encoded)?)
+        catalog::file_clipboard::write_image_if_current(
+            owner,
+            sequence,
+            &decode_pdf_image(&encoded)?,
+        )
     })
     .await
     .map_err(command_error)??)

@@ -6,6 +6,7 @@
 // paragraphs and dialogue, two columns, English, a tagged page and vertical
 // text, and a page with proportional punctuation, a push-out before 「ー」
 // and emphasis in another font that wraps, one per page.
+import { afterPdfClipboardWrite } from "./support/pdf-clipboard.mjs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
@@ -157,21 +158,14 @@ await withApp(
       await context().waitForDisplayed();
       if (number === 1)
         await browser.saveScreenshot(join(run, "pdf-paragraph-copy-menu.png"));
-      await context().$("button=段落を保ってコピー").click();
-      const want = expected.paragraphs.join("\n");
-      await browser
-        .waitUntil(
-          async () => (await browser.execute(() => window.pdfCopied)) === want,
-          {
-            timeoutMsg: `${label}: paragraphs kept`,
-          },
-        )
-        .catch(async (error) => {
-          const got = await browser.execute(() => window.pdfCopied);
-          throw Error(
-            `${label}: ${error.message}\n--- got\n${got}\n--- want\n${want}`,
-          );
-        });
+      const copied = await afterPdfClipboardWrite(app, () =>
+        context().$("button=段落を保ってコピー").click(),
+      );
+      assert.equal(
+        copied,
+        expected.paragraphs.join("\n"),
+        `${label}: paragraphs kept`,
+      );
       await context().waitForExist({ reverse: true });
       app.check(
         `${label}: ${expected.paragraphs.length} paragraphs from ${lineCount} lines; plain copy keeps the lines`,

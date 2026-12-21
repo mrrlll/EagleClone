@@ -84,6 +84,19 @@ pub(crate) fn file_clipboard_sequence() -> u32 {
     catalog::file_clipboard::sequence()
 }
 #[tauri::command]
+pub(crate) async fn copy_pdf_text_if_current(
+    window: tauri::WebviewWindow,
+    sequence: u32,
+    text: String,
+) -> Result<bool, AppError> {
+    let owner = window.hwnd().map_err(command_error)?.0 as usize;
+    Ok(tokio::task::spawn_blocking(move || {
+        catalog::file_clipboard::write_text_if_current(owner, sequence, &text)
+    })
+    .await
+    .map_err(command_error)??)
+}
+#[tauri::command]
 pub(crate) async fn clear_file_cut(
     window: tauri::WebviewWindow,
     sequence: u32,

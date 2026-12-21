@@ -1,8 +1,13 @@
+import {
+  afterPdfClipboardWrite,
+  pasteClipboard,
+} from "./support/pdf-clipboard.mjs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { stat, utimes, writeFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { withApp } from "./support/app.mjs";
+import { pdfReadingPoint } from "./support/pdf-reading-point.mjs";
 import { readingPdf } from "./support/reading-pdf.mjs";
 
 await withApp(
@@ -25,71 +30,8 @@ await withApp(
     await pdf
       .$('[aria-label="PDFの倍率"]')
       .selectByAttribute("value", "page-fit");
-    const observeClipboard = () =>
-      browser.execute(() => {
-        Object.defineProperty(navigator, "clipboard", {
-          configurable: true,
-          value: {
-            writeText: async (text) => {
-              window.pdfCopied = text;
-            },
-          },
-        });
-      });
-
-    await observeClipboard();
-
-    const point = async (page, search, select = 0) => {
-      let result;
-      await browser.waitUntil(async () => {
-        result = await browser.execute(
-          (page, search, select) => {
-            const layer = document.querySelector(
-              `.pdfViewer [data-page-number="${page}"] .textLayer`,
-            );
-            if (!layer) return null;
-            const box = layer.getBoundingClientRect();
-            if (box.top >= innerHeight || box.bottom <= 0) return null;
-            const walker = document.createTreeWalker(
-              layer,
-              NodeFilter.SHOW_TEXT,
-            );
-            const nodes = [];
-            for (let node = walker.nextNode(); node; node = walker.nextNode())
-              nodes.push(node);
-            const all = nodes.map((node) => node.data).join("");
-            const start = all.indexOf(search);
-            if (start < 0) return null;
-            const pos = (index) => {
-              for (const node of nodes) {
-                if (index < node.length) return [node, index];
-                index -= node.length;
-              }
-              return [nodes.at(-1), nodes.at(-1).length];
-            };
-            const range = document.createRange();
-            range.setStart(...pos(start));
-            range.setEnd(...pos(start + (select || 1)));
-            if (select) {
-              window.getSelection().removeAllRanges();
-              window.getSelection().addRange(range);
-            }
-            const rect = range.getClientRects()[0];
-            return rect
-              ? {
-                  x: Math.round((rect.left + rect.right) / 2),
-                  y: Math.round((rect.top + rect.bottom) / 2),
-                }
-              : null;
-          },
-          page,
-          search,
-          select,
-        );
-        return !!result;
-      });
-      return result;
-    };
+    const point = (page, search, select) =>
+      pdfReadingPoint(browser, page, search, select);
     const bubble = () => browser.$('[aria-label="PDFの読み"]');
     const hover = async (page, phrase) => {
       await browser.execute(() => {
@@ -225,31 +167,16 @@ await withApp(
     await browser.$(".pdf-reading-progress").waitForDisplayed();
     await point(1, "小鳥遊", 3);
     await browser.keys(["Control", "c"]);
+    assert.equal((await pasteClipboard(browser)).trimEnd(), "小鳥遊");
     await browser.execute(() => window.resumePdfAnalysis());
     await browser.waitUntil(() =>
       browser.execute(() => window.pdfAnalysisReturned),
     );
     await browser.$(".pdf-reading-progress").waitForExist({ reverse: true });
     await browser.pause(250);
-    assert.equal(await browser.execute(() => window.pdfCopied ?? null), null);
-    // A synthetic copy provides inspectable clipboardData even in WebView2
-    // versions that expose only the key event for the native shortcut.
-    assert.equal(
-      await browser.execute(() => {
-        const transfer = new DataTransfer();
-        document.querySelector(".pdf-scroll .textLayer span").dispatchEvent(
-          new ClipboardEvent("copy", {
-            bubbles: true,
-            cancelable: true,
-            clipboardData: transfer,
-          }),
-        );
-        return transfer.getData("text/plain").trimEnd();
-      }),
-      "小鳥遊",
-    );
+    assert.equal((await pasteClipboard(browser)).trimEnd(), "小鳥遊");
     // Reopen so cached native analysis responses and the test hook are clean.
-    await browser.keys("Escape");
+    await browser.$('[aria-label="フォルダの一覧に戻る"]').click();
     await pdf.waitForExist({ reverse: true });
     await browser.$(".tile").doubleClick();
     await pdf.waitForDisplayed();
@@ -283,9 +210,6 @@ await withApp(
 
     async function copyAt(page, search, units, expected) {
       const target = await point(page, search, units);
-      await browser.execute(() => {
-        window.pdfCopied = undefined;
-      });
       await browser
         .action("pointer")
         .move(target)
@@ -294,12 +218,11 @@ await withApp(
         .perform();
       const menu = browser.$('[aria-label="PDFの操作"]');
       await menu.waitForDisplayed();
-      await menu.$("button=ふりがな付きでコピー").click();
-      await browser.waitUntil(
-        async () =>
-          typeof (await browser.execute(() => window.pdfCopied)) === "string",
+      const copied = await afterPdfClipboardWrite(app, () =>
+        menu.$("button=ふりがな付きでコピー").click(),
       );
-      assert.equal(await browser.execute(() => window.pdfCopied), expected);
+      if (expected !== undefined) assert.equal(copied, expected);
+      return copied;
     }
     await copyAt(
       1,
@@ -329,9 +252,12 @@ await withApp(
     assert.match(await bubble().getText(), /ひといろ/);
     await closeBubble();
     await copyAt(1, "一色です", 4, "一色です");
+    await hover(1, "生物");
+    assert.match(await bubble().getText(), /ナマモノ.*原文のルビ/s);
+    await closeBubble();
 
-    const pageInput = pdf.$('[aria-label="PDFのページ番号"]');
     async function goPage(number) {
+      const pageInput = pdf.$('[aria-label="PDFのページ番号"]');
       await pageInput.click();
       await browser.keys(["Control", "a"]);
       await browser.keys(String(number));
@@ -345,9 +271,14 @@ await withApp(
     // despite the segmenter treating it as two words.
     await copyAt(2, "小鳥遊", 3, "小鳥遊（たかなし）");
     await hover(2, "生物");
-    await browser.waitUntil(async () =>
-      (await bubble().getText()).includes("せいぶつ"),
-    );
+    await browser.waitUntil(async () => {
+      const text = await bubble().getText();
+      return (
+        text.includes("せいぶつ") &&
+        text.includes("ナマモノ") &&
+        text.includes("読みが複数")
+      );
+    });
     await closeBubble();
     await copyAt(2, "生物", 2, "生物");
     const remoteMs = await hover(2, "深淵");
@@ -373,29 +304,30 @@ await withApp(
     assert.match(await bubble().getText(), /しんえん.*原文のルビ候補/s);
     await closeBubble();
     await goPage(2);
-    await hover(2, "小鳥");
+    assert.doesNotMatch(await copyAt(2, "小鳥湖", 3), /こちょうこ/);
+    await hover(2, "小鳥湖");
     await bubble().$("button=範囲を調整").click();
     await editor().waitForDisplayed();
     await browser.waitUntil(async () =>
       (await editor().$(".pdf-reading-range").getText()).includes("範囲を調整"),
     );
     const selected = editor().$(".pdf-reading-range strong");
-    if ((await selected.getText()) === "小鳥")
-      await editor().$("button=右を広げる").click();
-    assert.equal(await selected.getText(), "小鳥遊");
+    assert.equal(await selected.getText(), "小鳥");
+    await editor().$("button=右を広げる").click();
+    assert.equal(await selected.getText(), "小鳥湖");
     const name = editor().$('input[aria-label="読み"]');
     await name.click();
     await browser.keys(["Control", "a"]);
     await browser.keys("Backspace");
-    await name.addValue("たかなし");
+    await name.addValue("こちょうこ");
     await editor().$("label=このPDFの辞書に登録").click();
     await editor().$("button=保存").click();
     await editor().waitForExist({ reverse: true });
-    await copyAt(2, "小鳥遊", 3, "小鳥遊（たかなし）");
+    await copyAt(2, "小鳥湖", 3, "小鳥湖（こちょうこ）");
     await goPage(1);
-    await copyAt(1, "小鳥遊", 3, "小鳥遊（たかなし）");
+    await copyAt(1, "小鳥湖", 3, "小鳥湖（こちょうこ）");
     await browser.waitUntil(async () =>
-      (await dictionary.getText()).includes("たかなし"),
+      (await dictionary.getText()).includes("こちょうこ"),
     );
     await browser.saveScreenshot(join(run, "pdf-reading-dictionary.png"));
     const remoteResources = await browser.execute(() =>
@@ -425,8 +357,10 @@ await withApp(
     await pdf.$("button=辞書").click();
     await dictionary.waitForDisplayed();
     await browser.waitUntil(async () =>
-      (await dictionary.getText()).includes("たかなし"),
+      (await dictionary.getText()).includes("こちょうこ"),
     );
+    await goPage(2);
+    await copyAt(2, "小鳥湖", 3, "小鳥湖（こちょうこ）");
     app.check(
       "全ページ調査、横書き・縦書きのタグなしルビ、範囲調整、PDF内の別ページへの辞書適用と再起動後の保持",
     );

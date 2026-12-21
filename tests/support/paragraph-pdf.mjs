@@ -407,8 +407,9 @@ export function paragraphPdf(pages = paragraphPages()) {
     for (let n = 0; n < paragraphCount; n++) {
       const children = new Set(tagged.lines.filter((l) => l.paragraph === n).map((line) =>
         line.ruby ? `${refs.get(line.ruby.group).ruby} 0 R` : line.mcid));
+      const role = tagged.lines.find((line) => line.paragraph === n)?.paragraphRole ?? "P";
       objects.push(
-        `<< /Type /StructElem /S /P /P ${doc} 0 R /Pg ${pageRef(taggedIndex)} 0 R /K [${[...children].join(" ")}] >>`,
+        `<< /Type /StructElem /S /${role} /P ${doc} 0 R /Pg ${pageRef(taggedIndex)} 0 R /K [${[...children].join(" ")}] >>`,
       );
     }
     for (const group of rubyGroups) {

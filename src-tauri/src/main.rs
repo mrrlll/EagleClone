@@ -550,6 +550,7 @@ fn main() {
             write_file_clipboard,
             read_file_clipboard,
             file_clipboard_sequence,
+            copy_pdf_text_if_current,
             clear_file_cut,
             undo_file_paste,
             paste_registered_files,

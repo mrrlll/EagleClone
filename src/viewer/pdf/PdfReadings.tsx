@@ -201,9 +201,9 @@ export function PdfReadingEditor({
     if (!snapshot?.version) throw new Error("辞書を確認できません。");
     const surface = selected.normalize("NFC");
     let position = local ? (entry?.position ?? null) : null;
+    if (target && !readingRegion(target.row, start, end))
+      throw new Error("段やセルをまたがない範囲を選んでください。");
     if (local && target) {
-      if (!readingRegion(target.row, start, end))
-        throw new Error("段やセルをまたがない範囲を選んでください。");
       const other = await localReadingSpans(
         target.row.text,
         target.page,
@@ -448,6 +448,7 @@ export function PdfReadingEditor({
               disabled={
                 busy ||
                 !snapshot ||
+                (!!target && !readingRegion(target.row, start, end)) ||
                 !selected ||
                 !reading.trim() ||
                 selected.length > 128

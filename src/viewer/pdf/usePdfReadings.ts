@@ -10,7 +10,7 @@ import {
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { EventBus } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { notifyError } from "../../app/useNotifications";
-import { beginClipboardWrite, copyText } from "../../clipboard";
+import { beginClipboardWrite, copyPdfText } from "../../clipboard";
 import { subscribeTauriEvent, tauriEvents } from "../../events";
 import type { PdfReadingEntry } from "../../generated/PdfReadingEntry";
 import type { PdfReadingToken } from "../../generated/PdfReadingToken";
@@ -34,7 +34,7 @@ import {
 } from "./pdfReadingLayout";
 import {
   resolveReadings,
-  wordSpans,
+  hoverReadingSpan,
   type IndexedReading,
 } from "./pdfReadingResolver";
 import { pdfPageTextItems, textLayerSpans } from "./pdfTextRuns";
@@ -555,12 +555,7 @@ export function usePdfReadings({
       unavailable = false,
     ) => {
       if (stale) return;
-      const contains = ({ start, end }: { start: number; end: number }) =>
-        start <= hits.at && hits.at < end;
-      const match =
-        readings.find(contains) ??
-        tokens.find(contains) ??
-        wordSpans(row.text).find(contains);
+      const match = hoverReadingSpan(row, hits.at, [...readings, ...tokens]);
       if (!match) {
         setResolution(undefined);
         return;
@@ -711,20 +706,21 @@ export function usePdfReadings({
     };
     job.signal.addEventListener("abort", onAbort, { once: true });
     try {
-      const snapshot = await readSnapshot(false);
-      job.signal.throwIfAborted();
-      const text = await copyReadingText(
-        pages,
-        snapshot.entries,
-        index,
-        async (text) => analyse(text).catch(() => []),
-        job.signal,
-        incomplete,
-      );
-      job.signal.throwIfAborted();
-      if (!text) throw new Error("本文を選択し直してください。");
-      if (copyJob.current === job && pdf && live(pdf))
-        await copyText(text, job);
+      await copyPdfText(async () => {
+        const snapshot = await readSnapshot(false);
+        job.signal.throwIfAborted();
+        const text = await copyReadingText(
+          pages,
+          snapshot.entries,
+          index,
+          async (text) => analyse(text).catch(() => []),
+          job.signal,
+          incomplete,
+        );
+        if (!text) throw new Error("本文を選択し直してください。");
+        if (copyJob.current !== job || !pdf || !live(pdf)) job.abort();
+        return text;
+      }, job);
     } catch (error) {
       if (!job.signal.aborted) notifyError(String(error));
     } finally {

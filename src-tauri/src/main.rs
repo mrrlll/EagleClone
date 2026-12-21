@@ -70,6 +70,7 @@ use commands::library::*;
 use commands::tags::*;
 use commands::documents::*;
 use commands::pdf_bookmarks::*;
+use commands::pdf_html::*;
 use commands::pdf_readings::*;
 use commands::jobs::*;
 use commands::collections::*;
@@ -158,6 +159,7 @@ fn main() {
         }
     }
     tauri::Builder::default()
+        .manage(Arc::new(HtmlExports::default()))
         // Starting the app again brings the window back, also from the tray.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show(app)))
         .plugin(tauri_plugin_dialog::init())
@@ -167,7 +169,12 @@ fn main() {
         })
         .on_window_event(|window, event| match event {
             // Plugin services run in hidden windows: the main window going away ends the app.
-            tauri::WindowEvent::Destroyed if window.label() == "main" => window.app_handle().exit(0),
+            tauri::WindowEvent::Destroyed => {
+                window.state::<Arc<HtmlExports>>().discard_window(window.label());
+                if window.label() == "main" {
+                    window.app_handle().exit(0);
+                }
+            }
             // ✕ hides the main window to the tray; the tray menu quits.
             tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => tray::on_close(window, api),
             tauri::WindowEvent::CloseRequested { api, .. } => plugin_runtime::on_close(window, api),
@@ -425,6 +432,9 @@ fn main() {
             save_clipboard_capture,
             copy_pdf_image,
             save_pdf_image,
+            begin_pdf_html_export,
+            append_pdf_html,
+            finish_pdf_html_export,
             reveal_pdf_image,
             recover_capture_imports,
             annotation_layers,

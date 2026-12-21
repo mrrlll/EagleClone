@@ -65,6 +65,7 @@ export type Commands = {
   analyse_pdf_readings: { args: { texts: Array<string> }; result: Array<Array<PdfReadingToken>>; error: AppError };
   annotation_layer: { args: { assetId: string; id: string }; result: AnnotationLayer; error: AppError };
   annotation_layers: { args: { assetId: string; offset: number }; result: AnnotationPage; error: AppError };
+  append_pdf_html: { args: { id: string; chunk: string }; result: void; error: AppError };
   apply_serial_relinks: { args: { revision: string }; result: SerialRelinkPreview; error: AppError };
   asset_collections: { args: { assetId: string }; result: Array<Collection>; error: AppError };
   asset_palette: { args: { id: string }; result: Array<PaletteColor>; error: AppError };
@@ -74,6 +75,7 @@ export type Commands = {
   audio_info: { args: { id: string }; result: AudioInfo; error: AppError };
   audio_waveform: { args: { id: string }; result: Array<number>; error: AppError };
   begin_pdf_copy: { args: Record<string, never>; result: number; error: AppError };
+  begin_pdf_html_export: { args: { assetId: string }; result: string | null; error: AppError };
   cache_stats: { args: Record<string, never>; result: CacheStats; error: AppError };
   cancel_job: { args: { id: string }; result: void; error: AppError };
   cancel_operation: { args: { id: string }; result: void; error: AppError };
@@ -103,6 +105,7 @@ export type Commands = {
   execute_operation: { args: { id: string }; result: OperationPlan; error: AppError };
   file_clipboard_sequence: { args: Record<string, never>; result: number; error: never };
   find_duplicates: { args: Record<string, never>; result: string; error: AppError };
+  finish_pdf_html_export: { args: { id: string; save: boolean }; result: string | null; error: AppError };
   font_info: { args: { id: string }; result: FontInfo; error: AppError };
   forget_capture_record: { args: { key: string }; result: void; error: AppError };
   freeze_range: { args: { request: SearchRequest; anchorId: string; targetId: string; addTo?: Selection | null }; result: Selection; error: AppError };

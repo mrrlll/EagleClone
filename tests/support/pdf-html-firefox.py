@@ -51,7 +51,11 @@ with sync_playwright() as playwright:
                 const run = [...document.querySelectorAll("span[data-angle]")]
                     .find(span => span.textContent.startsWith(character));
                 const range = document.createRange();
-                range.setStart(run.firstChild, offset);
+                const nodes = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+                let node;
+                while ((node = nodes.nextNode()) && offset > node.length)
+                    offset -= node.length;
+                range.setStart(node, offset);
                 range.collapse(true);
                 const rect = range.getBoundingClientRect();
                 return { x: rect.x, y: rect.y + rect.height / 2 };
@@ -70,7 +74,19 @@ with sync_playwright() as playwright:
         expected = "あ" * 16 + "い" * 20 + "う" * 20 + "え" * 12
         actual = copy_and_paste(page)
         assert actual == expected, (repr(actual), repr(expected))
-        result = f"Firefox {browser.version} で全文と複数行のページまたぎをコピーして貼り付け"
+        english = page.evaluate("""() => {
+            const section = document.querySelectorAll("section")[2];
+            section.scrollIntoView();
+            const { x, y } = section.getBoundingClientRect();
+            return { x, y };
+        }""")
+        for x, word in [(54, "investigators"), (78, "investigators"),
+                        (94, "investigators"), (125, "walked"), (233, "harbour")]:
+            page.evaluate("getSelection().removeAllRanges()")
+            page.mouse.dblclick(english["x"] + x * 4 / 3, english["y"] + 48)
+            assert page.evaluate("getSelection().toString().trim()") == word
+            assert copy_and_paste(page).strip() == word
+        result = f"Firefox {browser.version} で全文・複数行のページまたぎ・英単語を選択して貼り付け"
         sys.stdout.buffer.write(result.encode("utf-8") + b"\n")
     finally:
         browser.close()

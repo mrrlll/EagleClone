@@ -25,8 +25,7 @@
       const dy = y - centerY;
       const along = dx * cos + dy * sin;
       const across = dy * cos - dx * sin;
-      const width =
-        span.offsetWidth * Number(span.style.getPropertyValue("--stretch"));
+      const width = span.offsetWidth;
       const gap = Math.hypot(Math.max(0, Math.abs(along) - width / 2), across);
       if (gap >= distance) continue;
       distance = gap;
@@ -41,11 +40,12 @@
     if (!best) return;
     if (Math.abs(best.along) < best.width / 2) {
       const caret = textPoint(best.x, best.y);
-      if (caret?.node === best.span.firstChild) return caret;
+      if (caret?.node.parentElement?.closest(spanSelector) === best.span)
+        return caret;
     }
     return {
-      node: best.span.firstChild,
-      offset: best.along < 0 ? 0 : best.span.textContent.length,
+      node: best.span,
+      offset: best.along < 0 ? 0 : best.span.childNodes.length,
     };
   }
 
@@ -58,7 +58,7 @@
     )
       return;
     const point = textPoint(event.clientX, event.clientY);
-    if (point?.node.parentElement?.matches(spanSelector))
+    if (point?.node.parentElement?.closest(spanSelector))
       anchor = { ...point, x: event.clientX, y: event.clientY };
   });
 
@@ -81,7 +81,7 @@
     // Some browsers clamp native drags to the page where they started.
     const caret = run && textPoint(event.clientX, event.clientY);
     const end =
-      caret?.node.parentElement === run
+      caret?.node.parentElement?.closest(spanSelector) === run
         ? caret
         : nearestPoint(section, event.clientX, event.clientY);
     if (!end) return;

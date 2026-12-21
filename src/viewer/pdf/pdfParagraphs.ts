@@ -524,6 +524,8 @@ export type PdfMappedParagraph = {
   boundaries?: number[];
 };
 
+type PdfMappedLines = PdfMappedParagraph & { lineStarts: number[] };
+
 function selectedText(
   source: SelectedPage,
   line: Line,
@@ -627,12 +629,15 @@ function crossesCell(source: SelectedPage, from: PdfGlyph, to: PdfGlyph) {
 }
 
 /** The same line and paragraph rules, retaining each output unit's source. */
-export function mappedPdfParagraphs(
-  source: SelectedPage,
-): PdfMappedParagraph[] {
+export function mappedPdfParagraphs(source: SelectedPage): PdfMappedLines[] {
   const page = analyse(source);
-  const paragraphs: PdfMappedParagraph[] = [];
-  let current: PdfMappedParagraph = { text: "", glyphs: [], boundaries: [] };
+  const paragraphs: PdfMappedLines[] = [];
+  let current: PdfMappedLines = {
+    text: "",
+    glyphs: [],
+    boundaries: [],
+    lineStarts: [],
+  };
   let previous: Line | undefined;
   for (const line of page.lines) {
     const glyphs: PdfMappedParagraph["glyphs"] = [];
@@ -641,7 +646,7 @@ export function mappedPdfParagraphs(
     if (!text) continue;
     if (previous && breaks(page, previous, page, line)) {
       paragraphs.push(current);
-      current = { text: "", glyphs: [], boundaries: [] };
+      current = { text: "", glyphs: [], boundaries: [], lineStarts: [] };
     }
     const joined = joinLine(current.text, text);
     const gap = joined.length - current.text.length - text.length;
@@ -649,6 +654,7 @@ export function mappedPdfParagraphs(
     if (gap > 0) current.glyphs.push(undefined);
     if (previous && previous.block !== line.block && current.glyphs.length)
       current.boundaries!.push(current.glyphs.length);
+    current.lineStarts.push(current.glyphs.length);
     current.text = joined;
     const first = raw.length - raw.trimStart().length;
     const last = raw.trimEnd().length;

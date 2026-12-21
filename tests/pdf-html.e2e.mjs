@@ -287,16 +287,31 @@ await withApp(
       check(
         "見えている文字をドラッグし、折り返しを含む部分選択を改行なしで貼り付け",
       );
-      await menu.click();
-      await browser.$("button=右に回転").click();
-      await start();
-      await browser.waitUntil(
-        async () =>
-          (await readFile(path, "utf8")).includes(
-            "width:800px;aspect-ratio:800/560",
-          ),
-        { timeout: 30000 },
-      );
+      const rotatedSize = "width:800px;aspect-ratio:800/560";
+      const originalSize = "width:560px;aspect-ratio:560/800";
+      for (const size of [rotatedSize, originalSize, rotatedSize]) {
+        await menu.click();
+        await browser.$("button=右に回転").click();
+        await start();
+        let exportError = "";
+        await browser.waitUntil(
+          async () => {
+            exportError = await browser.execute(
+              () =>
+                [
+                  ...document.querySelectorAll('.toast[data-kind="error"]'),
+                ].find((toast) =>
+                  toast.textContent.includes("HTMLを書き出せませんでした"),
+                )?.textContent ?? "",
+            );
+            return (
+              !!exportError || (await readFile(path, "utf8")).includes(size)
+            );
+          },
+          { timeout: 30000 },
+        );
+        assert.equal(exportError, "", exportError);
+      }
       await edge.refresh();
       await edge.waitUntil(() =>
         edge.execute(() => document.images[0]?.naturalWidth === 1600),
@@ -304,6 +319,48 @@ await withApp(
       await edge.keys(["Control", "a"]);
       assert.equal(await copy(), expectedCopy);
       check("回転後の再出力もページ寸法と全文のコピー順を保持");
+      const noScript = join(run, "native-selection.html");
+      await writeFile(
+        noScript,
+        html.replace(/script-src '[^']+'/, "script-src 'none'"),
+      );
+      for (const file of [join(run, "sample.html"), noScript]) {
+        await edge.url(pathToFileURL(file).href);
+        const english = await edge.execute(() => {
+          const section = document.querySelectorAll("section")[2];
+          section.scrollIntoView();
+          const { x, y } = section.getBoundingClientRect();
+          return { x, y };
+        });
+        for (const [x, expected] of [
+          [54, "investigators"],
+          [78, "investigators"],
+          [94, "investigators"],
+          [125, "walked"],
+          [233, "harbour"],
+        ]) {
+          await edge.execute(() => getSelection().removeAllRanges());
+          await edge
+            .action("pointer")
+            .move({
+              x: Math.round(english.x + (x * 4) / 3),
+              y: Math.round(english.y + 48),
+            })
+            .down()
+            .up()
+            .down()
+            .up()
+            .perform();
+          assert.equal(
+            await edge.execute(() => getSelection().toString().trim()),
+            expected,
+          );
+          assert.equal((await copy()).trim(), expected);
+        }
+      }
+      check(
+        "Edgeで固定スクリプトの有無にかかわらず英単語全体を選択して貼り付け",
+      );
     } finally {
       await edge?.deleteSession().catch(() => {});
       driver.kill();

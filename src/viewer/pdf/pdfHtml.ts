@@ -8,7 +8,6 @@ import {
   frame,
   mappedPdfParagraphs,
   offsetAt,
-  type PdfMappedParagraph,
   type SelectedPage,
 } from "./pdfParagraphs";
 import { readPdfTextItems, textRuns } from "./pdfTextRuns";
@@ -21,7 +20,7 @@ function escapeText(text: string) {
 }
 
 // The fixed script is the only script permitted by the document's CSP.
-const selectionScriptHash = "/U+GA8ed2+BfMEJ3rUnGc1Qc5bjAxzU8l6k/FS3mplM=";
+const selectionScriptHash = "LxAc8tEoTlZmIzqEeTiCbnvXfhFR/v3xZtJltfI/z3c=";
 
 export function htmlHeader(name: string) {
   return `<!doctype html>
@@ -36,14 +35,16 @@ article{width:100%;margin:8px 0}
 section{container-type:inline-size;position:relative;overflow:hidden;max-width:100%;background:white;box-shadow:0 1px 5px #0003;text-align:left;white-space:pre}
 img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none}
 p{display:contents}
-span{position:absolute;left:var(--x);top:var(--y);font-size:var(--size);transform:rotate(var(--angle)) scaleX(var(--stretch));transform-origin:0 0;width:max-content;height:1em;line-height:1;color:transparent;cursor:text;font-kerning:none;font-variant-ligatures:none;text-spacing-trim:space-all}
+span[data-angle]{position:absolute;left:var(--x);top:var(--y);font-size:var(--size);transform:rotate(var(--angle));transform-origin:0 0;width:max-content;height:1em;line-height:1;color:transparent;cursor:text;font-kerning:none;font-variant-ligatures:none;text-spacing-trim:space-all}
+span[data-angle] span{position:relative;vertical-align:top;line-height:1}
 span::selection{background:rgba(44,126,246,.35);color:transparent}
 @media print{body{background:white}article{display:block;margin:0;break-after:page}article:last-child{break-after:auto}section{box-shadow:none}}
 </style>
 <script>${selectionScript.replaceAll("\r\n", "\n")}</script></head><body>`;
 }
 
-type Layout = { source: SelectedPage; paragraphs: PdfMappedParagraph[] };
+type Paragraph = ReturnType<typeof mappedPdfParagraphs>[number];
+type Layout = { source: SelectedPage; paragraphs: Paragraph[] };
 
 async function pageLayout(page: PDFPageProxy): Promise<Layout> {
   const [items, paragraphs] = await Promise.all([
@@ -91,7 +92,7 @@ function textLayer(
   const scale = Math.hypot(a, b);
   const unit = (px: number) => `${rounded((100 * px) / viewport.width)}cqw`;
 
-  function run(index: number, from: number, text: string) {
+  function runsForItem(index: number, from: number, text: string) {
     const item = source.items[index];
     const { length, size } = frame(item);
     const [u, v, , , x, y] = item.transform;
@@ -99,8 +100,8 @@ function textLayer(
     const angle =
       Math.atan2(b * u + d * v, a * u + c * v) +
       (item.vertical ? Math.PI / 2 : 0);
-    const cos = Math.cos(angle),
-      sin = Math.sin(angle);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
     const offset = (i: number) => offsetAt(item, length, from + i);
     const offsets = item.offsets
       ?.slice(from, from + text.length)
@@ -112,49 +113,86 @@ function textLayer(
       size,
       measure,
     );
-    let prior = 0;
-    return (runs ?? [{ end: text.length }])
-      .map(({ end }) => {
-        const start = prior;
-        prior = end;
-        const part = normalize(text.slice(start, end));
-        const advance = (offset(end) - offset(start)) / size;
-        const stretch = advance / measure(part);
-        const inline = offset(start) * scale;
-        // Vertical PDF text uses the centre of the column as its axis.
-        const ascent = size * scale * (item.vertical ? 0.5 : 0.85);
-        const style = [
-          `--x:${unit(left + inline * cos + ascent * sin)}`,
-          `--y:${unit(top + inline * sin - ascent * cos)}`,
-          `--size:${unit(size * scale)}`,
-          `--angle:${rounded(angle)}rad`,
-          `--stretch:${Number.isFinite(stretch) && stretch > 0 ? rounded(stretch) : 1}`,
-        ];
-        return `<span data-angle="${rounded(angle)}" style="${style.join(";")}">${escapeText(part)}</span>`;
-      })
-      .join("");
+    let start = 0;
+    return (runs ?? [{ end: text.length }]).map(({ end }) => {
+      const part = normalize(text.slice(start, end));
+      const inline = offset(start) * scale;
+      const width = (offset(end) - offset(start)) * scale;
+      const fontSize = size * scale;
+      const ascent = fontSize * (item.vertical ? 0.5 : 0.85);
+      start = end;
+      return {
+        text: part,
+        x: left + inline * cos + ascent * sin,
+        y: top + inline * sin - ascent * cos,
+        angle,
+        fontSize,
+        width,
+      };
+    });
+  }
+
+  // One positioned box per printed line. Letter-spacing on inline fragments
+  // adjusts their advances without creating boundaries in a word.
+  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  function renderLine({ text, glyphs }: Paragraph, start: number, end: number) {
+    let origin: ReturnType<typeof runsForItem>[number] | undefined;
+    let advance = 0;
+    let html = "";
+    for (let i = start; i < end; ) {
+      const glyph = glyphs[i];
+      if (!glyph) {
+        const space = text[i++];
+        html += escapeText(space);
+        if (origin) advance += measure(space) * origin.fontSize;
+        continue;
+      }
+      let next = i + 1;
+      while (
+        next < end &&
+        glyphs[next]?.item === glyph.item &&
+        glyphs[next]?.offset === glyph.offset + next - i
+      )
+        next++;
+      for (const run of runsForItem(
+        glyph.item,
+        glyph.offset,
+        text.slice(i, next),
+      )) {
+        if (!run.text) continue;
+        origin ??= run;
+        const cos = Math.cos(origin.angle);
+        const sin = Math.sin(origin.angle);
+        const x = run.x - origin.x;
+        const y = run.y - origin.y;
+        const inline = x * cos + y * sin;
+        const across = y * cos - x * sin;
+        const measured = measure(run.text) * run.fontSize;
+        const characters = Array.from(graphemes.segment(run.text)).length;
+        const spacing = (run.width - measured) / characters;
+        html += `<span style="font-size:${unit(run.fontSize)};letter-spacing:${unit(spacing)};margin-inline-start:${unit(inline - advance)};top:${unit(across)}">${escapeText(run.text)}</span>`;
+        advance = inline + run.width;
+      }
+      i = next;
+    }
+    if (!origin) return html;
+    const angle = rounded(origin.angle);
+    return `<span data-angle="${angle}" style="--x:${unit(origin.x)};--y:${unit(origin.y)};--size:${unit(origin.fontSize)};--angle:${angle}rad">${html}</span>`;
   }
 
   return paragraphs
-    .map(({ text, glyphs }) => {
-      let html = "<p>";
-      for (let i = 0; i < text.length; ) {
-        const glyph = glyphs[i];
-        if (!glyph) {
-          html += escapeText(text[i++]);
-          continue;
-        }
-        let end = i + 1;
-        while (
-          end < text.length &&
-          glyphs[end]?.item === glyph.item &&
-          glyphs[end]?.offset === glyph.offset + end - i
-        )
-          end++;
-        html += run(glyph.item, glyph.offset, text.slice(i, end));
-        i = end;
-      }
-      return `${html}</p>`;
+    .map((paragraph) => {
+      const { text, glyphs, lineStarts } = paragraph;
+      const lines = lineStarts.map((start, index) => {
+        const next = lineStarts[index + 1] ?? text.length;
+        let end = next;
+        // Leave the separator in DOM reading order outside the positioned line.
+        while (end > start && !glyphs[end - 1]) end--;
+        return (
+          renderLine(paragraph, start, end) + escapeText(text.slice(end, next))
+        );
+      });
+      return `<p>${lines.join("")}</p>`;
     })
     .join("\n");
 }

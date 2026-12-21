@@ -67,7 +67,7 @@ async fn migrates_v23_and_persists_bookmark_crud_in_page_order() -> Result<()> {
         sqlx::query_scalar::<_, i64>("PRAGMA user_version")
             .fetch_one(&cat.db)
             .await?,
-        24
+        25
     );
     assert_eq!(cat.asset(&asset_id).await?.name, "document.pdf");
     let anchor = PdfTextAnchor {

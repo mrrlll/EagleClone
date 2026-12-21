@@ -330,6 +330,7 @@ export function paragraphPdf(pages = paragraphPages()) {
   const taggedIndex = pages.findIndex((page) => page.tagged);
   const structStart = fixed + pages.length * 2 + 1;
   const tagged = pages[taggedIndex];
+  const rubyGroups = [...new Set(tagged?.lines.map((line) => line.ruby?.group).filter(Boolean))];
   const paragraphCount = tagged
     ? Math.max(...tagged.lines.map((l) => l.paragraph)) + 1
     : 0;
@@ -388,17 +389,35 @@ export function paragraphPdf(pages = paragraphPages()) {
     const root = structStart;
     const doc = structStart + 1;
     const p = (n) => structStart + 2 + n;
+    const roles = (group) => tagged.lines.filter((line) => line.ruby?.group === group);
+    const refs = new Map();
+    let next = structStart + 2 + paragraphCount;
+    for (const group of rubyGroups) {
+      refs.set(group, { ruby: next++, children: roles(group).map(() => next++) });
+    }
+    const ref = (line) => {
+      if (!line.ruby) return p(line.paragraph);
+      const group = line.ruby.group;
+      return refs.get(group).children[roles(group).indexOf(line)];
+    };
     objects.push(
-      `<< /Type /StructTreeRoot /K [${doc} 0 R] /ParentTree << /Nums [0 [${tagged.lines.map((l) => `${p(l.paragraph)} 0 R`).join(" ")}]] >> /ParentTreeNextKey 1 >>`,
+      `<< /Type /StructTreeRoot /K [${doc} 0 R] /ParentTree << /Nums [0 [${tagged.lines.map((l) => `${ref(l)} 0 R`).join(" ")}]] >> /ParentTreeNextKey 1 >>`,
       `<< /Type /StructElem /S /Document /P ${root} 0 R /K [${Array.from({ length: paragraphCount }, (_, n) => `${p(n)} 0 R`).join(" ")}] >>`,
     );
     for (let n = 0; n < paragraphCount; n++) {
-      const mcids = tagged.lines
-        .filter((l) => l.paragraph === n)
-        .map((l) => l.mcid);
+      const children = new Set(tagged.lines.filter((l) => l.paragraph === n).map((line) =>
+        line.ruby ? `${refs.get(line.ruby.group).ruby} 0 R` : line.mcid));
       objects.push(
-        `<< /Type /StructElem /S /P /P ${doc} 0 R /Pg ${pageRef(taggedIndex)} 0 R /K [${mcids.join(" ")}] >>`,
+        `<< /Type /StructElem /S /P /P ${doc} 0 R /Pg ${pageRef(taggedIndex)} 0 R /K [${[...children].join(" ")}] >>`,
       );
+    }
+    for (const group of rubyGroups) {
+      const lines = roles(group);
+      const { ruby, children } = refs.get(group);
+      objects.push(`<< /Type /StructElem /S /Ruby /P ${p(lines[0].paragraph)} 0 R /Pg ${pageRef(taggedIndex)} 0 R /K [${children.map((child) => `${child} 0 R`).join(" ")}] >>`);
+      for (const line of lines) {
+        objects.push(`<< /Type /StructElem /S /${line.ruby.role} /P ${ruby} 0 R /Pg ${pageRef(taggedIndex)} 0 R /K ${line.mcid} >>`);
+      }
     }
   }
   let pdf = "%PDF-1.7\n";

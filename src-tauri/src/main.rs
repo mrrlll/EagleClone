@@ -70,6 +70,7 @@ use commands::library::*;
 use commands::tags::*;
 use commands::documents::*;
 use commands::pdf_bookmarks::*;
+use commands::pdf_readings::*;
 use commands::jobs::*;
 use commands::collections::*;
 use commands::sources::*;
@@ -436,6 +437,10 @@ fn main() {
             annotation_layer,
             save_annotation_layer,
             delete_annotation_layer,
+            pdf_reading_source,
+            pdf_reading_dictionary,
+            save_pdf_reading_dictionary,
+            analyse_pdf_readings,
             pdf_bookmarks,
             add_pdf_bookmark,
             rename_pdf_bookmark,

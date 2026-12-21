@@ -52,6 +52,14 @@ import {
   type PdfImage,
 } from "./pdfImages";
 import { PdfSidePanel } from "./PdfSidePanel";
+import {
+  PdfReadingBubble,
+  PdfReadingEditor,
+  PdfReadingPanel,
+  type ReadingEdit,
+} from "./PdfReadings";
+import { forgetReadingLayout } from "./pdfReadingLayout";
+import { usePdfReadings } from "./usePdfReadings";
 import { usePdfBookmarks } from "./PdfBookmarks";
 import { capturePdfText, pdfBookmarkExcerpt } from "./pdfBookmarkText";
 import { highlightPdfBookmark } from "./pdfBookmarkHighlight";
@@ -188,6 +196,27 @@ export default function PdfReader({
     [password, setPassword] = useState(""),
     [needsPassword, setNeedsPassword] = useState(false),
     [wrongPassword, setWrongPassword] = useState(false);
+  const [readingSource, setReadingSource] = useState<string | null>(null);
+  const [readingEdit, setReadingEdit] = useState<ReadingEdit>();
+  const [encrypted, setEncrypted] = useState(false);
+  const getReadingPage = useCallback(
+    (number: number) =>
+      number >= 1 && number <= (engine.current?.viewer.pagesCount ?? 0)
+        ? (engine.current?.viewer.getPageView(number - 1)?.pdfPage ?? undefined)
+        : undefined,
+    [],
+  );
+  const readings = usePdfReadings({
+    assetId: asset.id,
+    pdf: pdfDocument,
+    source: readingSource,
+    enabled: ready,
+    blocked: !!(context || readingEdit || bookmarkName || needsPassword),
+    view: `${zoom.value}:${zoom.percent}:${viewMode.rotation}:${viewMode.scrollMode}:${viewMode.spreadMode}`,
+    scroll: container,
+    getPage: getReadingPage,
+    bus: engine.current?.bus,
+  });
   const panelId = useId();
   const bookmarks = usePdfBookmarks(asset.id, ready);
   const panelOpen =
@@ -233,6 +262,9 @@ export default function PdfReader({
     setPageDraft(null);
     setOutline([]);
     setPdfDocument(null);
+    setReadingSource(null);
+    setReadingEdit(undefined);
+    setEncrypted(false);
     setDrawerDismissed(false);
     setResult(null);
     setViewMode(defaultPdfView);
@@ -465,6 +497,12 @@ export default function PdfReader({
           );
         },
       );
+      // Record the source identity before PDF.js starts reading byte ranges.
+      const source = await invoke("pdf_reading_source", {
+        assetId: asset.id,
+      }).catch(() => null);
+      if (disposed) return;
+      setReadingSource(source);
       const url = `${convertFileSrc(asset.id, "media")}?pdf=1`;
       const head = await fetch(url, {
         method: "HEAD",
@@ -533,6 +571,7 @@ export default function PdfReader({
       });
       task.onPassword = (update: (value: string) => void, reason: number) => {
         if (!disposed) {
+          setEncrypted(true);
           passwordCallback.current = update;
           setWrongPassword(
             reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD,
@@ -541,6 +580,10 @@ export default function PdfReader({
         }
       };
       destroy = () => {
+        for (let index = 0; index < viewer.pagesCount; index++) {
+          const page = viewer.getPageView(index)?.pdfPage;
+          if (page) forgetReadingLayout(page);
+        }
         viewer.setDocument(null);
         links.setDocument(null);
         void task.destroy();
@@ -958,6 +1001,17 @@ export default function PdfReader({
           },
         ],
         paragraphText: () => pdfParagraphText(context.spans, context.text),
+        cancelReadingCopy: readings.cancelCopy,
+        readingCopy: readings.allowed
+          ? () => readings.copy(context.spans)
+          : undefined,
+        registerReading:
+          readings.allowed && readings.dictionary.data
+            ? async () => {
+                const target = await readings.fromSelection(context.spans);
+                if (target) setReadingEdit({ target });
+              }
+            : undefined,
         pageLabel: (page) => labels?.[page - 1] ?? String(page),
         find: (text) => {
           updateQuery(text);
@@ -1290,6 +1344,16 @@ export default function PdfReader({
             page={page}
             labels={labels}
             rotation={viewMode.rotation}
+            readings={
+              <PdfReadingPanel
+                readings={readings}
+                onEdit={setReadingEdit}
+                onPage={(number) => {
+                  jump(number);
+                  dismissDrawer();
+                }}
+              />
+            }
             bookmarks={{
               bookmarks: bookmarks.data ?? [],
               status: bookmarks.status,
@@ -1394,6 +1458,29 @@ export default function PdfReader({
           >
             <div ref={pages} className="pdfViewer" />
           </div>
+          <PdfReadingBubble readings={readings} onEdit={setReadingEdit} />
+          {readings.copying && (
+            <div className="pdf-reading-progress" role="status">
+              ふりがなを付けています…
+              <button type="button" onClick={readings.cancelCopy}>
+                取消
+              </button>
+            </div>
+          )}
+          {readingEdit && (
+            <PdfReadingEditor
+              edit={readingEdit}
+              readings={readings}
+              encrypted={encrypted}
+              onClose={() => {
+                setReadingEdit(undefined);
+                requestAnimationFrame(() => {
+                  container.current?.focus({ preventScroll: true });
+                  restoreContextSelection();
+                });
+              }}
+            />
+          )}
           {!ready && !needsPassword && !error && (
             <div className="pdf-loading" role="status">
               <div className="pdf-loading-page" aria-hidden="true" />

@@ -33,6 +33,7 @@ export type PdfTextItem = {
   offsets?: number[];
   /** Id of the innermost marked content around the item (`p12R_mc3`). */
   content?: string;
+  ancestors?: string[];
 };
 
 export type SelectedPage = {
@@ -42,6 +43,8 @@ export type SelectedPage = {
   selected: Map<number, [number, number]>;
   /** Paragraph of each marked-content id, from the PDF's tags. */
   paragraphs?: Map<string, number>;
+  /** New copy: skip only independently confirmed ruby items. */
+  ruby?: ReadonlySet<number>;
 };
 
 type Line = {
@@ -74,7 +77,7 @@ type Frame = {
   direction: string;
 };
 
-function frame(item: PdfTextItem): Frame {
+export function frame(item: PdfTextItem): Frame {
   const [a, b, c, d, e, f] = item.transform;
   const scale = Math.hypot(a, b) || 1;
   let ux = a / scale;
@@ -93,10 +96,14 @@ function frame(item: PdfTextItem): Frame {
 const blank = (text: string) => !text.trim();
 
 /** Group a page's items into printed lines. */
-function buildLines(items: PdfTextItem[]): Line[] {
+export function rawPdfLines(
+  items: PdfTextItem[],
+  ruby?: ReadonlySet<number>,
+): Line[] {
   const lines: Line[] = [];
   let line: Line | undefined;
   items.forEach((item, index) => {
+    if (ruby?.has(index)) return;
     const g = frame(item);
     const empty = !Number.isFinite(line?.start);
     const size = Math.max(g.size, line?.size ?? 0);
@@ -147,9 +154,12 @@ function buildLines(items: PdfTextItem[]): Line[] {
     }
     line.tail = face;
   });
-  return joinBaseLines(
-    withoutRuby(lines.filter((line) => Number.isFinite(line.start))),
-  );
+  return lines.filter((line) => Number.isFinite(line.start));
+}
+
+function buildLines(items: PdfTextItem[], ruby?: ReadonlySet<number>) {
+  const lines = rawPdfLines(items, ruby);
+  return joinBaseLines(ruby ? lines : withoutRuby(lines));
 }
 
 const overlaps = (a: Line, b: Line) =>
@@ -207,7 +217,7 @@ function joinBaseLines(lines: Line[]) {
 }
 
 /** Distance from the item's start to UTF-16 index `index`. */
-function offsetAt(item: PdfTextItem, length: number, index: number) {
+export function offsetAt(item: PdfTextItem, length: number, index: number) {
   if (index <= 0) return 0;
   if (index >= item.str.length) return length;
   const offsets = item.offsets;
@@ -275,7 +285,7 @@ type Page = {
 };
 
 function analyse(source: SelectedPage): Page {
-  const lines = buildLines(source.items);
+  const lines = buildLines(source.items, source.ruby);
   const blocks = new Map<number, Block>();
   for (const block of buildBlocks(lines))
     blocks.set(block.lines[0].block, block);
@@ -507,18 +517,30 @@ type Glyph = {
  * is left out next to punctuation, or when the gap is a fraction of a
  * character. A wider gap between two letters (a family and a given name)
  * keeps its space. */
-function selectedText(source: SelectedPage, line: Line) {
-  const glyphs: Glyph[] = [];
+export type PdfGlyph = { item: number; offset: number };
+export type PdfMappedParagraph = {
+  text: string;
+  glyphs: (PdfGlyph | undefined)[];
+};
+
+function selectedText(
+  source: SelectedPage,
+  line: Line,
+  map?: (PdfGlyph | undefined)[],
+) {
+  const glyphs: (Glyph & PdfGlyph)[] = [];
   for (const index of line.items) {
     const range = source.selected.get(index);
     if (!range) continue;
     const item = source.items[index];
     const g = frame(item);
     const str = item.vertical ? horizontalForms(item.str) : item.str;
-    for (let k = range[0]; k < range[1];) {
+    for (let k = range[0]; k < range[1]; ) {
       const text = String.fromCodePoint(str.codePointAt(k)!);
       glyphs.push({
         text,
+        item: index,
+        offset: k,
         start: g.start + offsetAt(item, g.length, k),
         end: g.start + offsetAt(item, g.length, k + text.length),
         size: g.size,
@@ -529,9 +551,11 @@ function selectedText(source: SelectedPage, line: Line) {
   let text = "";
   let spaces = "";
   let before: Glyph | undefined;
+  let pending: PdfGlyph[] = [];
   for (const glyph of glyphs) {
     if (blank(glyph.text)) {
       spaces += glyph.text;
+      if (map) pending.push(glyph);
       continue;
     }
     const gap =
@@ -543,9 +567,16 @@ function selectedText(source: SelectedPage, line: Line) {
       (gap < 0.9 &&
         (punctuation.test(before!.text) || punctuation.test(glyph.text)));
     text += (tight ? "" : spaces) + glyph.text;
+    if (map) {
+      if (!tight) map.push(...pending);
+      for (let unit = 0; unit < glyph.text.length; unit++)
+        map.push({ item: glyph.item, offset: glyph.offset + unit });
+      pending = [];
+    }
     spaces = "";
     before = glyph;
   }
+  if (map) map.push(...pending);
   return text + spaces;
 }
 
@@ -569,4 +600,55 @@ export function paragraphText(pages: SelectedPage[]): string {
   }
   if (current) paragraphs.push(current);
   return paragraphs.join("\n");
+}
+
+/** The same line and paragraph rules, retaining each output unit's source. */
+export function mappedPdfParagraphs(
+  source: SelectedPage,
+): PdfMappedParagraph[] {
+  const page = analyse(source);
+  const paragraphs: PdfMappedParagraph[] = [];
+  let current: PdfMappedParagraph = { text: "", glyphs: [] };
+  let previous: Line | undefined;
+  for (const line of page.lines) {
+    const glyphs: PdfMappedParagraph["glyphs"] = [];
+    const raw = selectedText(source, line, glyphs);
+    const text = tidyLine(raw);
+    if (!text) continue;
+    if (previous && breaks(page, previous, page, line)) {
+      paragraphs.push(current);
+      current = { text: "", glyphs: [] };
+    }
+    const joined = joinLine(current.text, text);
+    const gap = joined.length - current.text.length - text.length;
+    if (gap < 0) current.glyphs.pop();
+    if (gap > 0) current.glyphs.push(undefined);
+    current.text = joined;
+    const first = raw.length - raw.trimStart().length;
+    const last = raw.trimEnd().length;
+    const spaces = /\s+/y;
+    for (let index = first; index < last; ) {
+      current.glyphs.push(glyphs[index]);
+      spaces.lastIndex = index;
+      const whitespace = spaces.exec(raw);
+      index += whitespace?.[0].length ?? 1;
+    }
+    previous = line;
+  }
+  if (current.text) paragraphs.push(current);
+  return paragraphs;
+}
+
+/** Whether two selected page fragments continue the same paragraph. */
+export function continuesPdfParagraph(
+  before: SelectedPage,
+  after: SelectedPage,
+) {
+  const left = analyse(before);
+  const right = analyse(after);
+  const a = [...left.lines]
+    .reverse()
+    .find((line) => tidyLine(selectedText(before, line)));
+  const b = right.lines.find((line) => tidyLine(selectedText(after, line)));
+  return !!a && !!b && !breaks(left, a, right, b);
 }

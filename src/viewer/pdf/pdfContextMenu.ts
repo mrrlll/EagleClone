@@ -7,6 +7,9 @@ export function pdfContextActions(
   {
     imageActions,
     paragraphText,
+    readingCopy,
+    registerReading,
+    cancelReadingCopy,
     pageLabel,
     find,
     openFile,
@@ -17,6 +20,9 @@ export function pdfContextActions(
     imageActions?: MenuItem[];
     /** The selection with the wrapped lines joined and the paragraphs kept. */
     paragraphText: () => Promise<string>;
+    readingCopy?: () => Promise<void>;
+    registerReading?: () => Promise<void>;
+    cancelReadingCopy: () => void;
     pageLabel: (page: number) => string;
     /** Searches the document for the text. */
     find: (text: string) => void;
@@ -33,14 +39,39 @@ export function pdfContextActions(
             id: "copy-text",
             label: "コピー",
             icon: "copy",
-            run: () => copyText(context.text),
+            run: () => {
+              cancelReadingCopy();
+              return copyText(context.text);
+            },
           },
           {
             id: "copy-text-joined",
             label: "段落を保ってコピー",
             icon: "copy",
-            run: () => paragraphText().then(copyText),
+            run: () => {
+              cancelReadingCopy();
+              return paragraphText().then(copyText);
+            },
           },
+          ...(readingCopy
+            ? [
+                {
+                  id: "copy-text-readings",
+                  label: "ふりがな付きでコピー",
+                  icon: "copy" as const,
+                  run: readingCopy,
+                },
+              ]
+            : []),
+          ...(registerReading
+            ? [
+                {
+                  id: "register-reading",
+                  label: "選択範囲の読みを登録",
+                  run: registerReading,
+                },
+              ]
+            : []),
           {
             id: "find-text",
             label: "この語で文書内を検索",

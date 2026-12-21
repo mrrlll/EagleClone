@@ -195,3 +195,68 @@ async fn keeps_bookmarks_after_rename_move_and_relink() -> Result<()> {
     assert_eq!(list[1].id, second.id);
     Ok(())
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn relinks_reading_dictionaries_and_drops_conflicting_defaults() -> Result<()> {
+    use catalog::operations::{OperationRequest, OperationState};
+    use catalog::pdf_readings::PdfReadingEntry;
+
+    let (folder, _, cat, original) = fixture().await?;
+    let replacement = folder.path().join("replacement.pdf");
+    let other = register(&cat, &replacement).await?;
+    for (asset, reading) in [(&original, "しんえん"), (&other, "アビス")] {
+        let source = cat.pdf_reading_source(asset).await?;
+        cat.save_pdf_reading_dictionary(
+            asset,
+            &source,
+            None,
+            0,
+            vec![PdfReadingEntry {
+                id: uuid::Uuid::new_v4().to_string(),
+                surface: "深淵".into(),
+                reading: reading.into(),
+                position: None,
+                preferred: true,
+            }],
+        )
+        .await?;
+    }
+    let old = cat.asset(&original).await?;
+    std::fs::rename(&old.path, folder.path().join("moved-away.pdf"))?;
+    let operation = cat
+        .plan_operation(OperationRequest::Relink {
+            asset_id: original.clone(),
+            path: replacement.to_string_lossy().into(),
+        })
+        .await?;
+    assert_eq!(
+        cat.execute_operation(&operation.id).await?.state,
+        OperationState::Completed
+    );
+    let source = cat.pdf_reading_source(&original).await?;
+    let loaded = cat.pdf_reading_dictionary(&original, &source).await?;
+    assert_eq!(loaded.entries.len(), 2);
+    assert!(loaded.entries.iter().all(|entry| !entry.preferred));
+
+    let selection = || Selection::Ids {
+        ids: vec![original.clone()],
+    };
+    cat.trash_selection(selection()).await?;
+    cat.restore_selection(selection()).await?;
+    assert_eq!(
+        cat.pdf_reading_dictionary(&original, &source)
+            .await?
+            .entries
+            .len(),
+        2
+    );
+    cat.trash_selection(selection()).await?;
+    assert_eq!(cat.purge_selection(selection()).await?, 1);
+    assert!(cat
+        .pdf_reading_dictionary(&original, &source)
+        .await?
+        .entries
+        .is_empty());
+    Ok(())
+}

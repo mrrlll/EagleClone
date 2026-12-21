@@ -126,7 +126,7 @@ export type Commands = {
   open_viewer_window: { args: { assetId: string }; result: void; error: AppError };
   paste_registered_files: { args: { paths: Array<string>; collectionId?: string | null }; result: void; error: AppError };
   pdf_bookmarks: { args: { assetId: string }; result: Array<PdfBookmark>; error: AppError };
-  pdf_reading_dictionary: { args: { assetId: string; source: string }; result: PdfReadingDictionary; error: AppError };
+  pdf_reading_dictionary: { args: { assetId: string; source: string; verify?: boolean | null }; result: PdfReadingDictionary; error: AppError };
   pdf_reading_source: { args: { assetId: string }; result: string; error: AppError };
   pending_capture_records: { args: Record<string, never>; result: Array<PendingCapture>; error: AppError };
   pending_operations: { args: Record<string, never>; result: Array<OperationPlan>; error: AppError };
@@ -172,7 +172,7 @@ export type Commands = {
   save_clipboard_capture: { args: { id: string; path: string }; result: SavedCapture; error: AppError };
   save_collection: { args: { collection: Collection; uniqueName?: boolean | null }; result: Collection; error: AppError };
   save_pdf_image: { args: { assetId: string; page: number; number: number; encoded: string; jpeg: boolean; register: boolean; chooseFolder: boolean }; result: SavedCapture | null; error: AppError };
-  save_pdf_reading_dictionary: { args: { assetId: string; source: string; version?: string | null; revision: number; entries: Array<PdfReadingEntry> }; result: void; error: AppError };
+  save_pdf_reading_dictionary: { args: { assetId: string; source: string; version: string; revision: number; entries: Array<PdfReadingEntry> }; result: void; error: AppError };
   save_preferences: { args: { preferences: DisplayPreferences }; result: void; error: AppError };
   save_screen_capture: { args: { id: string; rect: CaptureRect; path: string }; result: SavedCapture; error: AppError };
   save_settings: { args: { settings: AppSettings }; result: AppSettings; error: AppError };

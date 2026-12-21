@@ -16,3 +16,19 @@ it("writes the text as given and forwards the clipboard result to the caller", a
   expect(writeText).toHaveBeenCalledWith(text);
   await expect(copyText("retry")).rejects.toBe(error);
 });
+
+it("an older asynchronous copy cannot publish after a later copy", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  let finish!: (text: string) => void;
+  const pending = copyText(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await copyText("later");
+  finish("earlier");
+  await pending;
+  expect(writeText.mock.calls).toEqual([["later"]]);
+});

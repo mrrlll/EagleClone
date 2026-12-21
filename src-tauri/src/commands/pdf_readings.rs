@@ -15,8 +15,11 @@ pub(crate) async fn pdf_reading_dictionary(
     cat: State<'_, SharedCatalog>,
     asset_id: String,
     source: String,
+    verify: Option<bool>,
 ) -> Result<PdfReadingDictionary, AppError> {
-    Ok(cat.pdf_reading_dictionary(&asset_id, &source).await?)
+    Ok(cat
+        .pdf_reading_dictionary(&asset_id, &source, verify.unwrap_or(false))
+        .await?)
 }
 
 #[tauri::command]
@@ -25,11 +28,11 @@ pub(crate) async fn save_pdf_reading_dictionary(
     cat: State<'_, SharedCatalog>,
     asset_id: String,
     source: String,
-    version: Option<String>,
+    version: String,
     revision: u32,
     entries: Vec<PdfReadingEntry>,
 ) -> Result<(), AppError> {
-    cat.save_pdf_reading_dictionary(&asset_id, &source, version.as_deref(), revision, entries)
+    cat.save_pdf_reading_dictionary(&asset_id, &source, &version, revision, entries)
         .await?;
     let _ = app.emit("pdf-readings-changed", &asset_id);
     Ok(())

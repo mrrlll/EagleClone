@@ -521,6 +521,7 @@ export type PdfGlyph = { item: number; offset: number };
 export type PdfMappedParagraph = {
   text: string;
   glyphs: (PdfGlyph | undefined)[];
+  boundaries?: number[];
 };
 
 function selectedText(
@@ -602,13 +603,36 @@ export function paragraphText(pages: SelectedPage[]): string {
   return paragraphs.join("\n");
 }
 
+function crossesCell(source: SelectedPage, from: PdfGlyph, to: PdfGlyph) {
+  const a = source.items[from.item];
+  const b = source.items[to.item];
+  const ta = a.content && source.paragraphs?.get(a.content);
+  const tb = b.content && source.paragraphs?.get(b.content);
+  if (typeof ta === "number" && typeof tb === "number" && ta !== tb)
+    return true;
+  const ga = frame(a);
+  const gb = from.item === to.item ? ga : frame(b);
+  const fromEnd =
+    ga.start +
+    offsetAt(
+      a,
+      ga.length,
+      from.offset + (a.str.codePointAt(from.offset)! > 0xffff ? 2 : 1),
+    );
+  const toStart = gb.start + offsetAt(b, gb.length, to.offset);
+  return (
+    ga.direction !== gb.direction ||
+    toStart - fromEnd >= 1.2 * Math.max(ga.size, gb.size)
+  );
+}
+
 /** The same line and paragraph rules, retaining each output unit's source. */
 export function mappedPdfParagraphs(
   source: SelectedPage,
 ): PdfMappedParagraph[] {
   const page = analyse(source);
   const paragraphs: PdfMappedParagraph[] = [];
-  let current: PdfMappedParagraph = { text: "", glyphs: [] };
+  let current: PdfMappedParagraph = { text: "", glyphs: [], boundaries: [] };
   let previous: Line | undefined;
   for (const line of page.lines) {
     const glyphs: PdfMappedParagraph["glyphs"] = [];
@@ -617,18 +641,27 @@ export function mappedPdfParagraphs(
     if (!text) continue;
     if (previous && breaks(page, previous, page, line)) {
       paragraphs.push(current);
-      current = { text: "", glyphs: [] };
+      current = { text: "", glyphs: [], boundaries: [] };
     }
     const joined = joinLine(current.text, text);
     const gap = joined.length - current.text.length - text.length;
     if (gap < 0) current.glyphs.pop();
     if (gap > 0) current.glyphs.push(undefined);
+    if (previous && previous.block !== line.block && current.glyphs.length)
+      current.boundaries!.push(current.glyphs.length);
     current.text = joined;
     const first = raw.length - raw.trimStart().length;
     const last = raw.trimEnd().length;
     const spaces = /\s+/y;
+    let prior: PdfGlyph | undefined;
     for (let index = first; index < last; ) {
-      current.glyphs.push(glyphs[index]);
+      const glyph = glyphs[index];
+      if (glyph && raw[index].trim()) {
+        if (prior && crossesCell(source, prior, glyph))
+          current.boundaries!.push(current.glyphs.length);
+        prior = glyph;
+      }
+      current.glyphs.push(glyph);
       spaces.lastIndex = index;
       const whitespace = spaces.exec(raw);
       index += whitespace?.[0].length ?? 1;
@@ -650,5 +683,13 @@ export function continuesPdfParagraph(
     .reverse()
     .find((line) => tidyLine(selectedText(before, line)));
   const b = right.lines.find((line) => tidyLine(selectedText(after, line)));
-  return !!a && !!b && !breaks(left, a, right, b);
+  // Tree paragraph numbers are assigned independently for each page.
+  // If either page has a paragraph tag, there is no shared identity to join.
+  return (
+    !!a &&
+    !!b &&
+    paragraphOf(left, a, "last") === undefined &&
+    paragraphOf(right, b, "first") === undefined &&
+    !breaks(left, a, right, b)
+  );
 }

@@ -1,13 +1,14 @@
 /// <reference types="vite/client" />
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AppDialog, FieldError, useSubmit } from "../../dialogs/AppDialog";
 import { notifyError } from "../../app/useNotifications";
 import type { PdfReadingDictionary } from "../../generated/PdfReadingDictionary";
 import type { PdfReadingEntry } from "../../generated/PdfReadingEntry";
-import { graphemes, han } from "./pdfReadingLayout";
+import { graphemes, han, readingRegion } from "./pdfReadingLayout";
 import {
+  localReadingSpans,
   readingPosition,
   withFurigana,
   type IndexedReading,
@@ -47,7 +48,14 @@ export function PdfReadingBubble({
   const surface = target.row.text.slice(target.start, target.end);
   if (!han.test(surface) && !match) return null;
   const edit = (adjust?: boolean) =>
-    onEdit({ target, adjust, reading: match?.reading });
+    onEdit({
+      target,
+      adjust,
+      reading: match?.reading,
+      entry: readings.dictionary.data?.entries.find(
+        ({ id }) => id === match?.entryId,
+      ),
+    });
   const above = anchor.top > window.innerHeight / 2;
   return (
     <div
@@ -70,7 +78,11 @@ export function PdfReadingBubble({
         )}
         {!match?.reading &&
           (match?.candidates?.length ? (
-            <small>読みが複数あります</small>
+            <small>
+              {match.candidates.length > 1
+                ? "読みが複数あります"
+                : "読みの候補"}
+            </small>
           ) : (
             <small>
               {pending
@@ -84,7 +96,7 @@ export function PdfReadingBubble({
       {match?.original && <small>原文のルビ {match.original}</small>}
       {!!match?.candidates?.length && (
         <ul>
-          {match.candidates.map(({ reading, source }, index) => (
+          {match.candidates.slice(0, 8).map(({ reading, source }, index) => (
             <li key={`${reading}:${source}:${index}`}>
               {reading} <small>［{source}］</small>
             </li>
@@ -98,14 +110,14 @@ export function PdfReadingBubble({
       <div className="pdf-reading-actions">
         <button
           type="button"
-          disabled={!readings.dictionary.data}
+          disabled={!readings.dictionary.isSuccess}
           onClick={() => edit()}
         >
           修正／登録
         </button>
         <button
           type="button"
-          disabled={!readings.dictionary.data}
+          disabled={!readings.dictionary.isSuccess}
           onClick={() => edit(true)}
         >
           範囲を調整
@@ -127,9 +139,23 @@ export function PdfReadingEditor({
   onClose: () => void;
 }) {
   const { entry, target } = edit;
-  const [snapshot, setSnapshot] = useState<PdfReadingDictionary | undefined>(
-    readings.dictionary.data,
-  );
+  const [snapshot, setSnapshot] = useState<PdfReadingDictionary>();
+  const [verificationError, setVerificationError] = useState("");
+  const { readSnapshot } = readings;
+  useEffect(() => {
+    let live = true;
+    void readSnapshot(true).then(
+      (verified) => {
+        if (live) setSnapshot(verified);
+      },
+      (error) => {
+        if (live) setVerificationError(String(error));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [readSnapshot]);
   const [reading, setReading] = useState(entry?.reading ?? edit.reading ?? "");
   const [surface, setSurface] = useState(entry?.surface ?? edit.surface ?? "");
   const [start, setStart] = useState(target?.start ?? 0);
@@ -147,6 +173,7 @@ export function PdfReadingEditor({
         text.length,
       ]
     : [];
+  const region = target && readingRegion(target.row, target.start, target.end);
   const startIndex = bounds.indexOf(start);
   const endIndex = bounds.indexOf(end);
   const dirty =
@@ -171,10 +198,22 @@ export function PdfReadingEditor({
     }
   };
   const save = async () => {
-    if (!snapshot) throw new Error("辞書を確認できません。");
+    if (!snapshot?.version) throw new Error("辞書を確認できません。");
     const surface = selected.normalize("NFC");
     let position = local ? (entry?.position ?? null) : null;
     if (local && target) {
+      if (!readingRegion(target.row, start, end))
+        throw new Error("段やセルをまたがない範囲を選んでください。");
+      const other = await localReadingSpans(
+        target.row.text,
+        target.page,
+        target.offset,
+        snapshot.entries.filter(({ id }) => id !== entry?.id),
+      );
+      if (other.some((item) => item.start < end && start < item.end))
+        throw new Error(
+          "別の個別修正と範囲が重なっています。既存の修正を開いて編集してください。",
+        );
       const lead =
         text.slice(start, end).length -
         text.slice(start, end).trimStart().length;
@@ -263,7 +302,13 @@ export function PdfReadingEditor({
           }}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy && !composing.current && selected && reading.trim())
+            if (
+              snapshot &&
+              !busy &&
+              !composing.current &&
+              selected &&
+              reading.trim()
+            )
               void run(save);
           }}
         >
@@ -289,7 +334,9 @@ export function PdfReadingEditor({
                   <div className="pdf-reading-actions">
                     <button
                       type="button"
-                      disabled={startIndex <= 0}
+                      disabled={
+                        startIndex <= 0 || !region || start <= region.start
+                      }
                       onClick={() => setStart(bounds[startIndex - 1])}
                     >
                       左を広げる
@@ -310,7 +357,12 @@ export function PdfReadingEditor({
                     </button>
                     <button
                       type="button"
-                      disabled={endIndex < 0 || endIndex >= bounds.length - 1}
+                      disabled={
+                        endIndex < 0 ||
+                        endIndex >= bounds.length - 1 ||
+                        !region ||
+                        end >= region.end
+                      }
                       onClick={() => setEnd(bounds[endIndex + 1])}
                     >
                       右を広げる
@@ -372,13 +424,17 @@ export function PdfReadingEditor({
                 : selected}
             </output>
           </p>
-          <FieldError message={error} />
+          <FieldError message={verificationError || error} />
           {!!error &&
             readings.dictionary.data &&
             readings.dictionary.data.revision !== snapshot?.revision && (
               <button
                 type="button"
-                onClick={() => setSnapshot(readings.dictionary.data)}
+                onClick={() =>
+                  void readSnapshot(true).then(setSnapshot, (error) =>
+                    setVerificationError(String(error)),
+                  )
+                }
               >
                 最新の辞書で編集を続ける
               </button>
@@ -390,7 +446,11 @@ export function PdfReadingEditor({
             <button
               type="submit"
               disabled={
-                busy || !selected || !reading.trim() || selected.length > 128
+                busy ||
+                !snapshot ||
+                !selected ||
+                !reading.trim() ||
+                selected.length > 128
               }
             >
               {busy ? "保存中…" : "保存"}
@@ -414,7 +474,9 @@ export function PdfReadingPanel({
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState("all");
   const [deleting, setDeleting] = useState<PdfReadingEntry>();
-  const dictionary = readings.dictionary.data;
+  const dictionary = readings.dictionary.isSuccess
+    ? readings.dictionary.data
+    : undefined;
   const search = ({
     surface,
     reading,
@@ -452,6 +514,18 @@ export function PdfReadingPanel({
           {readings.scannedCount} / {readings.totalPages} ページ調査済み
           {readings.scan ? "・調査中" : ""}
         </p>
+      )}
+      <p>別の箇所の候補に使うのは、構造タグのある原文ルビです。</p>
+      {readings.incompleteIndex ? (
+        <p>
+          収集上限に達しました。全候補を確認できるまで自動の読みを控えます。
+        </p>
+      ) : (
+        readings.scannedCount === readings.totalPages &&
+        dictionary &&
+        !readings.index.length && (
+          <p>候補に使えるタグ付きのルビはありませんでした。</p>
+        )
       )}
       {readings.dictionary.isError && (
         <p role="alert">辞書を確認できません。</p>

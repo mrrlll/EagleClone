@@ -26,10 +26,64 @@ export function readingPdf() {
           paragraph: 0,
         },
         { ...text("を覗く", 76, 530), mcid: 2, paragraph: 0 },
-        { ...text("小鳥遊", 58, 482), mcid: 3, paragraph: 1 },
+        {
+          ...text("小鳥遊", 58, 482),
+          ruby: { role: "RB", group: 2 },
+          mcid: 3,
+          paragraph: 1,
+        },
+        {
+          ...text("たかなし", 62, 498, 8),
+          ruby: { role: "RT", group: 2 },
+          mcid: 4,
+          paragraph: 1,
+        },
+        {
+          ...text("一色", 58, 434),
+          ruby: { role: "RB", group: 3 },
+          mcid: 5,
+          paragraph: 2,
+        },
+        {
+          ...text("いっしき", 60, 450, 8),
+          ruby: { role: "RT", group: 3 },
+          mcid: 6,
+          paragraph: 2,
+        },
+        {
+          ...text("一色", 58, 396),
+          ruby: { role: "RB", group: 4 },
+          mcid: 7,
+          paragraph: 3,
+        },
+        {
+          ...text("ひといろ", 60, 412, 8),
+          ruby: { role: "RT", group: 4 },
+          mcid: 8,
+          paragraph: 3,
+        },
+        { ...text("一色です", 58, 352), mcid: 9, paragraph: 4 },
+        {
+          ...text("生物", 58, 312),
+          ruby: { role: "RB", group: 5 },
+          mcid: 10,
+          paragraph: 5,
+        },
+        {
+          ...text("なまもの", 60, 328, 8),
+          ruby: { role: "RT", group: 5 },
+          mcid: 11,
+          paragraph: 5,
+        },
       ],
     },
-    { lines: [text("深淵を覗く", 40, 530), text("小鳥遊", 58, 482)] },
+    {
+      lines: [
+        text("深淵を覗く", 40, 530),
+        text("小鳥遊", 58, 482),
+        text("生物の授業", 58, 434),
+      ],
+    },
     {
       lines: [
         text("深淵を覗く", 40, 530),

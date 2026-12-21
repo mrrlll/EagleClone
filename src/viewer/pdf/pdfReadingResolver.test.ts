@@ -44,14 +44,14 @@ const item = (
 describe("PDFの読み", () => {
   it("個別修正、元ルビ、PDF辞書、別ページ、推定の優先順", async () => {
     const text = row("深淵を覗く");
-    const elsewhere = [{ page: 3, surface: "深淵", reading: "あびす" }];
+    const elsewhere = [{ page: 3, surface: "深淵", reading: "アビス" }];
     const pdf = entry("しんぶち");
     expect((await resolveReadings(text, 1, 0, [], [], guess))[0]).toMatchObject(
       { reading: "しんえん", source: "推定" },
     );
     expect(
       (await resolveReadings(text, 1, 0, [], elsewhere, guess))[0],
-    ).toMatchObject({ reading: "あびす", source: "3ページのルビ" });
+    ).toMatchObject({ reading: "アビス", source: "3ページのルビ" });
     expect(
       (await resolveReadings(text, 1, 0, [pdf], elsewhere, guess))[0],
     ).toMatchObject({ reading: "しんぶち", source: "このPDFの辞書" });
@@ -68,6 +68,7 @@ describe("PDFの読み", () => {
     ).toMatchObject({
       reading: "ふかみ",
       original: "アビス",
+      entryId: here.id,
       source: "ここだけの修正",
     });
     expect(
@@ -132,6 +133,69 @@ describe("PDFの読み", () => {
     ).toMatchObject([
       { start: 0, end: 3, reading: "ガマ", source: "ここだけの修正" },
     ]);
+  });
+
+  it("同ページの異読と文脈上の多義語を推定で確定しない", async () => {
+    const variants = [
+      { page: 1, surface: "一色", reading: "いっしき" },
+      { page: 1, surface: "一色", reading: "ひといろ" },
+      { page: 4, surface: "一色", reading: "いっしき" },
+    ];
+    const candidates = await resolveReadings(
+      row("一色です"),
+      1,
+      0,
+      [],
+      variants,
+      [{ ...guess[0], reading: "いっしょく" }],
+    );
+    expect(candidates).toEqual([
+      {
+        start: 0,
+        end: 2,
+        candidates: [
+          { reading: "いっしき", source: "同じページの別箇所のルビ" },
+          { reading: "ひといろ", source: "同じページの別箇所のルビ" },
+        ],
+      },
+    ]);
+    const polysemy = await resolveReadings(
+      row("生物の授業"),
+      2,
+      0,
+      [],
+      [{ page: 1, surface: "生物", reading: "なまもの" }],
+      [{ ...guess[0], reading: "せいぶつ" }],
+    );
+    expect(polysemy[0].reading).toBeUndefined();
+    expect(polysemy[0].candidates?.map(({ reading }) => reading)).toEqual([
+      "なまもの",
+      "せいぶつ",
+    ]);
+  });
+
+  it("語境界が2区間に分かれる複合名を元ルビから引き継ぎ、索引不完全時は確定を控える", async () => {
+    const text = row("小鳥遊です");
+    const index = [{ page: 1, surface: "小鳥遊", reading: "たかなし" }];
+    const tokens = [
+      ...guess,
+      { start: 2, end: 3, reading: null, ambiguous: true },
+    ];
+    expect(
+      (await resolveReadings(text, 2, 0, [], index, tokens))[0],
+    ).toMatchObject({ start: 0, end: 3, reading: "たかなし" });
+    const incomplete = await resolveReadings(
+      text,
+      2,
+      0,
+      [],
+      index,
+      tokens,
+      true,
+    );
+    expect(incomplete[0].reading).toBeUndefined();
+    expect(incomplete[0].candidates).toHaveLength(1);
+    expect(await resolveReadings(text, 2, 0, [], [], tokens, true)).toEqual([]);
   });
 
   it("送り仮名と括弧を保持する", () => {

@@ -121,12 +121,45 @@ fn conflict() -> AppError {
     )
 }
 
-fn source_stamp(metadata: &std::fs::Metadata) -> String {
-    format!(
-        "{}:{:?}",
-        documents::revision(metadata),
-        metadata.created().ok()
-    )
+fn source_stamp(file: &std::fs::File) -> Result<String> {
+    let metadata = file.metadata()?;
+    #[cfg(windows)]
+    let identity = {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO,
+        };
+        let mut info = FILE_BASIC_INFO::default();
+        // LastWriteTime can be restored by ordinary applications. Include the
+        // independent filesystem change time and identity of the open handle.
+        if unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileBasicInfo,
+                (&mut info as *mut FILE_BASIC_INFO).cast(),
+                std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let identity = crate::storage::identity_file(file).ok_or_else(conflict)?;
+        format!("{identity}:{}", info.ChangeTime)
+    };
+    #[cfg(unix)]
+    let identity = {
+        use std::os::unix::fs::MetadataExt;
+        format!(
+            "{}:{}:{}:{}",
+            metadata.dev(),
+            metadata.ino(),
+            metadata.ctime(),
+            metadata.ctime_nsec()
+        )
+    };
+    #[cfg(not(any(windows, unix)))]
+    let identity = format!("{:?}", metadata.created()?);
+    Ok(format!("{identity}:{}", documents::revision(&metadata)))
 }
 
 impl Catalog {
@@ -137,16 +170,26 @@ impl Catalog {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")),
             "PDFが見つかりません"
         );
-        Ok(source_stamp(&tokio::fs::metadata(path).await?))
+        tokio::task::spawn_blocking(move || source_stamp(&std::fs::File::open(path)?)).await?
     }
 
-    async fn pdf_reading_digest(&self, id: &str, source: &str) -> Result<String> {
+    async fn pdf_reading_digest(&self, id: &str, source: &str) -> Result<(String, std::fs::File)> {
         let path = self.validated_source(id).await?;
         let source = source.to_owned();
-        tokio::task::spawn_blocking(move || -> Result<String> {
-            let mut file = std::fs::File::open(&path)?;
+        tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+                // Hold this handle through the database write. Writers and
+                // renames cannot change which bytes that commit describes.
+                options.share_mode(FILE_SHARE_READ);
+            }
+            let mut file = options.open(&path)?;
             let metadata = file.metadata()?;
-            ensure!(source_stamp(&metadata) == source, conflict());
+            ensure!(source_stamp(&file)? == source, conflict());
             ensure!(metadata.len() <= 512 * 1024 * 1024, "PDFが大きすぎます");
             let mut buffer = vec![0; 128 * 1024];
             let mut hash = Sha256::new();
@@ -162,11 +205,11 @@ impl Catalog {
             }
             ensure!(
                 total == metadata.len()
-                    && source_stamp(&file.metadata()?) == source
-                    && source_stamp(&std::fs::metadata(&path)?) == source,
+                    && source_stamp(&file)? == source
+                    && source_stamp(&std::fs::File::open(&path)?)? == source,
                 conflict()
             );
-            Ok(format!("{:x}", hash.finalize()))
+            Ok((format!("{:x}", hash.finalize()), file))
         })
         .await?
     }
@@ -175,6 +218,7 @@ impl Catalog {
         &self,
         id: &str,
         source: &str,
+        verify: bool,
     ) -> Result<PdfReadingDictionary> {
         let rows: Vec<(String, u32, String)> = sqlx::query_as(
             "SELECT version,revision,entries FROM pdf_readings WHERE asset_id=? ORDER BY rowid DESC")
@@ -185,10 +229,11 @@ impl Catalog {
             entries: vec![],
             archived: vec![],
         };
-        if rows.is_empty() {
+        if rows.is_empty() && !verify {
+            ensure!(self.pdf_reading_source(id).await? == source, conflict());
             return Ok(dictionary);
         }
-        let digest = self.pdf_reading_digest(id, source).await?;
+        let (digest, _file) = self.pdf_reading_digest(id, source).await?;
         for (version, revision, json) in rows {
             let entries: Vec<PdfReadingEntry> = serde_json::from_str(&json)?;
             if version == digest {
@@ -208,13 +253,13 @@ impl Catalog {
         &self,
         id: &str,
         source: &str,
-        version: Option<&str>,
+        version: &str,
         revision: u32,
         mut entries: Vec<PdfReadingEntry>,
     ) -> Result<()> {
         let _guard = self.mutation_gate.read().await;
-        let digest = self.pdf_reading_digest(id, source).await?;
-        ensure!(version.is_none_or(|version| version == digest), conflict());
+        let (digest, _file) = self.pdf_reading_digest(id, source).await?;
+        ensure!(version == digest, conflict());
         validate(&mut entries)?;
         let result = sqlx::query(
             "INSERT INTO pdf_readings(asset_id,version,revision,entries)
@@ -368,37 +413,39 @@ mod tests {
             preferred,
         };
         let a = value("アビス", true);
+        let first = cat.pdf_reading_dictionary(id, &source, true).await?;
+        let version = first.version.as_deref().unwrap();
         let b = value("しんえん", false);
         assert!(cat
             .save_pdf_reading_dictionary(
                 id,
                 &source,
-                None,
+                version,
                 0,
                 vec![a.clone(), value("しんえん", true)]
             )
             .await
             .is_err());
-        cat.save_pdf_reading_dictionary(id, &source, None, 0, vec![a.clone(), b.clone()])
+        cat.save_pdf_reading_dictionary(id, &source, version, 0, vec![a.clone(), b.clone()])
             .await?;
         assert!(cat
-            .save_pdf_reading_dictionary(id, &source, None, 0, vec![])
+            .save_pdf_reading_dictionary(id, &source, version, 0, vec![])
             .await
             .is_err());
         let other_source = cat.pdf_reading_source(copy).await?;
         assert!(cat
-            .pdf_reading_dictionary(copy, &other_source)
+            .pdf_reading_dictionary(copy, &other_source, false)
             .await?
             .entries
             .is_empty());
         cat.db.close().await;
         let cat = Catalog::open(&library).await?;
-        let loaded = cat.pdf_reading_dictionary(id, &source).await?;
+        let loaded = cat.pdf_reading_dictionary(id, &source, false).await?;
         assert_eq!(loaded.entries, [a.clone(), b.clone()]);
         cat.save_pdf_reading_dictionary(
             id,
             &source,
-            loaded.version.as_deref(),
+            loaded.version.as_deref().unwrap(),
             loaded.revision,
             vec![a.clone()],
         )
@@ -408,12 +455,64 @@ mod tests {
         let mut replaced = fixture.to_vec();
         replaced.extend_from_slice(b"\n% a different version\n");
         std::fs::write(&original, replaced)?;
-        assert!(cat.pdf_reading_dictionary(id, &source).await.is_err());
+        assert!(cat
+            .pdf_reading_dictionary(id, &source, false)
+            .await
+            .is_err());
         let new_source = cat.pdf_reading_source(id).await?;
-        let archived = cat.pdf_reading_dictionary(id, &new_source).await?;
+        let archived = cat.pdf_reading_dictionary(id, &new_source, false).await?;
         assert_eq!(archived.revision, 0);
         assert!(archived.entries.is_empty());
         assert_eq!(archived.archived, [a]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn rejects_first_save_after_replacement_with_preserved_write_time() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let original = folder.path().join("original.pdf");
+        let fixture = include_bytes!("../../../tests/fixtures/pdf-spacing.pdf");
+        std::fs::write(&original, fixture)?;
+        let cat = Catalog::open(&folder.path().join("library")).await?;
+        cat.register(vec![original.to_string_lossy().into()])
+            .await?;
+        let id = &cat.query("".into(), 0, None).await?.items[0].id;
+        let source = cat.pdf_reading_source(id).await?;
+        assert!(cat
+            .pdf_reading_dictionary(id, &source, false)
+            .await?
+            .version
+            .is_none());
+        let editing = cat.pdf_reading_dictionary(id, &source, true).await?;
+        let modified = std::fs::metadata(&original)?.modified()?;
+        let mut edited = fixture.to_vec();
+        let last = edited.iter().position(|byte| *byte == b'%').unwrap();
+        edited[last + 7] = b'5';
+        assert_ne!(edited, fixture);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(&original, edited)?;
+        std::fs::File::options()
+            .write(true)
+            .open(&original)?
+            .set_modified(modified)?;
+        assert_eq!(std::fs::metadata(&original)?.modified()?, modified);
+        let updated_source = cat.pdf_reading_source(id).await?;
+        assert_ne!(source, updated_source);
+        let version = editing.version.as_deref().unwrap();
+        assert!(cat
+            .save_pdf_reading_dictionary(id, &source, version, 0, vec![])
+            .await
+            .is_err());
+        // Even with a new source stamp, an editor holding the old digest cannot commit.
+        assert!(cat
+            .save_pdf_reading_dictionary(id, &updated_source, version, 0, vec![])
+            .await
+            .is_err());
+        assert!(cat
+            .pdf_reading_dictionary(id, &updated_source, false)
+            .await?
+            .version
+            .is_none());
         Ok(())
     }
 

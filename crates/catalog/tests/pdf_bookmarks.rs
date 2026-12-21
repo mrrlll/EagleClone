@@ -207,10 +207,11 @@ async fn relinks_reading_dictionaries_and_drops_conflicting_defaults() -> Result
     let other = register(&cat, &replacement).await?;
     for (asset, reading) in [(&original, "しんえん"), (&other, "アビス")] {
         let source = cat.pdf_reading_source(asset).await?;
+        let first = cat.pdf_reading_dictionary(asset, &source, true).await?;
         cat.save_pdf_reading_dictionary(
             asset,
             &source,
-            None,
+            first.version.as_deref().unwrap(),
             0,
             vec![PdfReadingEntry {
                 id: uuid::Uuid::new_v4().to_string(),
@@ -235,7 +236,9 @@ async fn relinks_reading_dictionaries_and_drops_conflicting_defaults() -> Result
         OperationState::Completed
     );
     let source = cat.pdf_reading_source(&original).await?;
-    let loaded = cat.pdf_reading_dictionary(&original, &source).await?;
+    let loaded = cat
+        .pdf_reading_dictionary(&original, &source, false)
+        .await?;
     assert_eq!(loaded.entries.len(), 2);
     assert!(loaded.entries.iter().all(|entry| !entry.preferred));
 
@@ -245,7 +248,7 @@ async fn relinks_reading_dictionaries_and_drops_conflicting_defaults() -> Result
     cat.trash_selection(selection()).await?;
     cat.restore_selection(selection()).await?;
     assert_eq!(
-        cat.pdf_reading_dictionary(&original, &source)
+        cat.pdf_reading_dictionary(&original, &source, false)
             .await?
             .entries
             .len(),
@@ -254,7 +257,7 @@ async fn relinks_reading_dictionaries_and_drops_conflicting_defaults() -> Result
     cat.trash_selection(selection()).await?;
     assert_eq!(cat.purge_selection(selection()).await?, 1);
     assert!(cat
-        .pdf_reading_dictionary(&original, &source)
+        .pdf_reading_dictionary(&original, &source, false)
         .await?
         .entries
         .is_empty());

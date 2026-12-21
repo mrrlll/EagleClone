@@ -1,11 +1,16 @@
 import type { PdfReadingEntry } from "../../generated/PdfReadingEntry";
 import type { PdfReadingPosition } from "../../generated/PdfReadingPosition";
 import type { PdfReadingToken } from "../../generated/PdfReadingToken";
-import { graphemes, han, type ReadingParagraph } from "./pdfReadingLayout";
+import {
+  graphemes,
+  han,
+  type IndexedReading,
+  type ReadingParagraph,
+} from "./pdfReadingLayout";
 
 const words = new Intl.Segmenter("ja", { granularity: "word" });
 export type ReadingCandidate = { reading: string; source: string };
-export type IndexedReading = { page: number; surface: string; reading: string };
+export type { IndexedReading } from "./pdfReadingLayout";
 export type ResolvedReading = {
   start: number;
   end: number;
@@ -13,10 +18,16 @@ export type ResolvedReading = {
   source?: string;
   original?: string;
   candidates?: ReadingCandidate[];
+  entryId?: string;
+  needsContext?: boolean;
 };
 
 type Span = Pick<ResolvedReading, "start" | "end">;
 const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
+const kanaFold = (text: string) =>
+  text.replace(/[ァ-ヶ]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0x60),
+  );
 const kana = /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u;
 
 export async function readingPosition(
@@ -88,24 +99,15 @@ function comparisonText(text: string) {
   };
 }
 
-export async function resolveReadings(
-  row: ReadingParagraph,
+export async function localReadingSpans(
+  text: string,
   page: number,
   offset: number,
   entries: readonly PdfReadingEntry[],
-  index: readonly IndexedReading[],
-  tokens: readonly PdfReadingToken[] = [],
-): Promise<ResolvedReading[]> {
-  const out: ResolvedReading[] = [];
-  const { text } = row;
+) {
   const comparison = comparisonText(text);
-  const append = (spans: ResolvedReading[]) => {
-    spans.sort((a, b) => a.start - b.start || b.end - a.end);
-    for (const span of spans)
-      if (!out.some((existing) => overlaps(existing, span))) out.push(span);
-  };
   const local = entries.filter((entry) => entry.position?.page === page);
-  const substitutions = await Promise.all(
+  const matches = await Promise.all(
     local.map(async (entry) => {
       const start = entry.position!.start - offset;
       const comparableStart = comparison.comparable(start);
@@ -119,29 +121,63 @@ export async function resolveReadings(
       if (end === undefined || end > text.length) return null;
       const position = await readingPosition(page, offset, text, start, end);
       if (position.context !== entry.position!.context) return null;
-      return { start, end, reading: entry.reading };
+      return { start, end, reading: entry.reading, entryId: entry.id };
     }),
   );
+  return matches.filter((match) => match !== null);
+}
+
+export async function resolveReadings(
+  row: ReadingParagraph,
+  page: number,
+  offset: number,
+  entries: readonly PdfReadingEntry[],
+  index: readonly IndexedReading[],
+  tokens: readonly PdfReadingToken[] = [],
+  incompleteIndex = false,
+): Promise<ResolvedReading[]> {
+  const out: ResolvedReading[] = [];
+  const { text } = row;
+  const comparison = comparisonText(text);
+  const append = (spans: ResolvedReading[]) => {
+    spans.sort((a, b) => a.start - b.start || b.end - a.end);
+    for (const span of spans) {
+      let lo = 0;
+      let hi = out.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (out[mid].end <= span.start) lo = mid + 1;
+        else hi = mid;
+      }
+      if (lo === out.length || out[lo].start >= span.end)
+        out.splice(lo, 0, span);
+    }
+  };
+  const substitutions = await localReadingSpans(text, page, offset, entries);
   const originals = row.ruby.map(({ start, end, reading, tagged }) => ({
     start,
     end,
     reading,
     source: tagged ? "原文のルビ" : "原文のルビ候補",
   }));
-  const group = (spans: (Span & ReadingCandidate)[]) => {
-    const groups = new Map<string, (Span & ReadingCandidate)[]>();
+  const group = (spans: (Span & ReadingCandidate & { entryId?: string })[]) => {
+    const groups = new Map<
+      string,
+      (Span & ReadingCandidate & { entryId?: string })[]
+    >();
     for (const span of spans) {
       const key = `${span.start}:${span.end}`;
       const members = groups.get(key) ?? [];
       members.push(span);
       groups.set(key, members);
     }
-    return Array.from(groups.values(), (members) =>
-      candidateResult(
+    return Array.from(groups.values(), (members) => ({
+      ...candidateResult(
         members[0],
         members.map(({ reading, source }) => ({ reading, source })),
       ),
-    );
+      entryId: members.length === 1 ? members[0].entryId : undefined,
+    }));
   };
   append(
     group(
@@ -167,45 +203,81 @@ export async function resolveReadings(
   const spans = wordSpans(text);
   const starts = new Set(spans.map(({ start }) => start));
   const ends = new Set(spans.map(({ end }) => end));
+  function* matchingSpans(surface: string) {
+    for (
+      let at = comparison.text.indexOf(surface);
+      at !== -1;
+      at = comparison.text.indexOf(surface, at + 1)
+    ) {
+      const start = comparison.original(at);
+      const end = comparison.original(at + surface.length);
+      if (
+        start !== undefined &&
+        end !== undefined &&
+        starts.has(start) &&
+        ends.has(end) &&
+        !row.boundaries?.some((boundary) => start < boundary && boundary < end)
+      )
+        yield { start, end };
+    }
+  }
   const manualMatches: ResolvedReading[] = [];
   for (const [surface, entries] of manual) {
     const preferred = entries.find((entry) => entry.preferred);
     const candidates = (preferred ? [preferred] : entries).map(
       ({ reading }) => ({ reading, source: "このPDFの辞書" }),
     );
-    for (
-      let comparableStart = comparison.text.indexOf(surface);
-      comparableStart !== -1;
-      comparableStart = comparison.text.indexOf(surface, comparableStart + 1)
-    ) {
-      const start = comparison.original(comparableStart);
-      const end = comparison.original(comparableStart + surface.length);
-      if (
-        start !== undefined &&
-        end !== undefined &&
-        starts.has(start) &&
-        ends.has(end)
-      )
-        manualMatches.push(candidateResult({ start, end }, candidates));
-    }
+    for (const span of matchingSpans(surface))
+      manualMatches.push(candidateResult(span, candidates));
   }
   append(manualMatches);
-  const elsewhere = new Map<string, ReadingCandidate[]>();
+
+  // Each reading keeps one representative source, preferring this page.
+  // Group evidence before walking the text so repeated ruby is cheap to use.
+  const indexed = new Map<string, Map<string, number>>();
   for (const item of index) {
-    if (item.page === page) continue;
-    const readings = elsewhere.get(item.surface) ?? [];
-    readings.push({
-      reading: item.reading,
-      source: `${item.page}ページのルビ`,
-    });
-    elsewhere.set(item.surface, readings);
+    const readings = indexed.get(item.surface) ?? new Map<string, number>();
+    const existing = readings.get(item.reading);
+    if (existing === undefined || item.page === page)
+      readings.set(item.reading, item.page);
+    indexed.set(item.surface, readings);
   }
-  for (const span of spans) {
-    const surface = text.slice(span.start, span.end).normalize("NFC");
-    if (!han.test(surface) || [...surface].length <= 1) continue;
-    const readings = elsewhere.get(surface);
-    if (readings) append([candidateResult(span, readings)]);
+  const context = new Map(tokens.map((token) => [token.start, token]));
+  const indexedMatches: ResolvedReading[] = [];
+  for (const [surface, readings] of indexed) {
+    const candidates = Array.from(readings, ([reading, sourcePage]) => ({
+      reading,
+      source:
+        sourcePage === page
+          ? "同じページの別箇所のルビ"
+          : `${sourcePage}ページのルビ`,
+    }));
+    for (const span of matchingSpans(surface)) {
+      const token = context.get(span.start);
+      const suggested = candidates[0].reading;
+      const creative = /^[\p{Script=Katakana}ー]+$/u.test(suggested);
+      const ordinary =
+        token?.end === span.end && !token.ambiguous ? token.reading : null;
+      const conflicting =
+        !!ordinary && !creative && kanaFold(ordinary) !== kanaFold(suggested);
+      if (incompleteIndex || candidates.length > 1 || conflicting) {
+        indexedMatches.push({
+          ...span,
+          candidates:
+            conflicting && candidates.length === 1
+              ? [...candidates, { reading: ordinary, source: "文脈からの推定" }]
+              : candidates,
+        });
+      } else if (!tokens.length && !creative) {
+        indexedMatches.push({ ...span, candidates, needsContext: true });
+      } else {
+        indexedMatches.push(candidateResult(span, candidates));
+      }
+    }
   }
+  append(indexedMatches);
+  // An incomplete index can hide an alternate reading for any unannotated word.
+  if (incompleteIndex) return out.sort((a, b) => a.start - b.start);
   append(
     tokens
       .filter((token) => {
@@ -247,11 +319,7 @@ export function withFurigana(surface: string, reading: string) {
     parts.some((part) => !han.test(part) && !kana.test(part))
   )
     return whole;
-  const fold = (text: string) =>
-    text.replace(/[ァ-ヶ]/g, (ch) =>
-      String.fromCharCode(ch.charCodeAt(0) - 0x60),
-    );
-  const folded = fold(reading);
+  const folded = kanaFold(reading);
   const slices: string[] = [];
   let budget = 512;
   function align(part: number, at: number, result: string) {
@@ -262,7 +330,7 @@ export function withFurigana(surface: string, reading: string) {
     }
     const value = parts[part];
     if (!han.test(value)) {
-      if (folded.startsWith(fold(value), at))
+      if (folded.startsWith(kanaFold(value), at))
         align(part + 1, at + value.length, result + value);
       return;
     }

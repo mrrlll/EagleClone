@@ -1,7 +1,13 @@
 import type { PdfReadingEntry } from "../../generated/PdfReadingEntry";
 import type { PdfReadingToken } from "../../generated/PdfReadingToken";
 import type { PdfSelectionPage } from "./pdfParagraphCopy";
-import { readingLayout, type ReadingLayout } from "./pdfReadingLayout";
+import {
+  readingLayout,
+  readingRegion,
+  maxReadingIndex,
+  taggedReadingEvidence,
+  type ReadingLayout,
+} from "./pdfReadingLayout";
 import {
   continuesPdfParagraph,
   mappedPdfParagraphs,
@@ -51,6 +57,7 @@ export function selectedReadingTarget(
   )
     return null;
   const row = layout.paragraphs[first.paragraph];
+  if (!readingRegion(row, first.start, last.start + 1)) return null;
   for (let i = first.start; i <= last.start; i++) {
     const glyph = row.glyphs[i];
     const range = glyph && page.selected.get(glyph.item);
@@ -81,8 +88,19 @@ export async function copyReadingText(
   index: readonly IndexedReading[],
   analyse: AnalyseReading,
   signal: AbortSignal,
+  incompleteIndex = false,
 ) {
   const layouts = await selectionLayouts(pages);
+  const indexedPages = new Set(index.map(({ page }) => page));
+  const evidence = [
+    ...index,
+    ...layouts.flatMap(({ page, layout }) =>
+      indexedPages.has(page.number)
+        ? []
+        : taggedReadingEvidence(layout, page.number),
+    ),
+  ];
+  const capped = incompleteIndex || evidence.length > maxReadingIndex;
   const { normalizeUnicode } = await import("pdfjs-dist");
   const output: { text: string; plain: string }[] = [];
   let previous: SelectedPage | undefined;
@@ -134,8 +152,9 @@ export async function copyReadingText(
             page.number,
             paragraphOffset(layout, rowIndex),
             entries,
-            index,
+            evidence,
             tokens,
+            capped,
           );
           resolved.set(rowIndex, readings);
         }

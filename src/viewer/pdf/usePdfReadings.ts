@@ -10,7 +10,7 @@ import {
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { EventBus } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { notifyError } from "../../app/useNotifications";
-import { copyText } from "../../clipboard";
+import { beginClipboardWrite, copyText } from "../../clipboard";
 import { subscribeTauriEvent, tauriEvents } from "../../events";
 import type { PdfReadingEntry } from "../../generated/PdfReadingEntry";
 import type { PdfReadingToken } from "../../generated/PdfReadingToken";
@@ -25,6 +25,8 @@ import type { PdfSelectionPage } from "./pdfParagraphCopy";
 import {
   graphemes,
   han,
+  maxReadingIndex,
+  taggedReadingEvidence,
   readingLayout,
   scanReadingLayout,
   type ReadingLayout,
@@ -51,9 +53,9 @@ type Hit = {
   at: number;
   page: number;
   rect: DOMRect;
+  layer: HTMLElement;
 };
 const spanSelector = 'span[style*="--font-height"]';
-const maxIndex = 16384;
 const documentCache = new WeakMap<
   PDFDocumentProxy,
   Map<string, Promise<readonly PdfReadingToken[]>>
@@ -61,6 +63,50 @@ const documentCache = new WeakMap<
 
 function within(rect: DOMRect, x: number, y: number) {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function spanRange(span: HTMLElement, start: number, end: number) {
+  const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+  let offset = 0;
+  let from: { node: Node; offset: number } | undefined;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const next = offset + (node as Text).length;
+    if (!from && next > start) from = { node, offset: start - offset };
+    if (from && next >= end) {
+      const range = document.createRange();
+      range.setStart(from.node, from.offset);
+      range.setEnd(node, end - offset);
+      return range;
+    }
+    offset = next;
+  }
+  return null;
+}
+
+function wordRects(
+  hit: Hit,
+  row: ReadingParagraph,
+  start: number,
+  end: number,
+) {
+  const spans = textLayerSpans(hit.layer);
+  const parts: { item: number; start: number; end: number }[] = [];
+  for (const glyph of row.glyphs.slice(start, end)) {
+    if (!glyph) continue;
+    const prior = parts.at(-1);
+    if (prior?.item === glyph.item && prior.end === glyph.offset) prior.end++;
+    else
+      parts.push({
+        item: glyph.item,
+        start: glyph.offset,
+        end: glyph.offset + 1,
+      });
+  }
+  return parts.flatMap(({ item, start, end }) => {
+    const span = spans[item];
+    if (!span || span.textContent !== hit.layout.items[item].str) return [];
+    return Array.from(spanRange(span, start, end)?.getClientRects() ?? []);
+  });
 }
 
 async function hitWord(
@@ -105,21 +151,9 @@ async function hitWord(
     ({ index, segment }) =>
       index <= at && index + segment.length >= at && !!segment.trim(),
   );
-  const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
-  const nodes: { node: Text; start: number; end: number }[] = [];
-  let end = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const start = end;
-    end += (node as Text).length;
-    nodes.push({ node: node as Text, start, end });
-  }
   for (const { index, segment } of nearby) {
-    const first = nodes.find((node) => node.end > index);
-    const last = nodes.find((node) => node.end >= index + segment.length);
-    if (!first || !last) continue;
-    const range = document.createRange();
-    range.setStart(first.node, index - first.start);
-    range.setEnd(last.node, index + segment.length - last.start);
+    const range = spanRange(span, index, index + segment.length);
+    if (!range) continue;
     const rect = Array.from(range.getClientRects()).find((r) =>
       within(r, x, y),
     );
@@ -133,6 +167,7 @@ async function hitWord(
         at: position.start,
         page,
         rect,
+        layer,
       };
   }
   return null;
@@ -178,12 +213,14 @@ export function usePdfReadings({
 
   const client = useQueryClient();
   const key = useMemo(
-    () => ["pdf-readings", assetId, source] as const,
-    [assetId, source],
+    () => ["pdf-readings", assetId, source, crypto.randomUUID()] as const,
+    [assetId, source, pdf],
   );
   const dictionary = useQuery({
     queryKey: key,
     enabled: allowed && !!source,
+    gcTime: 0,
+    retry: false,
     queryFn: () =>
       invoke("pdf_reading_dictionary", { assetId, source: source! }),
   });
@@ -211,7 +248,15 @@ export function usePdfReadings({
   }>();
   const [scan, setScan] = useState(false);
   const [scannedCount, setScannedCount] = useState(0);
-  const [index, setIndex] = useState<IndexedReading[]>([]);
+  const [inventoryState, setInventory] = useState<{
+    index: IndexedReading[];
+    incomplete: boolean;
+  }>({
+    index: [],
+    incomplete: false,
+  });
+  const { index, incomplete } = inventoryState;
+  const activeWord = useRef<{ hit: Hit; rects: DOMRect[] }>(undefined);
   const [copying, setCopying] = useState(false);
   const indexed = useRef(new Set<number>());
   const scanJob = useRef<AbortController | null>(null);
@@ -234,7 +279,7 @@ export function usePdfReadings({
   useEffect(() => {
     indexed.current = new Set();
     setScannedCount(0);
-    setIndex([]);
+    setInventory({ index: [], incomplete: false });
     setScan(false);
     setHits(null);
     setResolution(undefined);
@@ -250,36 +295,18 @@ export function usePdfReadings({
       if (!live(document) || indexed.current.has(page)) return;
       indexed.current.add(page);
       setScannedCount(indexed.current.size);
-      const entries = layout.paragraphs.flatMap((row) =>
-        row.ruby.flatMap((ruby) => {
-          const surface = row.text.slice(ruby.start, ruby.end).normalize("NFC");
-          if (
-            !ruby.tagged ||
-            !han.test(surface) ||
-            [...surface].length < 2 ||
-            surface.length > 128
-          )
-            return [];
-          return [{ page, surface, reading: ruby.reading }];
-        }),
-      );
+      const entries = taggedReadingEvidence(layout, page);
       if (entries.length)
-        setIndex((current) => {
-          const combined = [...current, ...entries];
-          // Never report uniqueness once evidence no longer fits in the index.
-          if (combined.length > maxIndex)
-            return [
-              ...current.slice(0, maxIndex),
-              { page: 0, surface: "", reading: "" },
-            ];
-          return combined;
+        setInventory((current) => {
+          if (current.incomplete) return current;
+          const combined = [...current.index, ...entries];
+          return {
+            index: combined.slice(0, maxReadingIndex),
+            incomplete: combined.length > maxReadingIndex,
+          };
         });
     },
     [live],
-  );
-  const usableIndex = useMemo(
-    () => (index.length > maxIndex ? [] : index),
-    [index],
   );
 
   useEffect(() => {
@@ -315,8 +342,11 @@ export function usePdfReadings({
 
   const analyse = useCallback(
     (text: string): Promise<readonly PdfReadingToken[]> => {
-      if (!pdf || text.length > 10000 || !han.test(text))
-        return Promise.resolve([]);
+      if (text.length > 10000)
+        return Promise.reject(
+          new Error("段落が長いため読みの推定を省略しました。"),
+        );
+      if (!pdf || !han.test(text)) return Promise.resolve([]);
       let cache = documentCache.get(pdf);
       if (!cache) {
         cache = new Map();
@@ -355,10 +385,13 @@ export function usePdfReadings({
       epoch++;
       clearTimeout(open);
       clearTimeout(close);
+      open = undefined;
+      close = undefined;
     };
     const reset = () => {
       cancel();
       activeHit = null;
+      activeWord.current = undefined;
       setHits(null);
     };
     const dismiss = () => {
@@ -387,9 +420,12 @@ export function usePdfReadings({
       const request = ++epoch;
       clearTimeout(open);
       open = setTimeout(async () => {
+        open = undefined;
         try {
           const hit = await hitWord(element, x, y, getPage);
           if (!hit || epoch !== request || !alt) return;
+          clearTimeout(close);
+          close = undefined;
           activeHit = hit;
           setHits(hit);
         } catch {
@@ -409,12 +445,19 @@ export function usePdfReadings({
         return;
       }
       if (activeHit) {
-        if (alt && within(activeHit.rect, event.clientX, event.clientY)) {
-          clearTimeout(close);
-          close = undefined;
+        const rects =
+          activeWord.current?.hit === activeHit
+            ? activeWord.current.rects
+            : [activeHit.rect];
+        if (
+          alt &&
+          rects.some((rect) => within(rect, event.clientX, event.clientY))
+        ) {
+          cancel();
           return;
         }
         dismiss();
+        hoverNow();
         return;
       }
       hoverNow();
@@ -423,6 +466,7 @@ export function usePdfReadings({
       if (event.key === "Escape" && activeHit) {
         event.preventDefault();
         event.stopPropagation();
+        alt = false;
         reset();
         return;
       }
@@ -499,7 +543,11 @@ export function usePdfReadings({
     let stale = false;
     const row = hits.layout.paragraphs[hits.row];
     const offset = paragraphOffset(hits.layout, hits.row);
-    const known = dictionary.data?.entries ?? [];
+    const known = dictionary.isSuccess ? dictionary.data.entries : [];
+    const evidence = index.some(({ page }) => page === hits.page)
+      ? index
+      : [...index, ...taggedReadingEvidence(hits.layout, hits.page)];
+    const capped = incomplete || evidence.length > maxReadingIndex;
     const pick = (
       readings: Awaited<ReturnType<typeof resolveReadings>>,
       tokens: readonly PdfReadingToken[],
@@ -517,6 +565,11 @@ export function usePdfReadings({
         setResolution(undefined);
         return;
       }
+      const rects = wordRects(hits, row, match.start, match.end);
+      activeWord.current = {
+        hit: hits,
+        rects: rects.length ? rects : [hits.rect],
+      };
       setResolution({
         target: {
           row,
@@ -537,11 +590,16 @@ export function usePdfReadings({
           hits.page,
           offset,
           known,
-          usableIndex,
+          evidence,
+          [],
+          capped,
         );
         pick(readings, [], true);
         if (
-          readings.some(({ start, end }) => start <= hits.at && hits.at < end)
+          readings.some(
+            ({ start, end, needsContext }) =>
+              !needsContext && start <= hits.at && hits.at < end,
+          )
         ) {
           pick(readings, [], false);
           return;
@@ -558,8 +616,9 @@ export function usePdfReadings({
               hits.page,
               offset,
               known,
-              usableIndex,
+              evidence,
               tokens,
+              capped,
             ),
             tokens,
             false,
@@ -572,15 +631,23 @@ export function usePdfReadings({
     return () => {
       stale = true;
     };
-  }, [hits, dictionary.data, usableIndex, analyse]);
+  }, [hits, dictionary.data, dictionary.isSuccess, index, incomplete, analyse]);
 
-  useEffect(() => {
-    const onCopy = () => {
-      if (copyJob.current) cancelCopy();
-    };
-    window.addEventListener("copy", onCopy);
-    return () => window.removeEventListener("copy", onCopy);
-  }, [cancelCopy]);
+  const readSnapshot = useCallback(
+    async (verify: boolean) => {
+      if (!allowed || !source || !pdf || !live(pdf))
+        throw new Error("このPDFの辞書を確認できません。");
+      const snapshot = await invoke("pdf_reading_dictionary", {
+        assetId,
+        source,
+        verify,
+      });
+      if (!live(pdf) || current.current.source !== source)
+        throw new Error("PDFが切り替わりました。");
+      return snapshot;
+    },
+    [allowed, source, pdf, live, assetId],
+  );
 
   function startScan() {
     if (!pdf || !allowed || scanJob.current) return;
@@ -612,7 +679,7 @@ export function usePdfReadings({
     if (
       !allowed ||
       !source ||
-      !snapshot ||
+      !snapshot?.version ||
       !pdf ||
       !live(pdf) ||
       current.current.source !== source
@@ -634,26 +701,35 @@ export function usePdfReadings({
   async function copy(pages: PdfSelectionPage[]) {
     cancelCopy();
     if (!allowed) return;
-    const job = new AbortController();
+    const job = beginClipboardWrite();
     copyJob.current = job;
     const timer = setTimeout(() => {
       if (!job.signal.aborted) setCopying(true);
     }, 300);
+    const onAbort = () => {
+      if (copyJob.current === job) setCopying(false);
+    };
+    job.signal.addEventListener("abort", onAbort, { once: true });
     try {
+      const snapshot = await readSnapshot(false);
+      job.signal.throwIfAborted();
       const text = await copyReadingText(
         pages,
-        dictionary.data?.entries ?? [],
-        usableIndex,
+        snapshot.entries,
+        index,
         async (text) => analyse(text).catch(() => []),
         job.signal,
+        incomplete,
       );
       job.signal.throwIfAborted();
       if (!text) throw new Error("本文を選択し直してください。");
-      await copyText(text);
+      if (copyJob.current === job && pdf && live(pdf))
+        await copyText(text, job);
     } catch (error) {
       if (!job.signal.aborted) notifyError(String(error));
     } finally {
       clearTimeout(timer);
+      job.signal.removeEventListener("abort", onAbort);
       if (copyJob.current === job) {
         copyJob.current = null;
         setCopying(false);
@@ -679,6 +755,7 @@ export function usePdfReadings({
   return {
     allowed,
     dictionary,
+    readSnapshot,
     save,
     copy,
     copying,
@@ -690,6 +767,7 @@ export function usePdfReadings({
     bubble,
     totalPages: pdf?.numPages ?? 0,
     index,
+    incompleteIndex: incomplete,
     scan,
     startScan,
     stopScan: () => scanJob.current?.abort(),

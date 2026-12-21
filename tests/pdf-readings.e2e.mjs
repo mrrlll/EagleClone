@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { stat } from "node:fs/promises";
+import { stat, utimes, writeFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { withApp } from "./support/app.mjs";
 import { readingPdf } from "./support/reading-pdf.mjs";
@@ -15,6 +15,8 @@ await withApp(
     let { browser } = app;
     const { run } = app;
     const [original] = app.files.keys();
+    const stamp = new Date("2026-12-20T12:00:00Z");
+    await utimes(original, stamp, stamp);
     const originalModified = (await stat(original)).mtimeMs;
     await app.waitTiles(1);
     await browser.$(".tile").doubleClick();
@@ -23,16 +25,19 @@ await withApp(
     await pdf
       .$('[aria-label="PDFの倍率"]')
       .selectByAttribute("value", "page-fit");
-    await browser.execute(() => {
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: {
-          writeText: async (text) => {
-            window.pdfCopied = text;
+    const observeClipboard = () =>
+      browser.execute(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (text) => {
+              window.pdfCopied = text;
+            },
           },
-        },
+        });
       });
-    });
+
+    await observeClipboard();
 
     const point = async (page, search, select = 0) => {
       let result;
@@ -106,6 +111,150 @@ await withApp(
       assert.equal(await pdf.isDisplayed(), true);
     };
 
+    // Review 2: change only a ToUnicode mapping, keeping the bytes count and
+    // the original timestamps. The first editor must retain its original digest.
+    const editor = () => browser.$(".pdf-reading-editor");
+    const fillReading = async (value) => {
+      const input = editor().$('input[aria-label="読み"]');
+      await input.click();
+      await browser.keys(["Control", "a"]);
+      await browser.keys("Backspace");
+      await input.addValue(value);
+    };
+    await hover(1, "深淵");
+    await bubble().$("button=修正／登録").click();
+    await editor().waitForDisplayed();
+    await fillReading("ふかみ");
+    await editor().$("button=保存").waitForEnabled();
+    const originalBytes = app.files.get(original);
+    const hex = (char) =>
+      Buffer.from(char, "utf16le").swap16().toString("hex").toUpperCase();
+    const replacement = Buffer.from(
+      originalBytes.toString().replace(`<${hex("覗")}>`, `<${hex("書")}>`),
+    );
+    assert.notDeepEqual(replacement, originalBytes);
+    assert.equal(replacement.length, originalBytes.length);
+    try {
+      await writeFile(original, replacement);
+      await utimes(original, stamp, stamp);
+      assert.equal((await stat(original)).mtimeMs, originalModified);
+      await editor().$("button=保存").click();
+      await editor().$('[role="alert"]').waitForDisplayed();
+      assert.match(await editor().$('[role="alert"]').getText(), /開き直/);
+    } finally {
+      await writeFile(original, originalBytes);
+      await utimes(original, stamp, stamp);
+    }
+    await editor().$("button=キャンセル").click();
+    await altUp();
+    await browser.keys("Escape");
+    await pdf.waitForExist({ reverse: true });
+    await browser.$(".tile").doubleClick();
+    await pdf.waitForDisplayed();
+
+    // Review 6: Escape cancels a pending close. The next Alt gesture must
+    // close normally and must survive pointer movement within one word.
+    await hover(1, "深淵");
+    await browser
+      .action("key")
+      .up("\uE00A")
+      .down("\uE00C")
+      .up("\uE00C")
+      .perform();
+    await bubble().waitForExist({ reverse: true });
+    await hover(1, "深淵");
+    await browser
+      .action("pointer")
+      .move(await point(1, "淵"))
+      .perform(true);
+    await browser.pause(400);
+    assert.equal(await bubble().isDisplayed(), true);
+    await altUp();
+    await bubble().waitForExist({ reverse: true });
+
+    await hover(1, "深淵");
+    await browser.execute(() => window.dispatchEvent(new Event("blur")));
+    await bubble().waitForExist({ reverse: true });
+    await altUp();
+    await hover(1, "深淵");
+    const top = await browser.execute(() => {
+      const scroll = document.querySelector(".pdf-scroll");
+      const previous = scroll.scrollTop;
+      scroll.scrollTop += 24;
+      return previous;
+    });
+    await bubble().waitForExist({ reverse: true });
+    await altUp();
+    await browser.execute((top) => {
+      document.querySelector(".pdf-scroll").scrollTop = top;
+    }, top);
+    await hover(1, "深淵");
+    await altUp();
+    await bubble().waitForExist({ reverse: true });
+
+    // Review 1: hold the analyzer response while a real Ctrl+C copies the
+    // newer selection. Observe both PDF.js's native copy and subsequent IPC.
+    await browser.execute(() => {
+      const originalFetch = window.fetch;
+      window.fetch = async (url, options) => {
+        if (typeof url === "string" && url.endsWith("/analyse_pdf_readings")) {
+          window.fetch = originalFetch;
+          await new Promise((resolve) => {
+            window.resumePdfAnalysis = resolve;
+          });
+          const response = await originalFetch(url, options);
+          window.pdfAnalysisReturned = true;
+          return response;
+        }
+        return originalFetch(url, options);
+      };
+    });
+    await browser
+      .action("pointer")
+      .move(await point(1, "深淵アビスを覗く", 8))
+      .down({ button: 2 })
+      .up({ button: 2 })
+      .perform();
+    await browser
+      .$('[aria-label="PDFの操作"]')
+      .$("button=ふりがな付きでコピー")
+      .click();
+    await browser.waitUntil(() =>
+      browser.execute(() => typeof window.resumePdfAnalysis === "function"),
+    );
+    await browser.$(".pdf-reading-progress").waitForDisplayed();
+    await point(1, "小鳥遊", 3);
+    await browser.keys(["Control", "c"]);
+    await browser.execute(() => window.resumePdfAnalysis());
+    await browser.waitUntil(() =>
+      browser.execute(() => window.pdfAnalysisReturned),
+    );
+    await browser.$(".pdf-reading-progress").waitForExist({ reverse: true });
+    await browser.pause(250);
+    assert.equal(await browser.execute(() => window.pdfCopied ?? null), null);
+    // A synthetic copy provides inspectable clipboardData even in WebView2
+    // versions that expose only the key event for the native shortcut.
+    assert.equal(
+      await browser.execute(() => {
+        const transfer = new DataTransfer();
+        document.querySelector(".pdf-scroll .textLayer span").dispatchEvent(
+          new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: transfer,
+          }),
+        );
+        return transfer.getData("text/plain").trimEnd();
+      }),
+      "小鳥遊",
+    );
+    // Reopen so cached native analysis responses and the test hook are clean.
+    await browser.keys("Escape");
+    await pdf.waitForExist({ reverse: true });
+    await browser.$(".tile").doubleClick();
+    await pdf.waitForDisplayed();
+    await browser.execute(() => (window.resumePdfAnalysis = undefined));
+
     const warmup = await hover(1, "深淵");
     assert.match(await bubble().getText(), /アビス.*原文のルビ/s);
     await browser.saveScreenshot(join(run, "pdf-reading-source.png"));
@@ -117,7 +266,6 @@ await withApp(
     await altUp();
     await browser.pause(450);
     await bubble().$("button=修正／登録").click();
-    const editor = () => browser.$(".pdf-reading-editor");
     await editor().waitForDisplayed();
     assert.equal(await editor().$('input[type="radio"]').isSelected(), true);
     const field = editor().$('input[aria-label="読み"]');
@@ -162,6 +310,26 @@ await withApp(
     await copyAt(1, "深淵", 1, "深");
     await copyAt(1, "アビス", 3, "アビス");
 
+    // Review 4: reducing an existing local reading replaces its registration.
+    await hover(1, "深淵");
+    await bubble().$("button=範囲を調整").click();
+    await editor().$("button=右を縮める").click();
+    await fillReading("ふか");
+    await editor().$("button=保存").click();
+    await editor().waitForExist({ reverse: true });
+    await altUp();
+    await hover(1, "深淵");
+    assert.match(await bubble().getText(), /ふか.*ここだけの修正/s);
+    assert.doesNotMatch(await bubble().getText(), /しんえん/);
+    await closeBubble();
+
+    // Review 3: an unannotated occurrence on the same page sees both readings.
+    await hover(1, "一色です");
+    assert.match(await bubble().getText(), /いっしき/);
+    assert.match(await bubble().getText(), /ひといろ/);
+    await closeBubble();
+    await copyAt(1, "一色です", 4, "一色です");
+
     const pageInput = pdf.$('[aria-label="PDFのページ番号"]');
     async function goPage(number) {
       await pageInput.click();
@@ -173,6 +341,15 @@ await withApp(
       );
     }
     await goPage(2);
+    // Review 7: the tagged name is applied before dictionary registration
+    // despite the segmenter treating it as two words.
+    await copyAt(2, "小鳥遊", 3, "小鳥遊（たかなし）");
+    await hover(2, "生物");
+    await browser.waitUntil(async () =>
+      (await bubble().getText()).includes("せいぶつ"),
+    );
+    await closeBubble();
+    await copyAt(2, "生物", 2, "生物");
     const remoteMs = await hover(2, "深淵");
     assert.match(await bubble().getText(), /アビス.*1ページのルビ/s);
     await closeBubble();
@@ -182,7 +359,8 @@ await withApp(
     await pdf.$("button=辞書").click();
     let dictionary = pdf.$(".pdf-dictionary");
     await dictionary.waitForDisplayed();
-    await dictionary.$("button=全ページのルビを調べる").click();
+    const scan = dictionary.$("button=全ページのルビを調べる");
+    if (await scan.isEnabled()) await scan.click();
     await browser.waitUntil(async () =>
       (await dictionary.getText()).includes("4 / 4 ページ調査済み"),
     );
@@ -251,6 +429,12 @@ await withApp(
     );
     app.check(
       "全ページ調査、横書き・縦書きのタグなしルビ、範囲調整、PDF内の別ページへの辞書適用と再起動後の保持",
+    );
+    app.check(
+      "後のCtrl+Cが優先し、同じサイズと時刻に戻した差し替えは初回保存も拒否",
+    );
+    app.check(
+      "同ページの異読、文脈上の多義語、タグ付きの複合名、個別範囲縮小、Alt解放とEsc",
     );
     app.check("WebViewのリソース取得先はローカル。元PDFの更新日時は不変");
     app.check(

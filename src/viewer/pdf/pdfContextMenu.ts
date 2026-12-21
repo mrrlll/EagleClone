@@ -9,7 +9,6 @@ export function pdfContextActions(
     paragraphText,
     readingCopy,
     registerReading,
-    cancelReadingCopy,
     pageLabel,
     find,
     openFile,
@@ -22,7 +21,6 @@ export function pdfContextActions(
     paragraphText: () => Promise<string>;
     readingCopy?: () => Promise<void>;
     registerReading?: () => Promise<void>;
-    cancelReadingCopy: () => void;
     pageLabel: (page: number) => string;
     /** Searches the document for the text. */
     find: (text: string) => void;
@@ -39,19 +37,13 @@ export function pdfContextActions(
             id: "copy-text",
             label: "コピー",
             icon: "copy",
-            run: () => {
-              cancelReadingCopy();
-              return copyText(context.text);
-            },
+            run: () => copyText(context.text),
           },
           {
             id: "copy-text-joined",
             label: "段落を保ってコピー",
             icon: "copy",
-            run: () => {
-              cancelReadingCopy();
-              return paragraphText().then(copyText);
-            },
+            run: () => copyText(paragraphText),
           },
           ...(readingCopy
             ? [

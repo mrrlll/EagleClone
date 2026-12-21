@@ -308,3 +308,42 @@ export async function scanReadingLayout(page: PDFPageProxy) {
   if (cached) return cached;
   return makeLayout(page, await readPdfTextItems(page));
 }
+
+/** A reading registration belongs to a single column or table cell. */
+export function readingRegion(
+  row: ReadingParagraph,
+  start: number,
+  end: number,
+) {
+  const boundaries = row.boundaries ?? [];
+  if (boundaries.some((boundary) => start < boundary && boundary < end))
+    return null;
+  return {
+    start: boundaries.filter((boundary) => boundary <= start).at(-1) ?? 0,
+    end: boundaries.find((boundary) => boundary >= end) ?? row.text.length,
+  };
+}
+
+export type IndexedReading = { page: number; surface: string; reading: string };
+export const maxReadingIndex = 16384;
+
+export function taggedReadingEvidence(
+  layout: ReadingLayout,
+  page: number,
+): IndexedReading[] {
+  return layout.paragraphs.flatMap((row) =>
+    row.ruby.flatMap((ruby) => {
+      const surface = row.text.slice(ruby.start, ruby.end).normalize("NFC");
+      if (
+        !ruby.tagged ||
+        surface.length < 2 ||
+        surface.length > 128 ||
+        !/^[\p{Script=Han}々][\p{Script=Han}々\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(
+          surface,
+        )
+      )
+        return [];
+      return [{ page, surface, reading: ruby.reading }];
+    }),
+  );
+}

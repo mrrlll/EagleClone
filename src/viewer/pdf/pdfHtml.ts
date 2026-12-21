@@ -289,11 +289,13 @@ export async function exportPdfHtml(
   pdf: PDFDocumentProxy,
   asset: { id: string; name: string },
   rotation: number,
-  signal: AbortSignal,
+  caller: AbortSignal,
   progress: (page: number | null) => void,
   isCached: (page: number) => boolean,
   mode: PdfHtmlMode,
 ) {
+  const failure = new AbortController();
+  const signal = AbortSignal.any([caller, failure.signal]);
   const id = await invoke("begin_pdf_html_export", { assetId: asset.id });
   if (!id) return null;
   const write = async (html: string) => {
@@ -309,7 +311,7 @@ export async function exportPdfHtml(
       start = end;
     }
   };
-  const writeImage = async (image: Blob) => {
+  const uploadImage = async (page: number, image: Blob) => {
     for (let start = 0; start < image.size; ) {
       const end = Math.min(start + 1024 * 1024, image.size);
       const bytes = await untilAborted(signal, () =>
@@ -319,6 +321,7 @@ export async function exportPdfHtml(
         invoke("append_pdf_html_image", bytes, {
           headers: {
             "x-pdf-export-id": id,
+            "x-pdf-page": String(page),
             "x-pdf-image": end === image.size ? mode : "chunk",
           },
         }),
@@ -327,14 +330,18 @@ export async function exportPdfHtml(
     }
   };
   let complete = false;
+  let written = Promise.resolve();
   try {
     await write(htmlHeader(asset.name));
     const { normalizeUnicode } = await import("pdfjs-dist");
     let layout: Layout | undefined;
     let before = "";
+    progress(1);
     for (let n = 1; n <= pdf.numPages; n++) {
       signal.throwIfAborted();
-      progress(n);
+      await untilAborted(signal, () =>
+        invoke("reserve_pdf_html_page", { id, page: n }),
+      );
       const page = await untilAborted(signal, () => pdf.getPage(n));
       layout ??= await untilAborted(signal, () => pageLayout(page));
       const next =
@@ -348,28 +355,35 @@ export async function exportPdfHtml(
           ? pageSeparator(layout, next)
           : "\n";
       signal.throwIfAborted();
-      const { image, viewport } = await untilAborted(signal, () =>
-        renderPage(page, rotation, signal).finally(() => {
-          // PDF.js retains the decoded page resources until cleanup. Leave
-          // the viewer's live pages (including image context menus) alone.
-          if (!isCached(n)) page.cleanup();
-        }),
-      );
+      const { image, viewport } = await renderPage(
+        page,
+        rotation,
+        signal,
+      ).finally(() => {
+        // Release the canvas before freeing the reservation on cancellation.
+        if (!isCached(n)) page.cleanup();
+      });
       signal.throwIfAborted();
       const { width, height } = viewport;
       const body = textLayer(layout, viewport, normalizeUnicode);
-      await write(
-        `<article aria-label="${n}ページ"><section style="width:${rounded(width)}px;aspect-ratio:${width}/${height}"><img alt="" loading="lazy" src="`,
-      );
-      await writeImage(image);
-      await write('">');
-      if (body) {
-        await write(before + body);
-        before = separator;
-      }
-      await write("</section></article>");
+      const start = `<article aria-label="${n}ページ"><section style="width:${rounded(width)}px;aspect-ratio:${width}/${height}"><img alt="" loading="lazy" src="`;
+      const end = `">${body ? before + body : ""}</section></article>`;
+      if (body) before = separator;
+      // Compression can finish out of order. The writer runs independently
+      // so it can free reservations even while the producer is waiting.
+      written = Promise.all([written, uploadImage(n, image)])
+        .then(async () => {
+          await write(start);
+          await untilAborted(signal, () =>
+            invoke("write_pdf_html_page", { id, page: n }),
+          );
+          await write(end);
+          if (n < pdf.numPages) progress(n + 1);
+        })
+        .catch((error: unknown) => failure.abort(error));
       layout = next;
     }
+    await written;
     await write("</body></html>");
     signal.throwIfAborted();
     progress(null);

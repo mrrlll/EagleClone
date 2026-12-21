@@ -47,7 +47,7 @@ const expectedCopy = [
 await withApp(
   "pdf-html",
   {
-    env: { EAGLECLONE_TEST_PDF_HTML: "1" },
+    env: { EAGLECLONE_TEST_PDF_HTML: "1", EAGLECLONE_TEST_PDF_HTML_JOBS: "2" },
     build: (folder) =>
       new Map([[join(folder, "段落 & 記号.pdf"), paragraphPdf(pages)]]),
   },
@@ -102,12 +102,13 @@ await withApp(
         name,
         dismiss,
       );
-    const saveHtml = async () => {
+    const saveHtml = async (afterStart = async () => {}) => {
       await exportNotice(true);
       await browser.waitUntil(async () => !(await exportNotice()), {
         timeoutMsg: "Previous HTML export notifications did not clear",
       });
       await start();
+      await afterStart();
       const result = await browser.waitUntil(() => exportNotice(), {
         timeout: 30000,
         timeoutMsg: "No completion notification for the HTML export",
@@ -155,7 +156,77 @@ await withApp(
     await browser.execute(() => window.resumeWrite());
     assert.equal(await readFile(path, "utf8"), "original");
     check("取消時に既存の保存先を保持");
-    const html = await saveHtml();
+    const holdFirstImage = () =>
+      browser.execute(() => {
+        const fetch = window.fetch;
+        window.pdfImageOrder = [];
+        window.pdfReservePages = [];
+        window.fetch = async (url, options) => {
+          if (String(url).endsWith("/reserve_pdf_html_page")) {
+            window.pdfReservePages.push(JSON.parse(options.body).page);
+          }
+          const response = await fetch(url, options);
+          const headers = new Headers(options.headers);
+          if (
+            String(url).endsWith("/append_pdf_html_image") &&
+            headers.get("x-pdf-image") === "compact"
+          ) {
+            const page = Number(headers.get("x-pdf-page"));
+            if (page === 1) {
+              await new Promise((resolve) => {
+                window.releasePdfImage = () => {
+                  window.fetch = fetch;
+                  delete window.releasePdfImage;
+                  resolve();
+                };
+              });
+            }
+            window.pdfImageOrder.push(page);
+          }
+          return response;
+        };
+      });
+    const waitForSecondImage = () =>
+      browser.waitUntil(
+        () =>
+          browser.execute(
+            () =>
+              !!window.releasePdfImage &&
+              window.pdfImageOrder[0] === 2 &&
+              window.pdfReservePages.includes(3),
+          ),
+        {
+          timeout: 20000,
+          timeoutMsg: "Page 2 ready and page 3 waiting for a slot",
+        },
+      );
+    await holdFirstImage();
+    await start();
+    await waitForSecondImage();
+    await browser.$(".pdf-export-progress button").click();
+    await browser.$(".pdf-export-progress").waitForExist({ reverse: true });
+    await browser.execute(() => window.releasePdfImage());
+    assert.deepEqual(await temporaryExports(data), []);
+    assert.equal(await readFile(path, "utf8"), "original");
+    check(
+      "先頭画像待ち、完了済み画像、予約待ちをまとめて取り消して既存ファイルを保持",
+    );
+    await holdFirstImage();
+    const html = await saveHtml(async () => {
+      try {
+        await waitForSecondImage();
+        assert.equal(await readFile(path, "utf8"), "original");
+      } finally {
+        await browser.execute(() => window.releasePdfImage?.());
+      }
+    });
+    assert.deepEqual(
+      [...html.matchAll(/<article aria-label="(\d+)ページ">/g)].map((row) =>
+        Number(row[1]),
+      ),
+      pages.map((_, index) => index + 1),
+    );
+    check("後続画像が先に完了してもページ順を保持して保存");
     await writeFile(join(run, "sample.html"), html);
     assert.equal(html.match(/<script>/g)?.length, 2);
     assert.ok(html.includes("&lt;") && html.includes("&gt;"));

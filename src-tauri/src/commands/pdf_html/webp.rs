@@ -1,6 +1,14 @@
 use anyhow::{ensure, Result};
 use libwebp_sys as webp;
 use std::{ffi::c_void, mem::MaybeUninit, ptr::NonNull, slice};
+use tokio::sync::watch;
+
+unsafe extern "C" fn keep_encoding(_percent: i32, picture: *const webp::WebPPicture) -> i32 {
+    // SAFETY: encode installs this hook together with a live receiver. libwebp
+    // calls it with that picture only during the synchronous encode.
+    let cancel = unsafe { &*(*picture).user_data.cast::<watch::Receiver<bool>>() };
+    i32::from(!*cancel.borrow())
+}
 
 struct Picture(webp::WebPPicture);
 impl Drop for Picture {
@@ -40,6 +48,7 @@ pub(super) fn encode(
     height: u32,
     alpha: bool,
     icc: Option<&[u8]>,
+    cancel: Option<&watch::Receiver<bool>>,
 ) -> Result<Vec<u8>> {
     ensure!(
         (1..=8192).contains(&width) && (1..=8192).contains(&height),
@@ -82,6 +91,10 @@ pub(super) fn encode(
         picture.0.width = width as i32;
         picture.0.height = height as i32;
         picture.0.use_argb = 1;
+        if let Some(cancel) = cancel {
+            picture.0.progress_hook = Some(keep_encoding);
+            picture.0.user_data = std::ptr::from_ref(cancel).cast_mut().cast();
+        }
         let import = if alpha {
             webp::WebPPictureImportRGBA
         } else {

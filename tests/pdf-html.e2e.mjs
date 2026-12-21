@@ -61,7 +61,58 @@ await withApp(
       await button.waitForEnabled();
       await button.click();
     };
-    const path = join(data, "export.html");
+    const name = "export.html";
+    const path = join(data, name);
+    const exportNotice = (dismiss = false) =>
+      browser.execute(
+        (name, dismiss) => {
+          const notices = [...document.querySelectorAll(".toast")].filter(
+            (toast) => {
+              const title = toast.querySelector(":scope > span")?.textContent;
+              return (
+                (toast.dataset.kind === "success" &&
+                  title === `${name} を保存しました`) ||
+                (toast.dataset.kind === "error" &&
+                  title === "HTMLを書き出せませんでした")
+              );
+            },
+          );
+          if (dismiss) {
+            for (const toast of notices)
+              toast.querySelector('button[aria-label="通知を閉じる"]').click();
+            return null;
+          }
+          const notice = notices.at(-1);
+          return notice
+            ? {
+                kind: notice.dataset.kind,
+                detail: notice.querySelector("details > p")?.textContent,
+              }
+            : null;
+        },
+        name,
+        dismiss,
+      );
+    const saveHtml = async () => {
+      await exportNotice(true);
+      await browser.waitUntil(async () => !(await exportNotice()), {
+        timeoutMsg: "Previous HTML export notifications did not clear",
+      });
+      await start();
+      const result = await browser.waitUntil(() => exportNotice(), {
+        timeout: 30000,
+        timeoutMsg: "No completion notification for the HTML export",
+      });
+      assert.equal(
+        result.kind,
+        "success",
+        result.detail ?? "HTMLを書き出せませんでした",
+      );
+      // On Windows an open read handle can prevent replacement of this file.
+      const html = await readFile(path, "utf8");
+      assert.ok(html.endsWith("</html>"), "The saved HTML is incomplete");
+      return html;
+    };
     await writeFile(path, "original");
     // Hold the first page write, after the user has a chance to cancel.
     await browser.execute(() => {
@@ -91,12 +142,7 @@ await withApp(
     await browser.execute(() => window.resumeWrite());
     assert.equal(await readFile(path, "utf8"), "original");
     check("取消時に既存の保存先を保持");
-    await start();
-    await browser.waitUntil(
-      async () => (await readFile(path, "utf8")).endsWith("</html>"),
-      { timeout: 30000 },
-    );
-    const html = await readFile(path, "utf8");
+    const html = await saveHtml();
     await writeFile(join(run, "sample.html"), html);
     assert.equal(html.match(/<script>/g)?.length, 1);
     assert.ok(html.includes("&lt;") && html.includes("&gt;"));
@@ -292,25 +338,11 @@ await withApp(
       for (const size of [rotatedSize, originalSize, rotatedSize]) {
         await menu.click();
         await browser.$("button=右に回転").click();
-        await start();
-        let exportError = "";
-        await browser.waitUntil(
-          async () => {
-            exportError = await browser.execute(
-              () =>
-                [
-                  ...document.querySelectorAll('.toast[data-kind="error"]'),
-                ].find((toast) =>
-                  toast.textContent.includes("HTMLを書き出せませんでした"),
-                )?.textContent ?? "",
-            );
-            return (
-              !!exportError || (await readFile(path, "utf8")).includes(size)
-            );
-          },
-          { timeout: 30000 },
+        const rotated = await saveHtml();
+        assert.ok(
+          rotated.includes(size),
+          `Expected saved page geometry: ${size}`,
         );
-        assert.equal(exportError, "", exportError);
       }
       await edge.refresh();
       await edge.waitUntil(() =>

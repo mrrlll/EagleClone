@@ -1,4 +1,5 @@
 import { IconButton } from "../../ui/IconButton";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isEditableTarget, shouldIgnoreKey } from "../../keyboard";
 import {
   useCallback,
@@ -23,6 +24,14 @@ import { ContextMenu } from "../../ui/ContextMenu";
 import { readPdfPanel, savePdfPanel } from "../pdfPanel";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { exportPdfHtml } from "./pdfHtml";
+import {
+  defaultPdfHtmlMode,
+  pdfHtmlModeQuery,
+  pdfHtmlModes,
+  readPdfHtmlMode,
+  savePdfHtmlMode,
+  type PdfHtmlMode,
+} from "./pdfHtmlMode";
 import { Icon } from "../../ui/Icon";
 import { notify, notifyError, notifySuccess } from "../../app/useNotifications";
 import { NameDialog, type NameRequest } from "../../dialogs/NameDialog";
@@ -147,6 +156,18 @@ export default function PdfReader({
   const [viewMode, setViewMode] = useState<PdfViewMode>(defaultPdfView);
   const exportJob = useRef<AbortController | null>(null);
   const [exportPage, setExportPage] = useState<number | null>(null);
+  const queryClient = useQueryClient();
+  const { data: exportMode = defaultPdfHtmlMode, isPending: loadingExportMode } =
+    useQuery({ queryKey: pdfHtmlModeQuery, queryFn: readPdfHtmlMode });
+  const { mutate: setExportMode, isPending: savingExportMode } = useMutation({
+    mutationFn: savePdfHtmlMode,
+    onSuccess: (_, mode) => {
+      queryClient.setQueryData(pdfHtmlModeQuery, mode);
+    },
+    onError: (error) =>
+      notifyError(String(error), "書き出し設定を保存できませんでした"),
+  });
+  const exportModePending = loadingExportMode || savingExportMode;
   const [canExport, setCanExport] = useState(false);
   const viewMenu = useRef<HTMLDetailsElement>(null);
   const viewMenuButton = useRef<HTMLElement>(null);
@@ -1022,6 +1043,7 @@ export default function PdfReader({
             .getCachedPageViews()
             .has(viewer.getPageView(number - 1));
         },
+        exportMode,
       );
       if (path && !job.signal.aborted)
         notifySuccess(`${path.split(/[\\/]/).at(-1)} を保存しました`);
@@ -1374,22 +1396,43 @@ export default function PdfReader({
                   <Icon name="refresh" /> 右に回転
                 </button>
               </div>
-              <button
-                type="button"
-                disabled={!ready || !canExport || exportPage !== null}
-                title={
-                  canExport
-                    ? "すべてのページを、段落単位でコピーできるHTMLに保存します"
-                    : "読み込み中またはコピーが制限されたPDFです"
-                }
-                onClick={() => {
-                  finishViewMenu();
-                  void exportHtml();
-                }}
-              >
-                <Icon name="download" /> HTMLでエクスポート
-                {encrypted && "（パスワードなし）"}
-              </button>
+              <div role="group" aria-label="HTMLの書き出し">
+                {(Object.keys(pdfHtmlModes) as PdfHtmlMode[]).map((mode) => (
+                  <button
+                    type="button"
+                    key={mode}
+                    aria-pressed={exportMode === mode}
+                    disabled={exportPage !== null || loadingExportMode}
+                    aria-disabled={savingExportMode}
+                    onClick={() => {
+                      if (!savingExportMode) setExportMode(mode);
+                    }}
+                  >
+                    {pdfHtmlModes[mode]}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={
+                    !ready ||
+                    !canExport ||
+                    exportPage !== null ||
+                    exportModePending
+                  }
+                  title={
+                    canExport
+                      ? "すべてのページを、段落単位でコピーできるHTMLに保存します"
+                      : "読み込み中またはコピーが制限されたPDFです"
+                  }
+                  onClick={() => {
+                    finishViewMenu();
+                    void exportHtml();
+                  }}
+                >
+                  <Icon name="download" /> HTMLでエクスポート
+                  {encrypted && "（パスワードなし）"}
+                </button>
+              </div>
               <button
                 onClick={() => {
                   openFile(false);

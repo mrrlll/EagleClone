@@ -18,7 +18,7 @@ await withApp(
   "pdf-html",
   {
     runPrefix: "pdf-html-range-",
-    env: { EAGLECLONE_TEST_PDF_HTML: "1" },
+    env: { EAGLECLONE_TEST_PDF_HTML: "1", EAGLECLONE_TEST_PDF_HTML_JOBS: "1" },
     build: (folder) =>
       new Map([[join(folder, "遅延読み込み.pdf"), paragraphPdf(rangePages)]]),
   },

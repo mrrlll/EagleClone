@@ -66,6 +66,7 @@ export type Commands = {
   annotation_layer: { args: { assetId: string; id: string }; result: AnnotationLayer; error: AppError };
   annotation_layers: { args: { assetId: string; offset: number }; result: AnnotationPage; error: AppError };
   append_pdf_html: { args: { id: string; chunk: string }; result: void; error: AppError };
+  append_pdf_html_image: { args: ArrayBuffer; result: void; error: AppError };
   apply_serial_relinks: { args: { revision: string }; result: SerialRelinkPreview; error: AppError };
   asset_collections: { args: { assetId: string }; result: Array<Collection>; error: AppError };
   asset_palette: { args: { id: string }; result: Array<PaletteColor>; error: AppError };
@@ -162,6 +163,7 @@ export type Commands = {
   rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
   reorder_tag_groups: { args: { ids: Array<string> }; result: void; error: AppError };
   rescan: { args: Record<string, never>; result: string; error: AppError };
+  reserve_pdf_html_page: { args: { id: string; page: number }; result: void; error: AppError };
   resolve_document_refs: { args: { id: string; refs: Array<DocumentRef> }; result: Array<LinkedAsset | null>; error: AppError };
   resolve_link_review: { args: { expected: LinkReview; choice: LinkChoice }; result: Asset; error: AppError };
   restore_document_backup: { args: { id: string; version: string; revision: string }; result: string; error: AppError };
@@ -220,6 +222,7 @@ export type Commands = {
   update_metadata: { args: { id: string; name: string; tags: string; note: string; rating: number }; result: void; error: AppError };
   update_selection: { args: { selection: Selection; patch: MetadataPatch }; result: number; error: AppError };
   write_file_clipboard: { args: { selection?: Selection | null; folder?: string | null; cut: boolean }; result: FileClipboard; error: AppError };
+  write_pdf_html_page: { args: { id: string; page: number }; result: void; error: AppError };
   write_text_file: { args: { id: string; text: string; revision?: string | null }; result: string; error: AppError };
 };
 export type CommandName = keyof Commands;

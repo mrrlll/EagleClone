@@ -47,14 +47,23 @@ const expectedCopy = [
 await withApp(
   "pdf-html",
   {
-    env: { EAGLECLONE_TEST_PDF_HTML: "1" },
+    env: { EAGLECLONE_TEST_PDF_HTML: "1", EAGLECLONE_TEST_PDF_HTML_JOBS: "2" },
     build: (folder) =>
       new Map([[join(folder, "段落 & 記号.pdf"), paragraphPdf(pages)]]),
   },
-  async ({ browser, waitTiles, data, run, check }) => {
+  async ({ browser, waitTiles, data, run, check, restart }) => {
     await waitTiles(1);
     await browser.$(".tile").doubleClick();
-    const menu = browser.$('[aria-label="PDFの表示と操作"]');
+    let menu = browser.$('[aria-label="PDFの表示と操作"]');
+    const modeButton = (label) => browser.$(`button=${label}`);
+    const expectMode = async (label) => {
+      const button = modeButton(label);
+      await button.waitForEnabled();
+      await browser.waitUntil(
+        async () => (await button.getAttribute("aria-pressed")) === "true",
+        { timeoutMsg: `Expected HTML export mode: ${label}` },
+      );
+    };
     const start = async () => {
       await menu.click();
       const button = browser.$("button=HTMLでエクスポート");
@@ -93,12 +102,13 @@ await withApp(
         name,
         dismiss,
       );
-    const saveHtml = async () => {
+    const saveHtml = async (afterStart = async () => {}) => {
       await exportNotice(true);
       await browser.waitUntil(async () => !(await exportNotice()), {
         timeoutMsg: "Previous HTML export notifications did not clear",
       });
       await start();
+      await afterStart();
       const result = await browser.waitUntil(() => exportNotice(), {
         timeout: 30000,
         timeoutMsg: "No completion notification for the HTML export",
@@ -114,6 +124,10 @@ await withApp(
       return html;
     };
     await writeFile(path, "original");
+    await menu.click();
+    await expectMode("容量優先");
+    await browser.saveScreenshot(join(run, "export-mode-default.png"));
+    await menu.click();
     // Hold the first page write, after the user has a chance to cancel.
     await browser.execute(() => {
       const fetch = window.fetch;
@@ -142,12 +156,86 @@ await withApp(
     await browser.execute(() => window.resumeWrite());
     assert.equal(await readFile(path, "utf8"), "original");
     check("取消時に既存の保存先を保持");
-    const html = await saveHtml();
+    const holdFirstImage = () =>
+      browser.execute(() => {
+        const fetch = window.fetch;
+        window.pdfImageOrder = [];
+        window.pdfReservePages = [];
+        window.fetch = async (url, options) => {
+          if (String(url).endsWith("/reserve_pdf_html_page")) {
+            window.pdfReservePages.push(JSON.parse(options.body).page);
+          }
+          const response = await fetch(url, options);
+          const headers = new Headers(options.headers);
+          if (
+            String(url).endsWith("/append_pdf_html_image") &&
+            headers.get("x-pdf-image") === "compact"
+          ) {
+            const page = Number(headers.get("x-pdf-page"));
+            if (page === 1) {
+              await new Promise((resolve) => {
+                window.releasePdfImage = () => {
+                  window.fetch = fetch;
+                  delete window.releasePdfImage;
+                  resolve();
+                };
+              });
+            }
+            window.pdfImageOrder.push(page);
+          }
+          return response;
+        };
+      });
+    const waitForSecondImage = () =>
+      browser.waitUntil(
+        () =>
+          browser.execute(
+            () =>
+              !!window.releasePdfImage &&
+              window.pdfImageOrder[0] === 2 &&
+              window.pdfReservePages.includes(3),
+          ),
+        {
+          timeout: 20000,
+          timeoutMsg: "Page 2 ready and page 3 waiting for a slot",
+        },
+      );
+    await holdFirstImage();
+    await start();
+    await waitForSecondImage();
+    await browser.$(".pdf-export-progress button").click();
+    await browser.$(".pdf-export-progress").waitForExist({ reverse: true });
+    await browser.execute(() => window.releasePdfImage());
+    assert.deepEqual(await temporaryExports(data), []);
+    assert.equal(await readFile(path, "utf8"), "original");
+    check(
+      "先頭画像待ち、完了済み画像、予約待ちをまとめて取り消して既存ファイルを保持",
+    );
+    await holdFirstImage();
+    const html = await saveHtml(async () => {
+      try {
+        await waitForSecondImage();
+        assert.equal(await readFile(path, "utf8"), "original");
+      } finally {
+        await browser.execute(() => window.releasePdfImage?.());
+      }
+    });
+    assert.deepEqual(
+      [...html.matchAll(/<article aria-label="(\d+)ページ">/g)].map((row) =>
+        Number(row[1]),
+      ),
+      pages.map((_, index) => index + 1),
+    );
+    check("後続画像が先に完了してもページ順を保持して保存");
     await writeFile(join(run, "sample.html"), html);
-    assert.equal(html.match(/<script>/g)?.length, 1);
+    assert.equal(html.match(/<script>/g)?.length, 2);
     assert.ok(html.includes("&lt;") && html.includes("&gt;"));
     assert.ok(!html.includes(data));
-    assert.equal(html.match(/data:image\/png;base64,/g)?.length, pages.length);
+    assert.equal(
+      html.match(/data:image\/(?:webp|png);base64,/g)?.length,
+      pages.length,
+    );
+    assert.ok(html.includes("data:image/webp;base64,"));
     check("全ページの画像と本文を単一のHTMLに保存");
     // Open the exported file in a separate browser without the app or its CSS.
     const port = ports.pdfHtmlEdge;
@@ -345,6 +433,7 @@ await withApp(
         );
       }
       await edge.refresh();
+      await edge.execute(() => window.scrollTo(0, 0));
       await edge.waitUntil(() =>
         edge.execute(() => document.images[0]?.naturalWidth === 1600),
       );
@@ -354,7 +443,7 @@ await withApp(
       const noScript = join(run, "native-selection.html");
       await writeFile(
         noScript,
-        html.replace(/script-src '[^']+'/, "script-src 'none'"),
+        html.replace(/script-src [^;]+/, "script-src 'none'"),
       );
       for (const file of [join(run, "sample.html"), noScript]) {
         await edge.url(pathToFileURL(file).href);
@@ -397,6 +486,28 @@ await withApp(
       await edge?.deleteSession().catch(() => {});
       driver.kill();
     }
+    await menu.click();
+    await modeButton("書き出し速度優先").click();
+    await expectMode("書き出し速度優先");
+    await browser.saveScreenshot(join(run, "export-mode-fast.png"));
+    await menu.click();
+    const fast = await saveHtml();
+    assert.equal(fast.match(/data:image\/png;base64,/g)?.length, pages.length);
+    await writeFile(join(run, "sample-fast.html"), fast);
+    browser = await restart();
+    await waitTiles(1);
+    await browser.$(".tile").doubleClick();
+    menu = browser.$('[aria-label="PDFの表示と操作"]');
+    await menu.click();
+    await expectMode("書き出し速度優先");
+    await menu.click();
+    assert.equal(
+      (await saveHtml()).match(/data:image\/png;base64,/g)?.length,
+      pages.length,
+    );
+    check(
+      "容量優先が初期値で、書き出し速度優先に切り替えると再起動後もPNGで上書き",
+    );
     // Opt in with an absolute Python executable with Playwright and Firefox installed.
     if (process.env.EAGLECLONE_TEST_FIREFOX_PYTHON) {
       const result = execFileSync(

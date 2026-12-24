@@ -148,6 +148,7 @@ export const clampWidth = (width: number) =>
   Math.round(Math.min(maxColumnWidth, Math.max(minColumnWidth, width)));
 
 const kindLabels: Record<MediaKind, string> = {
+  html: "HTML",
   image: "画像",
   video: "動画",
   audio: "音声",

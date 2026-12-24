@@ -48,6 +48,14 @@ pub(crate) async fn open_asset(
     if reveal {
         app.opener().reveal_item_in_dir(path).map_err(command_error)
     } else {
+        if catalog::documents::is_html(&path) {
+            use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+            let dialog = app.dialog().message("既定のアプリで開きます。EagleClone の通信とファイルの制限は適用されません。")
+                .title("HTML を既定のアプリで開く").buttons(MessageDialogButtons::OkCancel);
+            if !tokio::task::spawn_blocking(move || dialog.blocking_show()).await.map_err(command_error)? {
+                return Ok(());
+            }
+        }
         app.opener()
             .open_path(path.to_string_lossy().to_string(), None::<&str>)
             .map_err(command_error)?;

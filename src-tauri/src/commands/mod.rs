@@ -5,6 +5,7 @@ pub(crate) mod collections;
 pub(crate) mod collector;
 pub(crate) mod documents;
 pub(crate) mod files;
+pub(crate) mod html;
 pub(crate) mod jobs;
 pub(crate) mod library;
 pub(crate) mod operations;

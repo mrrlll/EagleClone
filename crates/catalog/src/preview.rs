@@ -65,6 +65,7 @@ impl Catalog {
     }
     async fn prepare_media(&self, id: &str, animate: bool, page: u32) -> Result<MediaFile> {
         let path = self.validated_source(id).await?;
+        ensure!(!crate::documents::is_html(&path), "HTML は専用ビューアーで開いてください");
         let meta = tokio::fs::metadata(&path).await?;
         let identity: Option<String> = sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
             .bind(id)

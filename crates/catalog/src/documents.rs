@@ -10,6 +10,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+pub const HTML: &[&str] = &["html", "htm"];
 pub const TEXT: &[&str] = &["txt", "md", "markdown", "json"];
 /// Sheets are a plugin: their files are registered only while it is on.
 pub const SHEETS: &[&str] = &["csv", "tsv", "xlsx", "xlsm"];
@@ -20,6 +21,14 @@ fn extension(path: &Path) -> String {
         .unwrap_or("")
         .to_ascii_lowercase()
 }
+pub fn is_html(path: &Path) -> bool {
+    HTML.contains(&extension(path).as_str())
+}
+
+pub(crate) fn needs_thumbnail(path: &Path) -> bool {
+    !is_html(path)
+}
+
 pub fn is_text(path: &Path) -> bool {
     TEXT.contains(&extension(path).as_str())
 }
@@ -56,12 +65,15 @@ pub(crate) fn plugin_extensions(kind: Option<&MediaKind>) -> Vec<String> {
 pub fn opens_in_viewer_window(path: &Path) -> bool {
     matches!(
         kind_of(path),
-        MediaKind::Font | MediaKind::Document | MediaKind::Sheet
+        MediaKind::Font | MediaKind::Document | MediaKind::Sheet | MediaKind::Html
     ) || extension(path) == "pdf"
 }
 
 /// The kind of a file, from its extension (or the plugin that reads it).
 pub fn kind_of(path: &Path) -> MediaKind {
+    if is_html(path) {
+        return MediaKind::Html;
+    }
     if let Some(kind) = PLUGIN_KINDS
         .read()
         .unwrap_or_else(|e| e.into_inner())

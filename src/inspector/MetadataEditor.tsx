@@ -97,7 +97,8 @@ export function MetadataEditor({
   return (
     <div className="metadata-editor">
       {warning}
-      {asset.thumbnail && (
+      {asset.kind === "html" && <Icon name="html" />}
+      {asset.kind !== "html" && asset.thumbnail && (
         <button
           type="button"
           className="inspector-preview"

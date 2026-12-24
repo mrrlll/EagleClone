@@ -21,6 +21,7 @@ import "./viewer-window.css";
 const FontReader = lazy(() => import("./FontReader"));
 const PdfReader = lazy(() => import("./pdf/PdfReader"));
 const DocumentReader = lazy(() => import("../documents/DocumentReader"));
+const HtmlReader = lazy(() => import("./HtmlReader"));
 const SheetView = lazy(() => import("../sheets/SheetView"));
 
 export function ViewerWindow({ assetId }: { assetId: string }) {
@@ -53,14 +54,11 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       void close();
     });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || shouldIgnoreKey(event, "isComposing")) return;
+      if (event.key !== "Escape" || shouldIgnoreKey(event, "isComposing"))
+        return;
       // The reader handles Escape first, including cell edits and dialogs.
       setTimeout(() => {
-        if (
-          !event.defaultPrevented &&
-          !isDialogOpen()
-        )
-          void close();
+        if (!event.defaultPrevented && !isDialogOpen()) void close();
       });
     };
     window.addEventListener("keydown", escape);
@@ -128,7 +126,9 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       {error && <p role="alert">{error}</p>}
       <Suspense fallback={loading}>
         {asset ? (
-          kind === "pdf" ? (
+          kind === "html" ? (
+            <HtmlReader key={asset.id} asset={asset} onClose={requestClose} />
+          ) : kind === "pdf" ? (
             <PdfReader asset={asset} onClose={requestClose} ref={reader} />
           ) : kind === "font" ? (
             <FontReader asset={asset} onClose={requestClose} />

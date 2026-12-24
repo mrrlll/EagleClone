@@ -40,4 +40,6 @@ export const supportedExtensions = [
   "md",
   "markdown",
   "json",
+  "html",
+  "htm",
 ];

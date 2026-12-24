@@ -113,6 +113,8 @@ export type Commands = {
   get_asset: { args: { id: string }; result: Asset; error: AppError };
   get_preferences: { args: Record<string, never>; result: DisplayPreferences | null; error: AppError };
   get_settings: { args: Record<string, never>; result: AppSettings; error: AppError };
+  html_preview: { args: { assetId: string; operation: string; session?: string | null; options: unknown }; result: unknown; error: AppError };
+  html_preview_available: { args: Record<string, never>; result: boolean; error: never };
   install_plugin: { args: { path: string }; result: string; error: AppError };
   leave_inbox: { args: { selection: Selection }; result: number; error: AppError };
   link_review_count: { args: Record<string, never>; result: number; error: AppError };

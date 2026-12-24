@@ -1,0 +1,487 @@
+using System.Globalization;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32.SafeHandles;
+
+namespace EagleClone.Html;
+
+internal sealed class Guest : Form
+{
+    private const string GuardPage = "__eagleclone_guard";
+    private const string GuardHtml = "<!doctype html><input type=file><input type=file webkitdirectory>";
+    private const string ResponseHeaders =
+        "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n" +
+        "Permissions-Policy: camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=()\r\n" +
+        "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; " +
+        "worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
+
+    private readonly StreamReader commands;
+    private readonly StreamWriter replies;
+    private CoreWebView2Controller controller = null!;
+    private string? accelerator;
+    private bool findOpen;
+    private readonly Dictionary<string, (Resource Spec, SafeFileHandle File)> resources = new(StringComparer.Ordinal);
+    private readonly TaskCompletionSource browserExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly HashSet<string> deniedResources = new(StringComparer.Ordinal);
+    private string origin = "";
+    private string entry = "";
+    private string? authorizedNavigation;
+    private string? frameId;
+    private int navigation;
+    private (int Node, int Navigation)? chooser;
+    private CoreWebView2 core = null!;
+    private CoreWebView2Environment environment = null!;
+    private bool ready;
+    private bool stopping;
+    private bool historyNavigation;
+    private string? armedDownload;
+    private DateTime downloadDeadline;
+    private string? finishedDownload;
+    private string? externalLink;
+
+    internal Guest(StreamReader commands, StreamWriter replies)
+    {
+        this.commands = commands;
+        this.replies = replies;
+        ShowInTaskbar = false;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = new Rectangle(-10000, -10000, 640, 480);
+        ClientSizeChanged += (_, _) => UpdateBounds();
+        LocationChanged += (_, _) => controller?.NotifyParentWindowPositionChanged();
+        Shown += async (_, _) => await Run();
+    }
+
+    private async Task Run()
+    {
+        try
+        {
+            var start = await Protocol.Read<Start>(commands) ?? throw new IOException();
+            await Configure(start);
+            await Protocol.Send(replies, new Reply(true, Window: Handle));
+            while (await Protocol.Read<Request>(commands) is { } request)
+            {
+                if (request.Op == "stop") break;
+                var reply = await Dispatch(request);
+                await Protocol.Send(replies, reply);
+            }
+        }
+        catch (Exception error)
+        {
+            var message = "HTML ビューアーの隔離を確認できませんでした。";
+#if DEBUG
+            message += " " + error.GetType().Name + " " + error.StackTrace?.Split('\n')[0];
+#endif
+            try { await Protocol.Send(replies, new Reply(false, message)); }
+            catch (IOException) { }
+        }
+        finally
+        {
+            stopping = true;
+            controller?.Close();
+            foreach (var (_, file) in resources.Values) file.Dispose();
+            if (core != null)
+            {
+                try { await browserExited.Task.WaitAsync(TimeSpan.FromSeconds(4)); }
+                catch (TimeoutException) { }
+            }
+            Close();
+        }
+    }
+
+    private async Task Configure(Start start)
+    {
+        origin = start.Origin;
+        entry = start.Entry;
+        foreach (var resource in start.Resources)
+        {
+            var handle = new SafeFileHandle((nint)resource.Handle, ownsHandle: true);
+            resources.Add(resource.Key, (resource, handle));
+        }
+
+        var scheme = new CoreWebView2CustomSchemeRegistration("work")
+        {
+            HasAuthorityComponent = true,
+            TreatAsSecure = false
+        };
+        scheme.AllowedOrigins.Add(origin.TrimEnd('/'));
+        var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [scheme]);
+        options.ExclusiveUserDataFolderAccess = true;
+        environment = await CoreWebView2Environment.CreateAsync(null, start.Profile, options);
+        environment.BrowserProcessExited += (_, _) => browserExited.TrySetResult();
+        controller = await environment.CreateCoreWebView2ControllerAsync(Handle);
+        controller.AllowExternalDrop = false;
+        controller.AcceleratorKeyPressed += HandleAccelerator;
+        core = controller.CoreWebView2;
+        UpdateBounds();
+        var sidText = GetAppContainerSid(environment);
+        if (!environment.GetProcessInfos().Any(info => info.ProcessId == core.BrowserProcessId)
+            || environment.GetProcessInfos().Any(info => !Isolation.CheckChild((uint)info.ProcessId, sidText)))
+            throw new InvalidOperationException();
+
+        core.Settings.IsWebMessageEnabled = false;
+        core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.AreDefaultScriptDialogsEnabled = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.Settings.IsBuiltInErrorPageEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
+        core.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; e.SavesInProfile = false; };
+        core.ContainsFullScreenElementChanged += (_, _) => { if (core.ContainsFullScreenElement) Close(); };
+        core.ProcessFailed += (_, _) => { if (!stopping) Close(); };
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested += (_, e) => Respond(e);
+        core.NavigationStarting += (_, e) =>
+        {
+            var key = Key(e.Uri);
+            var authorizedHistory = historyNavigation;
+            historyNavigation = false;
+            if (e.IsRedirected || key is null ||
+                (key != authorizedNavigation && (!ready || (!e.IsUserInitiated && !authorizedHistory) || !IsHtml(key))))
+            {
+                e.Cancel = true;
+                if (ready && e.IsUserInitiated && !e.IsRedirected && e.Uri.Length < 2048 &&
+                    Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) &&
+                    target.Scheme is "http" or "https" && string.IsNullOrEmpty(target.UserInfo))
+                    externalLink = e.Uri;
+                return;
+            }
+            externalLink = null;
+            authorizedNavigation = null;
+            chooser = null;
+            frameId = null;
+            navigation++;
+        };
+        core.NavigationCompleted += async (_, e) =>
+        {
+            if (!ready) return;
+            try
+            {
+                if (!e.IsSuccess) throw new IOException();
+                await CheckFrame();
+            }
+            catch { Close(); }
+        };
+        core.DownloadStarting += (_, e) => HandleDownload(e);
+        var events = core.GetDevToolsProtocolEventReceiver("Page.fileChooserOpened");
+        var guardChooser = NewProbe();
+        static TaskCompletionSource<(string Mode, int Node)> NewProbe() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+        events.DevToolsProtocolEventReceived += async (_, e) =>
+        {
+            try
+            {
+                using var data = JsonDocument.Parse(e.ParameterObjectAsJson);
+                var node = data.RootElement.GetProperty("backendNodeId").GetInt32();
+                var frame = data.RootElement.GetProperty("frameId").GetString();
+                var mode = data.RootElement.GetProperty("mode").GetString() ?? "";
+                if (!ready) { guardChooser.TrySetResult((mode, node)); return; }
+                var current = navigation;
+                if (chooser is null && frameId is not null && frame == frameId && mode == "selectSingle"
+                    && await IsSingleInput(node) && navigation == current)
+                    chooser = (node, current);
+                else
+                    await SetInput(node, []);
+            }
+            catch { Close(); }
+        };
+
+        await Cdp("Page.enable", new { enableFileChooserOpenedEvent = true });
+        await Cdp("DOM.enable", new { });
+        await Cdp("Page.setInterceptFileChooserDialog", new { enabled = true });
+        await Navigate(GuardPage);
+        await CheckFrame();
+        var secure = await core.ExecuteScriptAsync("""
+            !isSecureContext && typeof showOpenFilePicker === "undefined" &&
+            typeof showSaveFilePicker === "undefined" && typeof showDirectoryPicker === "undefined" &&
+            typeof navigator.storage?.getDirectory === "undefined"
+            """);
+        if (secure != "true") throw new InvalidOperationException();
+        await Cdp("Runtime.evaluate", new { expression = "document.querySelector('input').showPicker()", userGesture = true });
+        var probe = await guardChooser.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        if (probe.Mode != "selectSingle" || !await IsSingleInput(probe.Node)) throw new InvalidOperationException();
+        await SetInput(probe.Node, []);
+        guardChooser = NewProbe();
+        await Cdp("Runtime.evaluate", new { expression = "document.querySelector('input[webkitdirectory]').showPicker()", userGesture = true });
+        var folder = await guardChooser.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        if (await IsSingleInput(folder.Node)) throw new InvalidOperationException();
+        await SetInput(folder.Node, []);
+        if (environment.GetProcessInfos().Any(info => !Isolation.CheckChild((uint)info.ProcessId, sidText)))
+            throw new InvalidOperationException();
+        ready = true;
+        await Navigate(entry);
+        await CheckFrame();
+    }
+
+    private void UpdateBounds()
+    {
+        if (controller is not null) controller.Bounds = ClientRectangle;
+    }
+
+    private void HandleAccelerator(object? sender, CoreWebView2AcceleratorKeyPressedEventArgs e)
+    {
+        if (e.KeyEventKind is not (CoreWebView2KeyEventKind.KeyDown or CoreWebView2KeyEventKind.SystemKeyDown)) return;
+        var control = (ModifierKeys & Keys.Control) != 0;
+        var command = ((Keys)e.VirtualKey, control) switch
+        {
+            (Keys.F, true) => "search-focus",
+            (Keys.F3, _) => (ModifierKeys & Keys.Shift) == 0 ? "find-next" : "find-previous",
+            (Keys.F6, _) => "frame-focus",
+            (Keys.Escape, _) when findOpen => "escape",
+            (Keys.F12 or Keys.F11, _) => "blocked",
+            (Keys.P or Keys.S or Keys.O or Keys.U, true) => "blocked",
+            _ => null
+        };
+        if (command is null) return;
+        e.Handled = true;
+        if (command != "blocked") accelerator = command;
+    }
+
+    private static SecurityIdentifier GetAppContainerSid(CoreWebView2Environment _)
+        => new(Environment.GetEnvironmentVariable("EAGLECLONE_HTML_GUEST_SID") ?? throw new InvalidOperationException());
+
+    private async Task Navigate(string key)
+    {
+        var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Done(object? sender, CoreWebView2NavigationCompletedEventArgs e) => completed.TrySetResult(e.IsSuccess);
+        core.NavigationCompleted += Done;
+        try
+        {
+            authorizedNavigation = key;
+            core.Navigate(origin + key);
+            if (!await completed.Task.WaitAsync(TimeSpan.FromSeconds(40))) throw new IOException();
+        }
+        finally { core.NavigationCompleted -= Done; }
+    }
+
+    private async Task CheckFrame()
+    {
+        var sequence = navigation;
+        using var value = JsonDocument.Parse(await Cdp("Page.getFrameTree", new { }));
+        var tree = value.RootElement.GetProperty("frameTree");
+        if (tree.TryGetProperty("childFrames", out var childFrames) && childFrames.GetArrayLength() != 0)
+            throw new InvalidOperationException();
+        if (sequence == navigation)
+            frameId = tree.GetProperty("frame").GetProperty("id").GetString();
+    }
+
+    private Task<string> Cdp(string method, object parameter) =>
+        core.CallDevToolsProtocolMethodAsync(method, JsonSerializer.Serialize(parameter));
+
+    private async Task<bool> IsSingleInput(int node)
+    {
+        using var reply = JsonDocument.Parse(await Cdp("DOM.describeNode", new { backendNodeId = node }));
+        var element = reply.RootElement.GetProperty("node");
+        if (element.GetProperty("nodeName").GetString() != "INPUT" || !element.TryGetProperty("attributes", out var attributes))
+            return false;
+        var values = attributes.EnumerateArray().Select(a => a.GetString()).ToArray();
+        string? type = null;
+        for (var i = 0; i + 1 < values.Length; i += 2)
+        {
+            if (values[i] is "multiple" or "webkitdirectory") return false;
+            if (values[i] == "type") type = values[i + 1];
+        }
+        return string.Equals(type, "file", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Task<string> SetInput(int node, string[] paths) =>
+        Cdp("DOM.setFileInputFiles", new { backendNodeId = node, files = paths });
+
+    private bool IsHtml(string key) => resources.TryGetValue(key, out var value) && value.Spec.Mime == "text/html";
+
+    private string? Key(string url)
+    {
+        if (!url.StartsWith(origin, StringComparison.Ordinal)) return null;
+        var path = url[origin.Length..].Split('?', '#')[0];
+        if (path.Length is 0 or > 8192) return null;
+        // Match one canonical encoding of a file name. Never translate a resource
+        // request into an operating-system path.
+        var parts = new List<string>();
+        foreach (var segment in path.Split('/'))
+        {
+            var decoded = Uri.UnescapeDataString(segment);
+            if (decoded.Length == 0 || decoded is "." or ".." || decoded.EndsWith('.') || decoded.EndsWith(' ')
+                || decoded.IndexOfAny(['/', '\\', ':', '%', '\0']) >= 0
+                || !string.Equals(Uri.EscapeDataString(decoded), segment, StringComparison.OrdinalIgnoreCase))
+                return null;
+            parts.Add(Uri.EscapeDataString(decoded));
+        }
+        return string.Join('/', parts);
+    }
+
+    private void Respond(CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        var key = Key(e.Request.Uri);
+        var method = e.Request.Method;
+        if (!ready && key == GuardPage && method == "GET")
+        {
+            var guard = new MemoryStream(Encoding.UTF8.GetBytes(GuardHtml), writable: false);
+            e.Response = environment.CreateWebResourceResponse(guard, 200, "OK", ResponseHeaders + "Content-Type: text/html");
+            return;
+        }
+        if (ready && key is not null && method is "GET" or "HEAD" && resources.TryGetValue(key, out var resource))
+        {
+            var size = resource.Spec.Length;
+            var offset = 0L;
+            var length = size;
+            var status = 200;
+            var headers = ResponseHeaders + $"Content-Type: {resource.Spec.Mime}\r\n";
+            if ((resource.Spec.Mime.StartsWith("audio/") || resource.Spec.Mime.StartsWith("video/"))
+                && e.Request.Headers.Contains("Range"))
+            {
+                if (!ReadRange(e.Request.Headers.GetHeader("Range"), size, out offset, out length))
+                {
+                    e.Response = environment.CreateWebResourceResponse(null, 416, "Range Not Satisfiable", headers + $"Content-Range: bytes */{size}");
+                    return;
+                }
+                status = 206;
+                headers += $"Content-Range: bytes {offset}-{offset + length - 1}/{size}\r\n";
+            }
+            Stream? stream = method == "HEAD" ? null : new ResourceStream(resource.File, offset, length);
+            e.Response = environment.CreateWebResourceResponse(stream, status, status == 200 ? "OK" : "Partial Content",
+                headers + $"Content-Length: {length}");
+            return;
+        }
+        if (key is not null && deniedResources.Count < 200 && key != "favicon.ico")
+            deniedResources.Add(Uri.UnescapeDataString(key));
+        e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ResponseHeaders);
+    }
+
+    private static bool ReadRange(string header, long size, out long start, out long length)
+    {
+        start = length = 0;
+        if (size <= 0 || !header.StartsWith("bytes=", StringComparison.Ordinal)) return false;
+        var range = header[6..].Split('-');
+        if (range.Length != 2) return false;
+        static bool Parse(string digits, out long value) =>
+            long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+        if (range[0] == "")
+        {
+            if (!Parse(range[1], out var suffix) || suffix <= 0) return false;
+            length = Math.Min(size, suffix);
+            start = size - length;
+            return true;
+        }
+        if (!Parse(range[0], out start) || start >= size) return false;
+        if (range[1] == "") { length = size - start; return true; }
+        if (!Parse(range[1], out var end) || end < start) return false;
+        length = Math.Min(size - 1, end) - start + 1;
+        return true;
+    }
+
+    private void HandleDownload(CoreWebView2DownloadStartingEventArgs e)
+    {
+        var directory = armedDownload;
+        armedDownload = null;
+        var operation = e.DownloadOperation;
+        var extension = Path.GetExtension(e.ResultFilePath).ToLowerInvariant();
+        const ulong limit = 32 * 1024 * 1024;
+        if (directory is null || DateTime.UtcNow > downloadDeadline ||
+            !operation.Uri.StartsWith("blob:" + origin, StringComparison.Ordinal) ||
+            extension is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".txt" or ".json" or ".csv") ||
+            operation.TotalBytesToReceive is null || operation.TotalBytesToReceive > limit)
+        {
+            e.Cancel = e.Handled = true;
+            return;
+        }
+        var target = Path.Combine(directory, "output" + extension);
+        e.ResultFilePath = target;
+        e.Handled = true;
+        operation.BytesReceivedChanged += (_, _) => { if (operation.BytesReceived > (long)limit) operation.Cancel(); };
+        operation.StateChanged += (_, _) =>
+        {
+            if (operation.State == CoreWebView2DownloadState.Completed) finishedDownload = target;
+        };
+    }
+
+    private async Task<Reply> Dispatch(Request request)
+    {
+        switch (request.Op)
+        {
+            case "status":
+                if (accelerator is { } key)
+                {
+                    accelerator = null;
+                    return new Reply(true, Event: key);
+                }
+                return new Reply(true, string.Join("\n", deniedResources.Take(5)), Matches: deniedResources.Count,
+                    Event: chooser is not null ? "input" : finishedDownload is not null ? "output:" + Path.GetExtension(finishedDownload).TrimStart('.') : externalLink is not null ? "external-link" : null);
+#if DEBUG
+            case "measure":
+                return new Reply(true, await core.ExecuteScriptAsync("""
+                    JSON.stringify({navigation:performance.getEntriesByType('navigation')[0]?.domComplete,
+                        paint:performance.getEntriesByName('first-contentful-paint')[0]?.startTime})
+                    """));
+            case "snapshot":
+                await using (var image = new FileStream(request.Text!, FileMode.CreateNew))
+                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+                break;
+            case "test-input":
+                await Cdp("Runtime.evaluate", new {
+                    expression = request.Text == "folder"
+                        ? "document.querySelector('#probe-directory').showPicker()"
+                        : "document.querySelector('#probe-file').showPicker()",
+                    userGesture = true
+                });
+                break;
+            case "test-copy":
+                controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+                await core.ExecuteScriptAsync("getSelection().selectAllChildren(document.body)");
+                foreach (var type in new[] { "keyDown", "keyUp" })
+                    await Cdp("Input.dispatchKeyEvent", new { type, modifiers = 2, windowsVirtualKeyCode = 67, code = "KeyC", key = "c" });
+                break;
+#endif
+            case "find":
+                findOpen = !string.IsNullOrEmpty(request.Text);
+                if (string.IsNullOrEmpty(request.Text)) core.Find.Stop();
+                else if (request.Text.Length <= 512)
+                {
+                    var options = environment.CreateFindOptions();
+                    options.FindTerm = request.Text;
+                    await core.Find.StartAsync(options);
+                }
+                return new Reply(true, Matches: core.Find.MatchCount);
+            case "find-next": core.Find.FindNext(); break;
+            case "find-previous": core.Find.FindPrevious(); break;
+            case "zoom": controller.ZoomFactor = Math.Clamp(request.Number, 0.5, 3.0); break;
+            case "reload": await Navigate(entry); break;
+            case "back": if (core.CanGoBack) { historyNavigation = true; core.GoBack(); } break;
+            case "forward": if (core.CanGoForward) { historyNavigation = true; core.GoForward(); } break;
+            case "input":
+                var pending = chooser;
+                chooser = null;
+                if (pending is { } selection && selection.Navigation == navigation)
+                {
+                    var valid = request.Text is not null && await IsSingleInput(selection.Node) && selection.Navigation == navigation;
+                    await SetInput(selection.Node, valid ? [request.Text!] : []);
+                    if (!valid && request.Text is not null) return new Reply(false, "入力先が変更されました。");
+                }
+                else if (request.Text is not null) return new Reply(false, "ファイル入力の要求は終了しています。");
+                break;
+            case "arm-output":
+                armedDownload = request.Text;
+                finishedDownload = null;
+                downloadDeadline = DateTime.UtcNow.AddSeconds(20);
+                break;
+            case "take-link":
+                var target = externalLink;
+                externalLink = null;
+                return new Reply(target is not null, target);
+            case "take-output":
+                var completed = finishedDownload;
+                finishedDownload = null;
+                return new Reply(completed is not null, completed);
+            default: return new Reply(false);
+        }
+        return new Reply(true);
+    }
+}

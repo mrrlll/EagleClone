@@ -330,6 +330,7 @@ export function App() {
     try {
       if (handle && !(await handle.flush())) return;
       await invoke("open_viewer_window", { assetId: asset.id });
+      if (asset.kind === "html") return;
       setPreview((current) =>
         current?.id === asset.id && readerHandle.current === handle
           ? null

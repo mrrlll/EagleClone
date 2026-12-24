@@ -72,6 +72,7 @@ use commands::documents::*;
 use commands::pdf_bookmarks::*;
 use commands::pdf_html::*;
 use commands::pdf_readings::*;
+use commands::html::*;
 use commands::jobs::*;
 use commands::collections::*;
 use commands::sources::*;
@@ -170,13 +171,17 @@ fn main() {
         .on_window_event(|window, event| match event {
             // Plugin services run in hidden windows: the main window going away ends the app.
             tauri::WindowEvent::Destroyed => {
+                close_html_window(window.label());
                 window.state::<Arc<HtmlExports>>().discard_window(window.label());
                 if window.label() == "main" {
                     window.app_handle().exit(0);
                 }
             }
             // ✕ hides the main window to the tray; the tray menu quits.
-            tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => tray::on_close(window, api),
+            tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                close_html_window(window.label());
+                tray::on_close(window, api);
+            },
             tauri::WindowEvent::CloseRequested { api, .. } => plugin_runtime::on_close(window, api),
             _ => {}
         })
@@ -494,6 +499,8 @@ fn main() {
             duplicate_page,
             get_asset,
             open_viewer_window,
+            html_preview_available,
+            html_preview,
             asset_palette,
             plan_operation,
             execute_operation,

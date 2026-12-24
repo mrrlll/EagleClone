@@ -14,6 +14,7 @@ import { isVisualMedia } from "./readers";
 const FontReader = lazy(() => import("../viewer/FontReader"));
 const PdfReader = lazy(() => import("../viewer/pdf/PdfReader"));
 const DocumentReader = lazy(() => import("../documents/DocumentReader"));
+const HtmlReader = lazy(() => import("../viewer/HtmlReader"));
 const SheetView = lazy(() => import("../sheets/SheetView"));
 
 /**
@@ -88,7 +89,9 @@ export function ReaderPane({
           <div className="inline-pdf-loading">プレビューを準備しています…</div>
         }
       >
-        {viewer ? (
+        {asset.kind === "html" ? (
+          <HtmlReader key={asset.id} asset={asset} onClose={onCloseReader} />
+        ) : viewer ? (
           <PluginFrame
             key={asset.id}
             plugin={viewer.plugin}
@@ -139,7 +142,11 @@ export function ReaderPane({
             key={asset.id}
             asset={asset}
             onClose={
-              overlayOpen ? undefined : splitView ? onCloseReader : onClosePreview
+              overlayOpen
+                ? undefined
+                : splitView
+                  ? onCloseReader
+                  : onClosePreview
             }
           />
         )}

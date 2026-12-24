@@ -19,6 +19,7 @@ pub mod error;
 #[cfg(windows)]
 pub mod file_clipboard;
 pub mod fonts;
+pub mod html;
 mod formats;
 mod inbox;
 pub mod jobs;
@@ -65,6 +66,7 @@ pub enum MediaKind {
     Document,
     /// csv, tsv, xlsx (plugin)
     Sheet,
+    Html,
 }
 #[derive(Clone)]
 pub struct Catalog {
@@ -263,6 +265,8 @@ impl Catalog {
             !storage::is_recycle_path(&path),
             "ごみ箱内の画像は登録できません。先に復元してください"
         );
+        let needs_thumbnail = documents::needs_thumbnail(&path);
+        let render = render && needs_thumbnail;
         // Never wait for a decoder while holding metadata/file-operation locks.
         let decoder = if render {
             let Some(permit) = self
@@ -322,7 +326,11 @@ impl Catalog {
                 && row.get::<Option<String>, _>("identity") == identity
                 && !row.get::<String, _>("format").is_empty()
                 && row.get::<i64, _>("size") == metadata.len() as i64
-                && thumbnail.is_some_and(|t| Path::new(&t).exists())
+                && if needs_thumbnail {
+                    thumbnail.is_some_and(|t| Path::new(&t).exists())
+                } else {
+                    thumbnail.is_none() && row.get::<String, _>("format") == ext
+                }
             {
                 if row.get::<bool, _>("missing") {
                     sqlx::query("UPDATE assets SET missing=0 WHERE path=?")
@@ -382,6 +390,18 @@ impl Catalog {
             .bind(&actual_id)
             .execute(&self.db)
             .await?;
+        if !needs_thumbnail {
+            let mut tx = self.db.begin().await?;
+            sqlx::query("UPDATE assets SET thumbnail=NULL,width=0,height=0,duration_ms=NULL,video_codec=NULL WHERE id=?")
+                .bind(&actual_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM asset_colors WHERE asset_id=?")
+                .bind(&actual_id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+        }
         self.detect_path_reuse(&p, &actual_id).await?;
         drop(identity_guard);
         if !render {

@@ -40,6 +40,9 @@ impl JobManager {
         let mut visible = vec![];
         for id in &ids {
             if let Some((path, thumbnail)) = by_id.remove(id) {
+                if !crate::documents::needs_thumbnail(Path::new(&path)) {
+                    continue;
+                }
                 visible.push(PathBuf::from(&path));
                 if thumbnail.is_none_or(|p| !Path::new(&p).exists()) {
                     paths.push(PathBuf::from(path));
@@ -125,7 +128,10 @@ impl JobManager {
                             .fetch_optional(&self.catalog.db)
                             .await?
                     {
-                        paths.push(PathBuf::from(path));
+                        let path = PathBuf::from(path);
+                        if crate::documents::needs_thumbnail(&path) {
+                            paths.push(path);
+                        }
                     }
                 }
                 Some(ReferenceScope::new(paths))
@@ -268,7 +274,7 @@ impl JobManager {
                             .await?
                     {
                         let path = PathBuf::from(path);
-                        if !path.is_dir() {
+                        if crate::documents::needs_thumbnail(&path) && !path.is_dir() {
                             roots.push(path);
                         }
                     }
@@ -361,8 +367,9 @@ impl JobManager {
             }
         };
         drop(discovery_permit);
+        let thumbnail_count = files.iter().filter(|path| crate::documents::needs_thumbnail(path)).count();
         self.edit(id, |j| {
-            j.total = (files.len() * 2).min(u32::MAX as usize) as u32;
+            j.total = (files.len() + thumbnail_count).min(u32::MAX as usize) as u32;
             j.state = JobState::Indexing;
         });
         let mut scheduled = HashSet::new();
@@ -439,7 +446,7 @@ impl JobManager {
             }
         }
         self.edit(id, |j| j.state = JobState::Rendering);
-        let mut pending: VecDeque<_> = files.into();
+        let mut pending: VecDeque<_> = files.into_iter().filter(|path| crate::documents::needs_thumbnail(path)).collect();
         loop {
             while tasks.len() < 2 && !cancel.load(Ordering::Relaxed) {
                 let priority = self

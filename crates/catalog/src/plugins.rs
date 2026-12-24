@@ -404,6 +404,7 @@ pub fn read_manifest(dir: &Path, source: PluginSource) -> Result<PluginManifest>
             "formats の extensions が空です"
         );
         check_extensions("formats", &format.extensions)?;
+        ensure!(format.kind != MediaKind::Html && !format.extensions.iter().any(|ext| crate::documents::HTML.contains(&ext.as_str())), "HTML と HTM は専用ビューアーの形式です");
         if manifest.native.is_none() {
             // A format the app reads itself can only be given a viewer: its
             // files stay registered (and drawn by the app) either way.
@@ -854,7 +855,9 @@ impl Catalog {
     /// Takes the formats of the enabled plugins. Returns whether files of
     /// some format may now be registered that were skipped before, so the
     /// caller can rescan the sources.
-    pub async fn apply_plugin_formats(&self, formats: PluginFormats) -> Result<bool> {
+    pub async fn apply_plugin_formats(&self, mut formats: PluginFormats) -> Result<bool> {
+        formats.handlers.retain(|ext, handler| !crate::documents::HTML.contains(&ext.as_str()) && handler.kind != MediaKind::Html);
+        formats.hidden.retain(|ext| !crate::documents::HTML.contains(&ext.as_str()));
         let before = self.plugin_formats().clone();
         let mut tx = self.db.begin().await?;
         sqlx::query("DELETE FROM hidden_formats")

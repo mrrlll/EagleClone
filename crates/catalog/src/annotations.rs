@@ -179,6 +179,7 @@ fn validate(layer: &AnnotationLayer) -> Result<()> {
 impl Catalog {
     async fn annotation_source(&self, id: &str) -> Result<(String, std::fs::File)> {
         let path = self.validated_source(id).await?;
+        ensure!(!crate::documents::is_html(&path), "HTML に画像注釈は追加できません");
         ensure!(
             !crate::video::supported(&path)
                 && !path

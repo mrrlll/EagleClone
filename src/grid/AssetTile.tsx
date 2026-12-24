@@ -88,10 +88,13 @@ export const AssetTile = memo(function AssetTile({
           !["completed", "failed", "cancelled"].includes(job.state),
       )
     );
-  const thumbnail = asset.thumbnail
-    ? convertFileSrc(asset.thumbnail) + (retry ? "?retry=" + retry : "")
-    : null;
+  const html = asset.kind === "html";
+  const thumbnail =
+    !html && asset.thumbnail
+      ? convertFileSrc(asset.thumbnail) + (retry ? "?retry=" + retry : "")
+      : null;
   const failed =
+    !html &&
     !asset.missing &&
     !pendingRetry &&
     (thumbnail ? broken === thumbnail : thumbnailFailed);
@@ -176,7 +179,7 @@ export const AssetTile = memo(function AssetTile({
                 : (imageHeight ?? size),
           }}
         >
-          {format && !unlabelled.has(format) && (
+          {!html && format && !unlabelled.has(format) && (
             <span
               className="format-label"
               aria-label={`ファイル形式 ${format}`}
@@ -184,7 +187,11 @@ export const AssetTile = memo(function AssetTile({
               {format}
             </span>
           )}
-          {thumbnail && !failed && !asset.missing ? (
+          {html && !asset.missing ? (
+            <span className="thumbnail-state" aria-label="HTML">
+              <Icon name="html" />
+            </span>
+          ) : thumbnail && !failed && !asset.missing ? (
             <img
               className="thumbnail-still"
               loading="lazy"
@@ -210,10 +217,11 @@ export const AssetTile = memo(function AssetTile({
               {asset.missing ? <Icon name="missing" /> : failed ? "!" : "▧"}
             </span>
           )}
-          {hoverSession && (
+          {!html && hoverSession && (
             <HoverAnimation asset={asset} session={hoverSession} />
           )}
-          {view !== "list" &&
+          {!html &&
+            view !== "list" &&
             (matchLabels.length > 0 || asset.kind === "video") && (
               <div className="thumbnail-badges">
                 {matchLabels.length > 0 && (
@@ -256,18 +264,20 @@ export const AssetTile = memo(function AssetTile({
             ))}
           <span className="filename">{asset.name}</span>
         </span>
-        {view === "list" ? (
-          listColumns.map((column) => (
-            <ListCell
-              key={column.key}
-              column={column}
-              asset={asset}
-              format={format}
-            />
-          ))
-        ) : (
-          <small className="asset-dimensions">{dimensionsText(asset)}</small>
-        )}
+        {view === "list"
+          ? listColumns.map((column) => (
+              <ListCell
+                key={column.key}
+                column={column}
+                asset={asset}
+                format={format}
+              />
+            ))
+          : (!html || asset.missing) && (
+              <small className="asset-dimensions">
+                {dimensionsText(asset)}
+              </small>
+            )}
       </DraggableTile>
       {failed && !disabled && (
         <button

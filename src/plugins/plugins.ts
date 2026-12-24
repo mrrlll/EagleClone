@@ -189,7 +189,7 @@ export function pluginExtensions(plugins: PluginInfo[]) {
 
 /** The enabled plugin that shows this file in the main area, if any. */
 export function pluginViewer(plugins: PluginInfo[], asset: Asset | null) {
-  if (!asset) return null;
+  if (!asset || asset.kind === "html") return null;
   const ext = extensionOf(asset.path);
   for (const plugin of plugins) {
     const format = plugin.manifest.formats.find(
@@ -208,7 +208,7 @@ export function inspectorPlugins(
 ) {
   return plugins.filter((p) => {
     const panel = p.manifest.inspector;
-    if (!panel || count === 0) return false;
+    if (!panel || count === 0 || asset?.kind === "html") return false;
     if (count > 1) return panel.multiSelect;
     return (
       panel.formats.length === 0 ||

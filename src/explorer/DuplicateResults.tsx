@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { queryKeys } from "../queryKeys";
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -115,15 +116,19 @@ export function DuplicateResults({
                     title={asset.path}
                   >
                     <div className="duplicate-thumb">
-                      {asset.thumbnail && (
-                        <img
-                          src={convertFileSrc(asset.thumbnail)}
-                          alt=""
-                          loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.style.visibility = "hidden";
-                          }}
-                        />
+                      {asset.kind === "html" ? (
+                        <Icon name="html" />
+                      ) : (
+                        asset.thumbnail && (
+                          <img
+                            src={convertFileSrc(asset.thumbnail)}
+                            alt=""
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.style.visibility = "hidden";
+                            }}
+                          />
+                        )
                       )}
                     </div>
                     <div className="duplicate-item-info">

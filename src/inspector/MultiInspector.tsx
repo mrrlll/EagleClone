@@ -161,7 +161,9 @@ export function MultiInspector({
       <div className="selection-contact-sheet">
         {samples.data?.map((asset) => (
           <div key={asset.id}>
-            {asset.thumbnail ? (
+            {asset.kind === "html" ? (
+              <Icon name="html" />
+            ) : asset.thumbnail ? (
               <img src={convertFileSrc(asset.thumbnail)} alt={asset.name} />
             ) : (
               <Icon name="library" />

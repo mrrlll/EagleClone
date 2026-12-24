@@ -223,7 +223,10 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
     const shownSettings: ListColumnSettings | undefined = draftWidth
       ? {
           ...listSettings,
-          widths: { ...listSettings?.widths, [draftWidth.key]: draftWidth.width },
+          widths: {
+            ...listSettings?.widths,
+            [draftWidth.key]: draftWidth.width,
+          },
         }
       : listSettings;
     const listMinWidth =
@@ -289,21 +292,26 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
         ? masonry.cells.filter(
             (cell) =>
               cell.top + scrollMargin + cell.height >= virtualRows[0].start &&
-              cell.top + scrollMargin <= virtualRows[virtualRows.length - 1].end,
+              cell.top + scrollMargin <=
+                virtualRows[virtualRows.length - 1].end,
           )
         : [];
-    const visible = masonry
-      ? masonryCells.map((cell) => items[cell.index])
-      : virtualRows.flatMap((row) =>
-          items.slice(row.index * columns, (row.index + 1) * columns),
-        );
+    const visible = (
+      masonry
+        ? masonryCells.map((cell) => items[cell.index])
+        : virtualRows.flatMap((row) =>
+            items.slice(row.index * columns, (row.index + 1) * columns),
+          )
+    )
+      .filter((asset) => asset.kind !== "html")
+      .slice(0, 256);
     const signature = visible
       .map((asset) => `${asset.id}:${asset.thumbnail}`)
       .join(",");
     useEffect(() => {
       const timer = setTimeout(() => {
         invoke("prioritize_assets", {
-          ids: visible.map((asset) => asset.id).slice(0, 256),
+          ids: visible.map((asset) => asset.id),
         }).catch((error) => onError(String(error)));
       }, 100);
       return () => clearTimeout(timer);

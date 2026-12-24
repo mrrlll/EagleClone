@@ -107,6 +107,30 @@ PDFの詳細表示は原本を範囲読み込みするPDF.jsを使用し、テ�
 
 PSDは合成画像を表示します。レイヤー編集には対応しません。PSDとAVIFの情報取得・画像生成にはPATH上のffmpegとffprobeが必要で、ICOはアプリ内の画像処理を使います。PSD・AVIFの詳細画像も長辺4096pxまでに制限します。PDF・PSD・AVIFは512MiB以下のファイルが対象です。ブラウザー収集もAVIF・ICO・PSDの保存名に対応します。
 
+## HTML ファイル
+
+登録済みのフォルダを再走査すると、`.html` と `.htm` がファイル名と HTML アイコンで表示されます。拡張子の大文字・小文字は問いません。「タイプ → HTML」で両方を絞り込めます。選択や一覧表示では本文を読み込まず、サムネイルも生成しません。
+
+隔離ビューアーは公開前の検証中です。通常ビルドでは HTML を選択・登録できます。内蔵ビューアーでの JavaScript 実行は Windows の検証ビルドでのみ利用できます。実行する作品を明示的に開き、必要な相対素材だけを「素材を追加」で選びます。「素材許可を取消」で公開を取り消せます。選択した入力ファイルの内容は作品が保存できるため、渡すファイルを確認してください。初期状態では終了時に作品データを破棄します。「次回もデータを保持」を選択すると作品単位で保存でき、閉じた後の「作品データと許可を消去」で削除できます。
+
+HTML を既定のアプリで開く場合は確認画面が出ます。外部アプリには EagleClone 内の隔離が適用されません。
+
+### HTML 隔離ビューアーを検証する
+
+Windows x64 と .NET 10 Desktop Runtime が必要です。WebDriver の準備は下記の実アプリ試験と共通です。PowerShell の環境変数には検証用の出力先を指定します。
+
+```powershell
+$hostBuild = Join-Path (Get-Location).Path 'target/html-host'
+dotnet build src-tauri/html-host/HtmlHost.csproj -o $hostBuild -p:BaseIntermediateOutputPath="$hostBuild/obj/"
+$env:EAGLECLONE_HTML_HOST_BUILD = $hostBuild
+bun run build
+cargo build --locked -p eagleclone --features "html-viewer-test,tauri/custom-protocol"
+$env:EAGLECLONE_TEST_HTML_RUN = '1'
+node tests/html-viewer.e2e.mjs
+```
+
+E2E は合成ファイルと専用ライブラリを使用します。合成大容量試料を追加するときは `EAGLECLONE_TEST_HTML_LARGE` を設定します。実クリップボードとネイティブ入力ダイアログの試験は、専用デスクトップで `EAGLECLONE_TEST_HTML_CLIPBOARD=1` と `EAGLECLONE_TEST_HTML_NATIVE_IO=1` を設定します。公開には、別端末と DNS を含む閉域試験でゲスト由来の通信がないことを確認する必要があります。
+
 ## Chrome／Edgeから収集する
 
 アプリ左上の ≡ メニュー →「環境設定…」→「ブラウザー収集」から「Chrome／Edgeとの連携を設定」を選び、表示された拡張フォルダをブラウザーの拡張機能画面で読み込みます。セットアップでインストールした場合も、展開したファイルを直接実行する場合も、同じ手順で連携できます。詳しくは[導入・解除と保存の仕組み](docs/BROWSER_COLLECTOR.md)を参照してください。

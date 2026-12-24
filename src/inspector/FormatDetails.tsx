@@ -144,7 +144,7 @@ export function FormatDetails({
   const supported =
     asset.kind !== "image" ||
     ["PDF", "GIF", "APNG", "WEBP"].includes(extension);
-  if (!supported || asset.missing) return null;
+  if (!supported || asset.kind === "html" || asset.missing) return null;
   return (
     <InspectorSection
       id="format"

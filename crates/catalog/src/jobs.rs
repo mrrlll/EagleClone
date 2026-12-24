@@ -396,6 +396,7 @@ pub fn supported(path: &Path) -> bool {
         || crate::fonts::supported(path)
         || crate::video::supported(path)
         || crate::documents::is_text(path)
+        || crate::documents::is_html(path)
         || crate::documents::is_sheet(path)
         || path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             [

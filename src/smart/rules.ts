@@ -162,6 +162,7 @@ export const fields: { id: FieldId; label: string; ops: [string, string][] }[] =
   ];
 
 export const kindLabels: Record<MediaKind, string> = {
+  html: "HTML",
   image: "画像",
   video: "動画",
   audio: "音声",

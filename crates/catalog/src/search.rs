@@ -339,6 +339,7 @@ fn predicate_with_color(
                     crate::MediaKind::Font => (fonts.to_vec(), false),
                     crate::MediaKind::Document => (crate::documents::TEXT.to_vec(), false),
                     crate::MediaKind::Sheet => (crate::documents::SHEETS.to_vec(), false),
+                    crate::MediaKind::Html => (crate::documents::HTML.to_vec(), false),
                     crate::MediaKind::Image => (
                         [
                             crate::video::EXTENSIONS,
@@ -346,6 +347,7 @@ fn predicate_with_color(
                             fonts,
                             crate::documents::TEXT,
                             crate::documents::SHEETS,
+                            crate::documents::HTML,
                         ]
                         .concat(),
                         true,
@@ -440,8 +442,8 @@ fn predicate_with_color(
             ensure!(*min >= 0 && min <= max, "数値範囲が正しくありません");
             q.push(match f {
                 Filter::Rating { .. } => "a.rating",
-                Filter::Width { .. } => "a.width",
-                _ => "a.height",
+                Filter::Width { .. } => "(CASE WHEN a.format IN ('html','htm') THEN -1 ELSE a.width END)",
+                _ => "(CASE WHEN a.format IN ('html','htm') THEN -1 ELSE a.height END)",
             })
             .push(" BETWEEN ")
             .push_bind(*min)
@@ -869,6 +871,7 @@ impl Catalog {
 pub(crate) fn asset_from_row(r: &sqlx::sqlite::SqliteRow) -> Asset {
     let path: String = r.get("path");
     let kind = crate::documents::kind_of(std::path::Path::new(&path));
+    let html = kind == crate::MediaKind::Html;
     Asset {
         id: r.get("id"),
         path,
@@ -876,13 +879,13 @@ pub(crate) fn asset_from_row(r: &sqlx::sqlite::SqliteRow) -> Asset {
         tags: r.get("tags"),
         note: r.get("note"),
         rating: r.get("rating"),
-        width: r.get("width"),
-        height: r.get("height"),
+        width: if html { 0 } else { r.get("width") },
+        height: if html { 0 } else { r.get("height") },
         size: r.get("size"),
         missing: r.get("missing"),
-        thumbnail: r.get("thumbnail"),
+        thumbnail: if html { None } else { r.get("thumbnail") },
         kind,
-        duration_ms: r.get("duration_ms"),
+        duration_ms: if html { None } else { r.get("duration_ms") },
         indexed_ms: r.try_get("indexed_ms").unwrap_or(0.),
         modified_ms: r.try_get("modified_ms").unwrap_or(0.),
         used_ms: r.try_get("used_ms").unwrap_or(None),

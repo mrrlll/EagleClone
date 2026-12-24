@@ -61,6 +61,14 @@ pub(super) fn require_safe_path(path: &Path, blocked: &Path, source: bool) -> Re
         }
     }
     let canonical = fs::canonicalize(path)?;
+    let plain = |value: &Path| {
+        let value = value.to_string_lossy();
+        value.strip_prefix(r"\\?\").unwrap_or(&value).to_owned()
+    };
+    ensure!(
+        plain(&canonical).eq_ignore_ascii_case(&plain(path)),
+        "選択した場所とファイルの最終位置が一致しません"
+    );
     ensure!(
         !canonical.starts_with(blocked),
         "アプリの管理領域は選択できません"

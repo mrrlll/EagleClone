@@ -47,10 +47,14 @@ pub(crate) fn retry_job(jobs: State<'_, Arc<JobManager>>, id: String) -> Result<
     Ok(jobs.retry(&id)?)
 }
 #[tauri::command]
-pub(crate) fn retry_asset_thumbnail(
+pub(crate) async fn retry_asset_thumbnail(
     jobs: State<'_, Arc<JobManager>>,
+    cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<String, AppError> {
+    if cat.asset(&id).await?.kind == catalog::MediaKind::Html {
+        return Err(command_error(anyhow::anyhow!("HTML のサムネイルは生成しません")));
+    }
     Ok(jobs.submit(JobRequest::Refresh { ids: vec![id] })?)
 }
 #[tauri::command]

@@ -7,7 +7,7 @@ internal record Resource(string Key, string Mime, long Handle, long Length);
 internal record Start(string Origin, string Entry, string Profile, Resource[] Resources);
 internal record Request(string Op, string? Text = null, double Number = 0, long Window = 0,
     int X = 0, int Y = 0, int Width = 0, int Height = 0);
-internal record Reply(bool Ok, string? Text = null, long Window = 0, int Matches = 0, string? Event = null);
+internal record Reply(bool Ok, string? Text = null, long Window = 0, int Matches = 0, string? Event = null, object? Metrics = null);
 
 internal static class Protocol
 {

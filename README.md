@@ -129,7 +129,7 @@ $env:EAGLECLONE_TEST_HTML_RUN = '1'
 node tests/html-viewer.e2e.mjs
 ```
 
-E2E は合成ファイルと専用ライブラリを使用します。合成大容量試料を追加するときは `EAGLECLONE_TEST_HTML_LARGE` を設定します。実クリップボードとネイティブ入力ダイアログの試験は、専用デスクトップで `EAGLECLONE_TEST_HTML_CLIPBOARD=1` と `EAGLECLONE_TEST_HTML_NATIVE_IO=1` を設定します。公開には、別端末と DNS を含む閉域試験でゲスト由来の通信がないことを確認する必要があります。
+E2E は合成ファイルと専用ライブラリを使用します。大容量試料は `python tests/support/html-large-fixture.py <試験フォルダ>` で生成し、`EAGLECLONE_TEST_HTML_LARGE` に出力された sample.html を指定します。実クリップボードとネイティブ入力ダイアログの試験は、専用デスクトップで `EAGLECLONE_TEST_HTML_CLIPBOARD=1` と `EAGLECLONE_TEST_HTML_NATIVE_IO=1` を設定します。公開には、別端末と DNS を含む閉域試験でゲスト由来の通信がないことを確認する必要があります。
 
 ## Chrome／Edgeから収集する
 

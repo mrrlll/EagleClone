@@ -134,6 +134,9 @@ impl JobManager {
                         }
                     }
                 }
+                if paths.is_empty() && !ids.is_empty() {
+                    return Ok(());
+                }
                 Some(ReferenceScope::new(paths))
             }
             JobRequest::Duplicates => unreachable!(),

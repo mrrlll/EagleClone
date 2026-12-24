@@ -59,6 +59,7 @@ internal static class Broker
                     Native.GetWindowThreadProcessId((nint)opened.Window, out var owner);
                     if (owner != isolation.ProcessId) throw new IOException();
                     var childWindow = (nint)opened.Window;
+                    string? currentOutput = null;
                     await Protocol.Send(replies, new Reply(true));
                     while (await Protocol.Read<Request>(commands) is { } request)
                     {
@@ -73,12 +74,18 @@ internal static class Broker
                                 reply = await SupplyFile(request, input, guestInput, guestOutput);
                                 break;
                             case "arm-output":
-                                foreach (var file in Directory.EnumerateFiles(output)) File.Delete(file);
-                                await Protocol.Send(guestInput, new Request("arm-output", output));
+                                var nextOutput = Directory.CreateDirectory(Path.Combine(output, Guid.NewGuid().ToString("N"))).FullName;
+                                await Protocol.Send(guestInput, new Request("arm-output", nextOutput));
                                 reply = await ReadGuest(guestOutput);
+                                if (reply.Ok)
+                                {
+                                    if (currentOutput is not null) Directory.Delete(currentOutput, recursive: true);
+                                    currentOutput = nextOutput;
+                                }
+                                else Directory.Delete(nextOutput);
                                 break;
                             case "save-output":
-                                reply = await SaveOutput(request, output, guestInput, guestOutput);
+                                reply = await SaveOutput(request, currentOutput ?? throw new IOException(), guestInput, guestOutput);
                                 break;
     #if DEBUG
                             case "snapshot":
@@ -99,6 +106,8 @@ internal static class Broker
                             case "measure":
                             case "test-copy":
                             case "test-input":
+                            case "test-output":
+                            case "test-output-status":
     #endif
                             case "status":
                             case "find":

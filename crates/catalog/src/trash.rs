@@ -70,22 +70,25 @@ impl Catalog {
     /// Permanently removes everything in the trash from the library.
     pub async fn empty_trash(&self) -> Result<u32> {
         let _guard = self.mutation_gate.write().await;
-        let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM assets WHERE deleted_ms IS NOT NULL AND purged=0",
-        )
-        .fetch_all(&self.db)
-        .await?;
+        let ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM assets WHERE deleted_ms IS NOT NULL AND purged=0")
+                .fetch_all(&self.db)
+                .await?;
         self.purge(&ids).await
     }
     async fn purge(&self, ids: &[String]) -> Result<u32> {
         let mut changed = 0;
+        let mut purged = Vec::new();
         let mut tx = self.db.begin().await?;
         for chunk in ids.chunks(500) {
             let mut q = QueryBuilder::new(
                 "UPDATE assets SET purged=1,tags='',note='',rating=0,search='' WHERE deleted_ms IS NOT NULL AND purged=0 AND",
             );
             bind_ids(&mut q, chunk);
-            changed += q.build().execute(&mut *tx).await?.rows_affected();
+            q.push(" RETURNING id");
+            let removed = q.build_query_scalar::<String>().fetch_all(&mut *tx).await?;
+            changed += removed.len() as u64;
+            purged.extend(removed);
             let mut q = QueryBuilder::new(
                 "DELETE FROM collection_assets WHERE asset_id IN (SELECT id FROM assets WHERE purged=1 AND",
             );
@@ -94,6 +97,9 @@ impl Catalog {
             q.build().execute(&mut *tx).await?;
         }
         tx.commit().await?;
+        for id in purged {
+            self.remove_html_data(&id).await;
+        }
         Ok(changed as u32)
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Principal;
 using System.Text;
@@ -15,7 +16,7 @@ internal sealed class Guest : Form
         "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n" +
         "Permissions-Policy: camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=(), display-capture=()\r\n" +
         "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-        "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self'; " +
+        "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' blob:; " +
         "worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
 
     private readonly StreamReader commands;
@@ -41,6 +42,11 @@ internal sealed class Guest : Form
     private DateTime downloadDeadline;
     private string? finishedDownload;
     private string? externalLink;
+    private bool copyingOutput;
+    private bool outputFailed;
+#if DEBUG
+    private string? downloadProbe;
+#endif
 
     internal Guest(StreamReader commands, StreamWriter replies)
     {
@@ -195,6 +201,17 @@ internal sealed class Guest : Form
             catch { Close(); }
         };
 
+        await core.AddScriptToExecuteOnDocumentCreatedAsync("""
+            (() => {
+                for (let target = window; target; target = Object.getPrototypeOf(target)) {
+                    const descriptor = Object.getOwnPropertyDescriptor(target, "print");
+                    if (descriptor?.configurable)
+                        Object.defineProperty(target, "print", {
+                            value: () => undefined, writable: false, configurable: false
+                        });
+                }
+            })();
+            """);
         await Cdp("Page.enable", new { enableFileChooserOpenedEvent = true });
         await Cdp("DOM.enable", new { });
         await Cdp("Page.setInterceptFileChooserDialog", new { enabled = true });
@@ -378,29 +395,98 @@ internal sealed class Guest : Form
         return true;
     }
 
-    private void HandleDownload(CoreWebView2DownloadStartingEventArgs e)
+    private async void HandleDownload(CoreWebView2DownloadStartingEventArgs e)
     {
+        // Chromium's download writer can be denied by AppContainer. Always
+        // cancel that write. Only an armed same-work Blob may be copied by
+        // the isolated host into its own output directory.
         var directory = armedDownload;
         armedDownload = null;
         var operation = e.DownloadOperation;
         var extension = Path.GetExtension(e.ResultFilePath).ToLowerInvariant();
         const ulong limit = 32 * 1024 * 1024;
-        if (directory is null || DateTime.UtcNow > downloadDeadline ||
-            !operation.Uri.StartsWith("blob:" + origin, StringComparison.Ordinal) ||
+        var uri = operation.Uri;
+        var bytes = operation.TotalBytesToReceive;
+        e.Cancel = e.Handled = true;
+        if (directory is null || DateTime.UtcNow > downloadDeadline || copyingOutput ||
+            !uri.StartsWith("blob:" + origin, StringComparison.Ordinal) ||
             extension is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".txt" or ".json" or ".csv") ||
-            operation.TotalBytesToReceive is null || operation.TotalBytesToReceive > limit)
-        {
-            e.Cancel = e.Handled = true;
+            bytes is null || bytes > limit || frameId is null)
             return;
-        }
+
+        copyingOutput = true;
+        var sequence = navigation;
         var target = Path.Combine(directory, "output" + extension);
-        e.ResultFilePath = target;
-        e.Handled = true;
-        operation.BytesReceivedChanged += (_, _) => { if (operation.BytesReceived > (long)limit) operation.Cancel(); };
-        operation.StateChanged += (_, _) =>
+        var complete = false;
+        try
         {
-            if (operation.State == CoreWebView2DownloadState.Completed) finishedDownload = target;
-        };
+            using var world = JsonDocument.Parse(await Cdp("Page.createIsolatedWorld",
+                new { frameId, worldName = "EagleCloneOutput" }));
+            var context = world.RootElement.GetProperty("executionContextId").GetInt32();
+            var source = JsonSerializer.Serialize(uri);
+            await EvaluateBlob(context, $$"""
+                (async () => {
+                    const response = await fetch({{source}}, {credentials:"omit"});
+                    if (!response.ok || !response.body) throw new Error();
+                    globalThis.eagleOutput = response.body.getReader({mode:"byob"});
+                })()
+                """);
+            var written = 0UL;
+            await using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                while (!stopping && sequence == navigation)
+                {
+                    using var response = JsonDocument.Parse(await EvaluateBlob(context, """
+                        (async () => {
+                            const {value, done} = await globalThis.eagleOutput.read(new Uint8Array(65536));
+                            if (done) return null;
+                            if (value.length > 262144) throw new Error();
+                            let binary = "";
+                            for (const byte of value) binary += String.fromCharCode(byte);
+                            return btoa(binary);
+                        })()
+                        """));
+                    var value = response.RootElement.GetProperty("result").GetProperty("value");
+                    if (value.ValueKind == JsonValueKind.Null) break;
+                    var block = Convert.FromBase64String(value.GetString() ?? throw new IOException());
+                    written += (ulong)block.Length;
+                    if (written > bytes || written > limit) throw new IOException();
+                    await output.WriteAsync(block);
+                }
+            }
+            if (!stopping && sequence == navigation && written == bytes)
+            {
+                finishedDownload = target;
+                complete = true;
+            }
+        }
+        catch (Exception error)
+        {
+#if DEBUG
+            downloadProbe = error.GetType().Name + " " + error.Message;
+#endif
+            outputFailed = true;
+        }
+        finally
+        {
+            if (!complete)
+            {
+                try { File.Delete(target); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            copyingOutput = false;
+        }
+    }
+
+    private async Task<string> EvaluateBlob(int contextId, string expression)
+    {
+        var json = await Cdp("Runtime.evaluate",
+            new { contextId, expression, awaitPromise = true, returnByValue = true }).WaitAsync(TimeSpan.FromSeconds(5));
+        using var reply = JsonDocument.Parse(json);
+        if (reply.RootElement.TryGetProperty("exceptionDetails", out _))
+            throw new IOException("Blob の読み取りに失敗しました。");
+        return json;
     }
 
     private async Task<Reply> Dispatch(Request request)
@@ -408,6 +494,7 @@ internal sealed class Guest : Form
         switch (request.Op)
         {
             case "status":
+                if (outputFailed) { outputFailed = false; return new Reply(true, Event: "output-failed"); }
                 if (accelerator is { } key)
                 {
                     accelerator = null;
@@ -417,14 +504,32 @@ internal sealed class Guest : Form
                     Event: chooser is not null ? "input" : finishedDownload is not null ? "output:" + Path.GetExtension(finishedDownload).TrimStart('.') : externalLink is not null ? "external-link" : null);
 #if DEBUG
             case "measure":
-                return new Reply(true, await core.ExecuteScriptAsync("""
+                var timings = await core.ExecuteScriptAsync("""
                     JSON.stringify({navigation:performance.getEntriesByType('navigation')[0]?.domComplete,
                         paint:performance.getEntriesByName('first-contentful-paint')[0]?.startTime})
-                    """));
+                    """);
+                var peaks = new Dictionary<string, long>();
+                using (var host = Process.GetCurrentProcess()) peaks["Host"] = host.PeakWorkingSet64;
+                foreach (var info in environment.GetProcessInfos())
+                {
+                    try
+                    {
+                        using var process = Process.GetProcessById(info.ProcessId);
+                        var processKind = info.Kind.ToString();
+                        peaks[processKind] = Math.Max(peaks.GetValueOrDefault(processKind), process.PeakWorkingSet64);
+                    }
+                    catch (ArgumentException) { }
+                }
+                return new Reply(true, timings, Metrics: peaks);
             case "snapshot":
                 await using (var image = new FileStream(request.Text!, FileMode.CreateNew))
                     await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
                 break;
+            case "test-output":
+                await Cdp("Runtime.evaluate", new { expression = "document.querySelector('#probe-output').click()", userGesture = true });
+                break;
+            case "test-output-status":
+                return new Reply(true, downloadProbe);
             case "test-input":
                 await Cdp("Runtime.evaluate", new {
                     expression = request.Text == "folder"
@@ -468,6 +573,7 @@ internal sealed class Guest : Form
                 else if (request.Text is not null) return new Reply(false, "ファイル入力の要求は終了しています。");
                 break;
             case "arm-output":
+                if (copyingOutput) return new Reply(false, "生成物を受け取っています。");
                 armedDownload = request.Text;
                 finishedDownload = null;
                 downloadDeadline = DateTime.UtcNow.AddSeconds(20);

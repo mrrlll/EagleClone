@@ -38,7 +38,7 @@ await withApp(
           join(folder, "作品.HTML"),
           Buffer.from(`<!doctype html><meta charset="utf-8">
         <h1>${needle}</h1><p id="state">js pending</p><p id="network"></p>
-        <input type=file id="probe-file"><input type=file webkitdirectory id="probe-directory"><p id="picked"></p>
+        <input type=file id="probe-file"><input type=file webkitdirectory id="probe-directory"><p id="picked"></p><button id="probe-output">Output</button>
         <script type=module src="./allow.mjs"></script>
         <script>document.querySelector("#state").textContent =
           isSecureContext || typeof showDirectoryPicker !== "undefined" ||
@@ -52,6 +52,11 @@ await withApp(
           } catch { document.querySelector("#network").textContent = "Loopback probe unavailable"; }
           document.querySelector("#probe-file").onchange = async event => {
             document.querySelector("#picked").textContent = await event.target.files[0]?.text();
+          };
+          document.querySelector("#probe-output").onclick = () => {
+            const object = URL.createObjectURL(new Blob(["Generated synthetic output"], {type:"text/plain"}));
+            Object.assign(document.createElement("a"), {href:object, download:"generated.txt"}).click();
+            setTimeout(() => URL.revokeObjectURL(object), 30000);
           };
         </script>`),
         ],
@@ -104,6 +109,29 @@ await withApp(
         `.tile[data-asset-id="${response.items.find((item) => item.name === name).id}"]`,
       );
     const tile = assetTile("作品.HTML");
+    async function searchFor(term, count) {
+      const field = browser.$('input[aria-label="作品内を検索"]');
+      if (!(await field.isExisting())) await browser.$("button=検索").click();
+      await field.setValue(term);
+      await browser.$(".html-reader form button[type=submit]").click();
+      await browser.waitUntil(
+        async () =>
+          (await browser.$(".html-reader form [role=status]").getText()) ===
+          count,
+      );
+    }
+    const nativeDialog = (...args) =>
+      promisify(execFile)(
+        "pwsh.exe",
+        [
+          "-NoProfile",
+          "-File",
+          join(import.meta.dirname, "support", "html-native-dialog.ps1"),
+          ...args,
+        ],
+        { windowsHide: true, timeout: 25_000 },
+      );
+    const materials = process.env.EAGLECLONE_TEST_HTML_MATERIALS === "1";
     const count = async () =>
       (await readdir(join(app.data, "html-works")).catch(() => [])).filter(
         (name) => name.startsWith("session-"),
@@ -139,18 +167,23 @@ await withApp(
         );
         await operation("作品.HTML", "test-input", { text: "single" });
         await browser.$("button=入力ファイルを1件選ぶ").waitForDisplayed();
-        const dialog = promisify(execFile)(
-          "pwsh.exe",
-          [
-            "-NoProfile",
-            "-File",
-            join(import.meta.dirname, "support", "html-native-dialog.ps1"),
-            "-Title",
-            "作品に渡すファイルを1件選択",
-            "-Fixture",
-            join(app.originals, "synthetic-input.txt"),
-          ],
-          { windowsHide: true, timeout: 25_000 },
+        const choose = (title, fixture) =>
+          promisify(execFile)(
+            "pwsh.exe",
+            [
+              "-NoProfile",
+              "-File",
+              join(import.meta.dirname, "support", "html-native-dialog.ps1"),
+              "-Title",
+              title,
+              "-Fixture",
+              fixture,
+            ],
+            { windowsHide: true, timeout: 25_000 },
+          );
+        const dialog = choose(
+          "作品に渡すファイルを1件選択",
+          join(app.originals, "synthetic-input.txt"),
         );
         await browser.execute(() =>
           [...document.querySelectorAll("button")]
@@ -167,6 +200,51 @@ await withApp(
             (await browser.$(".html-reader form [role=status]").getText()) ===
             "1件",
         );
+        const file = join(app.run, "synthetic-output.txt");
+        await browser.$("button=次の保存を許可").click();
+        await operation("作品.HTML", "test-output");
+        await browser.$("button=生成物を保存").waitForDisplayed();
+        const save = choose("生成物を新しいファイルに保存", file);
+        await browser.execute(() =>
+          [...document.querySelectorAll("button")]
+            .find((button) => button.textContent === "生成物を保存")
+            .click(),
+        );
+        await save;
+        await wait(
+          async () =>
+            (await readFile(file, "utf8").catch(() => "")) ===
+            "Generated synthetic output",
+        );
+        app.check(
+          "Native single-file selection, folder denial, and confirmed Blob save",
+        );
+      }
+      if (materials) {
+        await searchFor("Approved module 73", "0件");
+        await browser.$(".html-reader-toolbar label").click();
+        const files = nativeDialog(
+          "-Title",
+          "作品に公開する素材だけを選択",
+          "-Fixture",
+          join(app.originals, "allow.mjs"),
+        );
+        const approval = nativeDialog(
+          "-Title",
+          "作品の公開範囲を確認",
+          "-Confirm",
+        );
+        await browser.execute(() =>
+          [...document.querySelectorAll("button")]
+            .find((button) => button.textContent === "素材を追加")
+            .click(),
+        );
+        await files;
+        await approval;
+        await browser
+          .$("button=素材を追加")
+          .waitForEnabled({ timeout: 45_000 });
+        await searchFor("Approved module 73", "1件");
       }
       await browser.$('[aria-label="4ペインに切り替える"]').click();
       await browser.$(".folder-view").waitForDisplayed();
@@ -190,6 +268,34 @@ await withApp(
       await browser.$('[aria-label="HTML を閉じる"]').click();
       await browser.switchToWindow(main);
       await wait(async () => (await count()) === 0);
+      if (materials) {
+        await assetTile("作品.HTML").doubleClick();
+        await browser.$("button=HTML を実行").click();
+        await browser
+          .$(".html-reader-surface")
+          .waitForDisplayed({ timeout: 60_000 });
+        await searchFor("Approved module 73", "1件");
+        const revocation = nativeDialog(
+          "-Title",
+          "作品の公開範囲を確認",
+          "-Confirm",
+        );
+        await browser.execute(() =>
+          [...document.querySelectorAll("button")]
+            .find((button) => button.textContent === "素材許可を取消")
+            .click(),
+        );
+        await revocation;
+        await browser
+          .$("button=素材許可を取消")
+          .waitForEnabled({ timeout: 45_000 });
+        await searchFor("Approved module 73", "0件");
+        await browser.$('[aria-label="HTML を閉じる"]').click();
+        await wait(async () => (await count()) === 0);
+        app.check(
+          "Relative JavaScript needs approval, can be remembered, and is refused again after revocation",
+        );
+      }
       const next = assetTile("資料.HtM");
       await next.doubleClick();
       const started = performance.now();
@@ -209,6 +315,7 @@ await withApp(
       const timing = {
         openAndFindMs: Math.round(performance.now() - started),
         guest: JSON.parse(JSON.parse(metrics.text)),
+        peakWorkingSet: metrics.metrics,
       };
       await writeFile(
         join(app.run, "html-timing.json"),
@@ -224,6 +331,34 @@ await withApp(
       }
       await browser.$('[aria-label="HTML を閉じる"]').click();
       await wait(async () => (await count()) === 0);
+      if (process.env.EAGLECLONE_TEST_HTML_REPEATS === "1") {
+        const samples = [];
+        for (let attempt = 0; attempt < 10; ++attempt) {
+          await assetTile("資料.HtM").doubleClick();
+          const opening = performance.now();
+          await browser.$("button=HTML を実行").click();
+          await browser
+            .$(".html-reader-surface")
+            .waitForDisplayed({ timeout: 60_000 });
+          const measurement = await operation("資料.HtM", "measure");
+          const openMs = Math.round(performance.now() - opening);
+          const closing = performance.now();
+          await browser.$('[aria-label="HTML を閉じる"]').click();
+          await wait(async () => (await count()) === 0);
+          samples.push({
+            openMs,
+            closeMs: Math.round(performance.now() - closing),
+            peakWorkingSet: measurement.metrics,
+          });
+        }
+        await writeFile(
+          join(app.run, "html-repeat.json"),
+          JSON.stringify(samples, null, 2),
+        );
+        app.check(
+          "Ten large-work sessions opened and their temporary directories were removed",
+        );
+      }
       assert.equal(received, 0);
       app.check(
         "Sandboxed work: renders and finds script output, moves through the panes and viewer, then closes both sessions",

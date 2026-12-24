@@ -221,6 +221,7 @@ async fn start(
     selected: Option<Vec<PathBuf>>,
     keep: Option<bool>,
     remember: bool,
+    inherit_data: bool,
 ) -> Result<Session> {
     let workspace = catalog.directory.join("html-works");
     let prefs = workspace.join(id.to_string());
@@ -229,7 +230,7 @@ async fn start(
         .ok()
         .filter(|data| data.len() < 2_000_000)
         .and_then(|data| serde_json::from_slice(&data).ok());
-    let mut keep = keep.unwrap_or_else(|| approved.as_ref().is_some_and(|p| p.profile.is_some()));
+    let keep = keep.unwrap_or_else(|| approved.as_ref().is_some_and(|p| p.profile.is_some()));
     let explicit = selected.is_some();
     let mut paths = selected.unwrap_or_else(|| {
         approved
@@ -257,9 +258,6 @@ async fn start(
         files.truncate(1);
         version = keep.then(|| resources::fingerprint(&files)).transpose()?;
     }
-    if !matches && !explicit && approved.is_some() {
-        keep = false;
-    }
 
     let root = common_root(&entry, &files)?;
     let mut table = Vec::with_capacity(files.len());
@@ -277,7 +275,7 @@ async fn start(
     let profile_id = keep.then(|| {
         approved
             .as_ref()
-            .filter(|_| matches)
+            .filter(|_| matches || inherit_data)
             .and_then(|p| p.profile)
             .unwrap_or_else(Uuid::new_v4)
     });
@@ -297,6 +295,8 @@ async fn start(
         &files,
     )
     .await?;
+    let remember = remember
+        || (!explicit && matches && approved.as_ref().is_some_and(|p| !p.paths.is_empty()));
     if remember || keep || explicit {
         fs::create_dir_all(&prefs)?;
         let state = Preference {
@@ -428,9 +428,22 @@ pub(super) async fn control(
             let old_owner = std::mem::replace(&mut session.owner, window.label().into());
             session.token = Uuid::new_v4();
             if old_owner != session.owner {
-                let _ = window.emit_to(old_owner, "html-moved", &asset_id);
+                let _ = window.emit_to(
+                    old_owner.as_str(),
+                    "html-moved",
+                    json!({"assetId": asset_id, "owner": old_owner}),
+                );
             }
         } else {
+            let keep = options["keep"].as_bool();
+            let inherit_data = keep == Some(true)
+                && options["inherit"].as_bool() == Some(true)
+                && confirm(
+                    &window,
+                    "以前の作品データを引き継ぐ",
+                    "更新された作品の JavaScript が以前の保存データを読めるようになります。".into(),
+                )
+                .await?;
             *state = Some(
                 start(
                     &catalog,
@@ -438,8 +451,9 @@ pub(super) async fn control(
                     reference,
                     window.label(),
                     None,
-                    options["keep"].as_bool(),
+                    keep,
                     false,
+                    inherit_data,
                 )
                 .await?,
             );
@@ -488,7 +502,7 @@ pub(super) async fn control(
     if session.owner == window.label()
         && matches!(
             operation.as_str(),
-            "measure" | "snapshot" | "test-copy" | "test-input"
+            "measure" | "snapshot" | "test-copy" | "test-input" | "test-output"
         )
     {
         if operation == "snapshot" {
@@ -629,7 +643,7 @@ pub(super) async fn control(
             drop(files);
             let old = state.take().unwrap();
             old.broker.finish().await;
-            let replacement = start(&catalog, id, reference, window.label(), Some(materials), Some(keep), remember).await?;
+            let replacement = start(&catalog, id, reference, window.label(), Some(materials), Some(keep), remember, false).await?;
             let reply = json!({ "session": replacement.token, "keep": replacement.keep });
             *state = Some(replacement);
             Ok(reply)

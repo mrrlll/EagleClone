@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "../ipc";
 import { formatFileSize } from "../format";
@@ -29,6 +30,7 @@ export default function HtmlReader({
   const [keep, setKeep] = useState(false);
   const [remember, setRemember] = useState(false);
   const [size, setSize] = useState(0);
+  const [inherit, setInherit] = useState(false);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<number>();
   const [zoom, setZoom] = useState(1);
@@ -47,12 +49,20 @@ export default function HtmlReader({
 
   useEffect(() => {
     let disposed = false;
-    const listener = listen<string>("html-moved", (event) => {
-      if (!disposed && event.payload === asset.id) {
-        active.current = undefined;
-        close.current();
-      }
-    });
+    const owner = getCurrentWebviewWindow().label;
+    const listener = listen<{ assetId: string; owner: string }>(
+      "html-moved",
+      (event) => {
+        if (
+          !disposed &&
+          event.payload.assetId === asset.id &&
+          event.payload.owner === owner
+        ) {
+          active.current = undefined;
+          close.current();
+        }
+      },
+    );
     return () => {
       disposed = true;
       void listener.then((stop) => stop());
@@ -184,6 +194,8 @@ export default function HtmlReader({
               update.event === "find-previous"
             ) {
               await native(update.event);
+            } else if (update.event === "output-failed") {
+              setError("作品の生成物を受け取れませんでした。");
             } else {
               setStatus(update);
             }
@@ -432,11 +444,21 @@ export default function HtmlReader({
               </label>
               <button
                 disabled={busy}
-                onClick={() => void action("start", { keep })}
+                onClick={() => void action("start", { keep, inherit })}
               >
                 HTML を実行
               </button>
               {size > 0 && <span>保存済み {formatFileSize(size)}</span>}
+              {size > 0 && keep && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={inherit}
+                    onChange={(event) => setInherit(event.target.checked)}
+                  />
+                  更新時に以前のデータを引き継ぐ
+                </label>
+              )}
               <button disabled={busy} onClick={() => void action("clear")}>
                 作品データと許可を消去
               </button>

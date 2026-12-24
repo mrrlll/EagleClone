@@ -392,6 +392,10 @@ fn main() {
             });
             app.manage(plugin_runtime::Runtime::new(&dir));
             app.manage(plugin_host::load(&dir, &cat)?);
+            let html_data = cat.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = html_data.recover_purged_html_data().await;
+            });
             app.manage(cat);
             app.manage(Arc::new(catalog::file_clipboard::PdfClipboard::default()));
             app.manage(jobs);

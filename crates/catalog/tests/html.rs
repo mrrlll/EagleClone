@@ -2,6 +2,7 @@ use anyhow::Result;
 use catalog::{
     jobs::{JobManager, JobRequest, JobState},
     search::{Filter, SearchRequest},
+    selection::Selection,
     Catalog, MediaKind,
 };
 use std::{path::Path, sync::Arc, time::Duration};
@@ -84,6 +85,7 @@ async fn html_registration_search_and_watch_leave_thumbnails_empty() -> Result<(
             ..Default::default()
         })
         .await?;
+    let recover_id = page.items[0].id.clone();
     for asset in page.items {
         assert_eq!(asset.kind, MediaKind::Html);
         assert_eq!((asset.width, asset.height, asset.thumbnail), (0, 0, None));
@@ -118,5 +120,19 @@ async fn html_registration_search_and_watch_leave_thumbnails_empty() -> Result<(
         }
     })
     .await?;
+
+    let data = catalog.directory.join("html-works").join(&recover_id);
+    std::fs::create_dir_all(&data)?;
+    std::fs::write(data.join("approval.json"), b"synthetic")?;
+    let selection = Selection::Ids {
+        ids: vec![recover_id],
+    };
+    catalog.trash_selection(selection.clone()).await?;
+    assert!(data.exists());
+    assert_eq!(catalog.purge_selection(selection).await?, 1);
+    assert!(!data.exists());
+    std::fs::create_dir_all(&data)?;
+    catalog.recover_purged_html_data().await?;
+    assert!(!data.exists());
     Ok(())
 }

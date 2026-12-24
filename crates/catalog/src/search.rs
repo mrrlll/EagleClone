@@ -440,15 +440,22 @@ fn predicate_with_color(
         }
         Filter::Rating { min, max } | Filter::Width { min, max } | Filter::Height { min, max } => {
             ensure!(*min >= 0 && min <= max, "数値範囲が正しくありません");
+            let dimensions = !matches!(f, Filter::Rating { .. });
+            if dimensions {
+                q.push("(a.format NOT IN ('html','htm') AND ");
+            }
             q.push(match f {
                 Filter::Rating { .. } => "a.rating",
-                Filter::Width { .. } => "(CASE WHEN a.format IN ('html','htm') THEN -1 ELSE a.width END)",
-                _ => "(CASE WHEN a.format IN ('html','htm') THEN -1 ELSE a.height END)",
+                Filter::Width { .. } => "a.width",
+                _ => "a.height",
             })
             .push(" BETWEEN ")
             .push_bind(*min)
             .push(" AND ")
             .push_bind(*max);
+            if dimensions {
+                q.push(")");
+            }
         }
         Filter::Size { min, max }
         | Filter::AspectRatio { min, max }

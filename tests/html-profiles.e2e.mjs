@@ -56,6 +56,32 @@ await withApp(
       );
     const choose = (choice) =>
       dialog("-Title", "作品の保存先を選択", "-Choice", choice);
+    async function withProfileLocked(profile, action) {
+      const lock = spawn(
+        "pwsh.exe",
+        [
+          "-NoProfile",
+          "-Command",
+          "$lease = [IO.File]::Open($env:EAGLE_TEST_PROFILE_LEASE, 'Open', 'ReadWrite', 'None'); [Console]::WriteLine('locked'); [void][Console]::ReadLine(); $lease.Dispose()",
+        ],
+        {
+          windowsHide: true,
+          env: {
+            ...process.env,
+            EAGLE_TEST_PROFILE_LEASE: join(profile, "..", "profile-lease"),
+          },
+        },
+      );
+      const lockExit = once(lock, "exit");
+      try {
+        const first = await Promise.race([once(lock.stdout, "data"), lockExit]);
+        assert.match(String(first[0]), /locked/);
+        await action();
+      } finally {
+        lock.stdin.end("\n");
+        await lockExit;
+      }
+    }
     async function show() {
       await browser.$(`.tile[data-asset-id="${assetId}"]`).doubleClick();
       await browser.$("button=HTML を実行").waitForDisplayed();
@@ -177,25 +203,7 @@ await withApp(
         })
       ).stdout;
     assert.match(await acl(), /S-1-15-2-/);
-    const lock = spawn(
-      "pwsh.exe",
-      [
-        "-NoProfile",
-        "-Command",
-        "$lease = [IO.File]::Open($env:EAGLE_TEST_PROFILE_LEASE, 'Open', 'ReadWrite', 'None'); [Console]::WriteLine('locked'); [void][Console]::ReadLine(); $lease.Dispose()",
-      ],
-      {
-        windowsHide: true,
-        env: {
-          ...process.env,
-          EAGLE_TEST_PROFILE_LEASE: join(profile, "..", "profile-lease"),
-        },
-      },
-    );
-    const lockExit = once(lock, "exit");
-    try {
-      const first = await Promise.race([once(lock.stdout, "data"), lockExit]);
-      assert.match(String(first[0]), /locked/);
+    await withProfileLocked(profile, async () => {
       browser = await app.restart();
       assert.equal(
         await count(),
@@ -203,10 +211,7 @@ await withApp(
         "Recovery must keep the journal while the profile lease is held",
       );
       assert.match(await acl(), /S-1-15-2-/);
-    } finally {
-      lock.stdin.end("\n");
-      await lockExit;
-    }
+    });
     await wait(async () => (await count()) === 0);
     assert.doesNotMatch(await acl(), /S-1-15-2-/);
     await show();
@@ -228,6 +233,66 @@ await withApp(
     );
     app.check(
       "Temporary material, restored prior version, explicit inheritance and cancellation, startup-only ACL recovery with lease retry, and generation deletion",
+    );
+
+    await open();
+    await browser.$(".html-reader-toolbar label").click();
+    const selectRemembered = dialog(
+      "-Title",
+      "作品に公開する素材だけを選択",
+      "-Fixture",
+      join(app.originals, "temporary.mjs"),
+    );
+    const approveRemembered = dialog(
+      "-Title",
+      "作品の公開範囲を確認",
+      "-Confirm",
+    );
+    const newRemembered = choose("新しい保存領域");
+    await browser.execute(() =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "素材を追加")
+        .click(),
+    );
+    await Promise.all([selectRemembered, approveRemembered, newRemembered]);
+    await browser.$("button=素材を追加").waitForEnabled({ timeout: 30_000 });
+    await htmlPlacement(app, assetId);
+    await find("Temporary approved marker", "1件");
+    assert.equal(
+      JSON.parse(await readFile(profileManifest, "utf8")).paths.length,
+      1,
+    );
+
+    const originalProfile = join(
+      workspace,
+      assetId,
+      initial.generations[0].id,
+      "profile",
+    );
+    await withProfileLocked(originalProfile, async () => {
+      const revoke = dialog("-Title", "作品の公開範囲を確認", "-Confirm");
+      await browser.execute(() =>
+        [...document.querySelectorAll("button")]
+          .find((button) => button.textContent === "素材許可を取消")
+          .click(),
+      );
+      await revoke;
+      await browser
+        .$(".html-reader [role=alert]")
+        .waitForDisplayed({ timeout: 30_000 });
+      assert.equal(
+        JSON.parse(await readFile(profileManifest, "utf8")).paths.length,
+        0,
+      );
+    });
+    browser = await app.restart();
+    await wait(async () => (await count()) === 0);
+    await show();
+    await open();
+    await find("Temporary approved marker", "0件");
+    await shutdown();
+    app.check(
+      "A locked destination causes the restart after revocation to fail, while the approval remains revoked after app restart",
     );
   },
 );

@@ -3,7 +3,6 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "../ipc";
 import { formatFileSize } from "../format";
-import { isDialogOpen } from "../keyboard";
 import type { Asset } from "../generated/Asset";
 import { Icon } from "../ui/Icon";
 import "./htmlReader.css";
@@ -16,6 +15,15 @@ type Status = {
   event?: string;
   text?: string;
   matches?: number;
+  zoom?: number;
+  find?: [string, number];
+  stopped?: boolean;
+  generations?: {
+    id: string;
+    revision: string;
+    size: number;
+    created: number;
+  }[];
 };
 
 export default function HtmlReader({
@@ -30,7 +38,10 @@ export default function HtmlReader({
   const [keep, setKeep] = useState(false);
   const [remember, setRemember] = useState(false);
   const [size, setSize] = useState(0);
-  const [inherit, setInherit] = useState(false);
+  const [generation, setGeneration] = useState("");
+  const [generations, setGenerations] = useState<
+    NonNullable<Status["generations"]>
+  >([]);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<number>();
   const [zoom, setZoom] = useState(1);
@@ -81,6 +92,7 @@ export default function HtmlReader({
               setKeep(value?.keep ?? false);
               setRemember(value?.remember ?? false);
               setSize(value?.size ?? 0);
+              setGenerations(value?.generations ?? []);
             }
           })
           .catch(() => undefined);
@@ -89,6 +101,7 @@ export default function HtmlReader({
       mounted.current = false;
       const current = active.current;
       active.current = undefined;
+      if (pending.current) void native("cancel-start").catch(() => undefined);
       if (current)
         void invoke("html_preview", {
           assetId: asset.id,
@@ -119,6 +132,10 @@ export default function HtmlReader({
     setBusy(true);
     try {
       const result = await native(operation, options);
+      if (result?.stopped) {
+        active.current = undefined;
+        setSession(undefined);
+      }
       if (result?.session) {
         if (!mounted.current) {
           await native("stop", null, result.session);
@@ -127,14 +144,22 @@ export default function HtmlReader({
         active.current = result.session;
         setSession(result.session);
         setKeep(result.keep ?? false);
+        setZoom(result.zoom ?? 1);
+        if (operation === "start") {
+          setQuery(result.find?.[0] ?? "");
+          setMatches(result.find?.[1]);
+          setSearch(Boolean(result.find));
+        }
         setStatus({});
       }
       if (operation === "find") setMatches(result?.matches ?? 0);
-      if (operation === "clear") {
+      if (operation === "clear" || operation === "clear-generation") {
         const preferences = await native("preference");
         setKeep(preferences?.keep ?? false);
         setRemember(preferences?.remember ?? false);
         setSize(preferences?.size ?? 0);
+        setGenerations(preferences?.generations ?? []);
+        setGeneration("");
       }
     } catch (failure) {
       if (mounted.current) setError(String(failure));
@@ -142,6 +167,17 @@ export default function HtmlReader({
       pending.current = false;
       if (mounted.current) setBusy(false);
     }
+  }
+
+  async function stopAndClose() {
+    const token = active.current;
+    active.current = undefined;
+    if (pending.current) await native("cancel-start").catch(() => undefined);
+    if (token) {
+      setSession(undefined);
+      await native("stop", null, token).catch(() => undefined);
+    }
+    close.current();
   }
 
   useEffect(() => {
@@ -156,11 +192,17 @@ export default function HtmlReader({
       try {
         const hidden =
           document.hidden ||
-          isDialogOpen() ||
-          Boolean(
-            document.querySelector(
-              '[role="menu"], [role="alertdialog"], .context-menu',
+          [
+            ...document.querySelectorAll(
+              '[role="menu"], [role="dialog"], [role="alertdialog"], [aria-modal="true"], [data-context-menu-root], .catalog-context-menu',
             ),
+          ].some(
+            (overlay) =>
+              overlay.checkVisibility({
+                checkOpacity: true,
+                checkVisibilityCSS: true,
+                contentVisibilityAuto: true,
+              }) && overlay.getClientRects().length > 0,
           );
         const bounds = container.current.getBoundingClientRect();
         const scale = window.devicePixelRatio;
@@ -212,13 +254,30 @@ export default function HtmlReader({
         working = false;
       }
     }
-    const timer = window.setInterval(() => void sync(), 125);
+    const timer = window.setInterval(() => void sync(), 100);
+    const overlays = new MutationObserver(() => void sync());
+    overlays.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: [
+        "hidden",
+        "class",
+        "open",
+        "style",
+        "data-state",
+        "aria-expanded",
+      ],
+    });
+    document.addEventListener("visibilitychange", sync);
     const observer = new ResizeObserver(() => void sync());
     if (container.current) observer.observe(container.current);
     void sync();
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      overlays.disconnect();
+      document.removeEventListener("visibilitychange", sync);
       observer.disconnect();
     };
   }, [session, asset.id]);
@@ -253,7 +312,9 @@ export default function HtmlReader({
       }}
     >
       <div className="html-reader-toolbar">
-        <span>HTML · オフライン</span>
+        <span>
+          {available ? "HTML · 隔離試験中" : "HTML · 内蔵表示は検証中"}
+        </span>
         {session && (
           <>
             <button
@@ -332,7 +393,7 @@ export default function HtmlReader({
         <button
           ref={closeButton}
           className="html-reader-close"
-          onClick={onClose}
+          onClick={() => void stopAndClose()}
           aria-label="HTML を閉じる"
         >
           <Icon name="close" />
@@ -444,27 +505,55 @@ export default function HtmlReader({
               </label>
               <button
                 disabled={busy}
-                onClick={() => void action("start", { keep, inherit })}
+                onClick={() =>
+                  void action("start", {
+                    keep,
+                    generation: generation || undefined,
+                  })
+                }
               >
                 HTML を実行
               </button>
               {size > 0 && <span>保存済み {formatFileSize(size)}</span>}
-              {size > 0 && keep && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={inherit}
-                    onChange={(event) => setInherit(event.target.checked)}
-                  />
-                  更新時に以前のデータを引き継ぐ
-                </label>
+              {generations.length > 0 && (
+                <>
+                  <label>
+                    保存世代
+                    <select
+                      aria-label="保存世代"
+                      value={generation}
+                      onChange={(event) => {
+                        setGeneration(event.target.value);
+                        if (event.target.value) setKeep(true);
+                      }}
+                    >
+                      <option value="">一致する版を選ぶ</option>
+                      {generations.map((saved) => (
+                        <option key={saved.id} value={saved.id}>
+                          {saved.revision ?? saved.id.slice(0, 8)} ·{" "}
+                          {formatFileSize(saved.size)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {generation && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        void action("clear-generation", { generation })
+                      }
+                    >
+                      選択した世代を消去
+                    </button>
+                  )}
+                </>
               )}
               <button disabled={busy} onClick={() => void action("clear")}>
                 作品データと許可を消去
               </button>
             </>
           ) : (
-            <p>HTML ビューアーは隔離の公開前検証中です。</p>
+            <p>通常版では HTML の内蔵表示を利用できません。</p>
           )}
         </div>
       )}

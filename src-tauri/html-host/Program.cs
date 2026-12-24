@@ -4,10 +4,10 @@ using System.Text.Json;
 namespace EagleClone.Html;
 
 internal record Resource(string Key, string Mime, long Handle, long Length);
-internal record Start(string Origin, string Entry, string Profile, Resource[] Resources);
+internal record Start(string Origin, string Entry, string Profile, Resource[] Resources, bool DeferNavigation = false, bool TraceLoopback = false, string? NetLog = null);
 internal record Request(string Op, string? Text = null, double Number = 0, long Window = 0,
-    int X = 0, int Y = 0, int Width = 0, int Height = 0);
-internal record Reply(bool Ok, string? Text = null, long Window = 0, int Matches = 0, string? Event = null, object? Metrics = null);
+    int X = 0, int Y = 0, int Width = 0, int Height = 0, string? Ticket = null);
+internal record Reply(bool Ok, string? Text = null, long Window = 0, int Matches = 0, string? Event = null, object? Metrics = null, string? Ticket = null);
 
 internal static class Protocol
 {
@@ -37,6 +37,11 @@ internal static class Program
             using var commands = new StreamReader(new AnonymousPipeClientStream(PipeDirection.In, input));
             using var replies = new StreamWriter(new AnonymousPipeClientStream(PipeDirection.Out, output)) { AutoFlush = true };
             Application.Run(new Guest(commands, replies));
+        }
+        else if (args is ["--reap", var workspace])
+        {
+            try { Environment.ExitCode = Broker.RecoverSessions(workspace) ? 0 : 1; }
+            catch { Environment.ExitCode = 1; }
         }
         else if (args is ["--broker", var appDirectory])
         {

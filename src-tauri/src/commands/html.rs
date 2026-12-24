@@ -5,6 +5,13 @@ use serde_json::Value;
 #[path = "html/windows.rs"]
 mod windows;
 
+pub(crate) async fn recover_html_sessions(directory: std::path::PathBuf) {
+    #[cfg(all(windows, feature = "html-viewer-test"))]
+    windows::recover(directory).await;
+    #[cfg(not(all(windows, feature = "html-viewer-test")))]
+    let _ = directory;
+}
+
 pub(crate) fn close_html_window(label: &str) {
     #[cfg(all(windows, feature = "html-viewer-test"))]
     tauri::async_runtime::spawn(windows::stop_window(label.to_owned()));

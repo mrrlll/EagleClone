@@ -394,6 +394,7 @@ fn main() {
             app.manage(plugin_host::load(&dir, &cat)?);
             let html_data = cat.clone();
             tauri::async_runtime::spawn(async move {
+                recover_html_sessions(html_data.directory.clone()).await;
                 let _ = html_data.recover_purged_html_data().await;
             });
             app.manage(cat);

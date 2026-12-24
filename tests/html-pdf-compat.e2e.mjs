@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { copyFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withApp } from "./support/app.mjs";
+import { htmlPlacement } from "./support/html-placement.mjs";
 import { afterPdfClipboardWrite } from "./support/pdf-clipboard.mjs";
 
 const fixtures = process.env.EAGLECLONE_TEST_HTML_PDF_FIXTURES;
@@ -40,6 +41,7 @@ await withApp(
       await browser
         .$(".html-reader-surface")
         .waitForDisplayed({ timeout: 60_000 });
+      await htmlPlacement(app, asset.id);
       const snapshot = await app.ipc("html_preview", {
         assetId: asset.id,
         operation: "snapshot",
@@ -62,6 +64,18 @@ await withApp(
         "utf8",
       );
       assert.equal(pasted.replaceAll("\r\n", "\n"), expected);
+      await htmlPlacement(app, asset.id);
+      const paragraph = await afterPdfClipboardWrite(app, () =>
+        app.ipc("html_preview", {
+          assetId: asset.id,
+          operation: "test-copy",
+          options: { text: "paragraph" },
+        }),
+      );
+      assert.equal(
+        paragraph.replaceAll("\r\n", "\n").trim(),
+        expected.split("\n")[1],
+      );
       await browser.$('[aria-label="HTML を閉じる"]').click();
       app.check(
         `${name}: original export renders and the OS clipboard preserves the expected paragraphs`,

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Title, [string]$Fixture, [switch]$Confirm)
+param([Parameter(Mandatory)][string]$Title, [string]$Fixture, [switch]$Confirm, [string]$Choice, [switch]$Cancel)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System;
@@ -22,6 +22,21 @@ public static class HtmlTestDialog {
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int size);
+
+    public static IntPtr Button(IntPtr dialog, string text) {
+        IntPtr result = IntPtr.Zero;
+        EnumChildWindows(dialog, (child, _) => {
+            var value = new StringBuilder(256);
+            GetWindowText(child, value, value.Capacity);
+            if (value.ToString() != text) return true;
+            result = child;
+            return false;
+        }, IntPtr.Zero);
+        return result;
+    }
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hwnd);
@@ -56,15 +71,18 @@ public static class HtmlTestDialog {
 '@
 
 $handle = [IntPtr]::Zero
-if ($Confirm) {
-    if ($Title -ne '作品の公開範囲を確認') { throw "未対応の試験確認画面です" }
+if ($Confirm -or $Choice -or $Cancel) {
+    if ($Title -notin @('作品の公開範囲を確認', '作品の保存先を選択', '選択した保存世代を消去', '生成物を新しいファイルに保存')) { throw "未対応の試験確認画面です" }
     for ($attempt = 0; $attempt -lt 75 -and $handle -eq [IntPtr]::Zero; $attempt++) {
         $handle = [HtmlTestDialog]::FindWindow('#32770', $Title)
         if ($handle -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
     }
     if ($handle -eq [IntPtr]::Zero) { throw "試験用の確認画面が見つかりません" }
-    $button = [HtmlTestDialog]::GetDlgItem($handle, 1)
-    if (-not [HtmlTestDialog]::PostMessage($handle, 0x0111, [IntPtr]1, $button)) {
+    $id = if ($Cancel) { 2 } else { 1 }
+    $button = if ($Choice) { [HtmlTestDialog]::Button($handle, $Choice) } else { [HtmlTestDialog]::GetDlgItem($handle, $id) }
+    if ($Choice -and $button -eq [IntPtr]::Zero) { throw "世代の選択肢が見つかりません" }
+    $sent = if ($Choice) { [HtmlTestDialog]::PostMessage($button, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) } else { [HtmlTestDialog]::PostMessage($handle, 0x0111, [IntPtr]$id, $button) }
+    if (-not $sent) {
         throw "試験用の許可ボタンを操作できません"
     }
     return

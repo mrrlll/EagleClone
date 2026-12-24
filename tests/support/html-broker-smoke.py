@@ -57,7 +57,7 @@ class Broker:
 
 def run(executable, base, number):
     workspace = base / "workspace"
-    profile = base / "kept" / "profile"
+    profile = workspace / "ebb48429-ec2a-4d6c-a4bd-d35ab68a51d1" / "6a695a55-f02b-4c97-bf31-29ed3ad44cb6" / "profile"
     broker = Broker(executable, workspace)
     try:
         data = []
@@ -83,13 +83,16 @@ def run(executable, base, number):
         assert broker.request(op="status")["event"] != "input"
         assert broker.request(op="test-input", text="single")["ok"]
         broker.wait_for("input")
-        assert broker.request(op="input")["ok"]
+        ticket = broker.request(op="input-begin")["ticket"]
+        assert broker.request(op="input", ticket=ticket)["ok"]
+        assert not broker.request(op="input", ticket=ticket)["ok"]
         assert broker.request(op="find", text="Selected synthetic marker")["matches"] == 0
 
         assert broker.request(op="test-input", text="single")["ok"]
         broker.wait_for("input")
+        ticket = broker.request(op="input-begin")["ticket"]
         with (base / "sample.txt").open("rb") as selected:
-            assert broker.request(op="input", window=broker.transfer(selected), text="sample.txt")["ok"]
+            assert broker.request(op="input", ticket=ticket, window=broker.transfer(selected), text="sample.txt")["ok"]
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             if broker.request(op="find", text="Selected synthetic marker")["matches"] == 1:
@@ -107,6 +110,13 @@ def run(executable, base, number):
         with target.open("xb") as destination:
             assert broker.request(op="save-output", window=broker.transfer(destination))["ok"]
         assert target.read_text(encoding="utf-8") == "Generated synthetic marker"
+        if number == 2:
+            assert broker.request(op="test-input", text="single")["ok"]
+            broker.wait_for("input")
+            stale = broker.request(op="input-begin")["ticket"]
+            assert broker.request(op="reload")["ok"]
+            assert not broker.request(op="input", ticket=stale)["ok"]
+            assert broker.request(op="find", text="Selected synthetic marker")["matches"] == 0
     finally:
         broker.close()
     assert not list(workspace.glob("session-*"))
@@ -138,7 +148,7 @@ def main():
         (base / "sample.txt").write_text("Selected synthetic marker", encoding="utf-8")
         run(exe, base, 1)
         run(exe, base, 2)
-        print("PASS: resources, single-file selection/cancellation, generated output, kept storage, teardown")
+        print("PASS: resources, one-time file selection and navigation revocation, generated output, kept storage, teardown")
 
 
 if __name__ == "__main__":

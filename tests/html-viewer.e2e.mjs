@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { copyFile, readFile, readdir, writeFile } from "node:fs/promises";
 import { afterPdfClipboardWrite } from "./support/pdf-clipboard.mjs";
 import { withApp } from "./support/app.mjs";
+import { htmlPlacement } from "./support/html-placement.mjs";
 
 const needle = "Synthetic paragraph 128";
 const large = process.env.EAGLECLONE_TEST_HTML_LARGE;
@@ -23,6 +24,9 @@ await new Promise((resolve, reject) =>
 );
 assert.equal((await control)[0].toString(), "positive control");
 let received = 0;
+const traced = Boolean(process.env.EAGLECLONE_TEST_HTML_NETLOG);
+const nativeIo = process.env.EAGLECLONE_TEST_HTML_NATIVE_IO === "1";
+const materials = process.env.EAGLECLONE_TEST_HTML_MATERIALS === "1";
 receiver.on("message", () => {
   received += 1;
 });
@@ -32,17 +36,28 @@ await withApp(
   "html-viewer",
   {
     binary: process.env.EAGLECLONE_TEST_HTML_BINARY,
+    runPrefix: !sandbox
+      ? "html-viewer-normal-"
+      : large
+        ? "html-viewer-large-"
+        : traced
+          ? "html-viewer-loopback-"
+          : nativeIo || materials
+            ? "html-viewer-io-"
+            : "html-viewer-",
     build: async (folder) =>
       new Map([
         [
           join(folder, "作品.HTML"),
           Buffer.from(`<!doctype html><meta charset="utf-8">
+        <button id="probe-hit" style="position:absolute;top:8px;left:8px;width:210px;height:28px">Compute</button><div style="height:42px"></div>
         <h1>${needle}</h1><p id="state">js pending</p><p id="network"></p>
-        <input type=file id="probe-file"><input type=file webkitdirectory id="probe-directory"><p id="picked"></p><button id="probe-output">Output</button>
+        <input type=file id="probe-file"><input type=file webkitdirectory id="probe-directory"><p id="picked"></p><button id="probe-output" style="position:absolute;top:8px;left:230px;width:160px;height:28px">Output</button>
         <script type=module src="./allow.mjs"></script>
         <script>document.querySelector("#state").textContent =
           isSecureContext || typeof showDirectoryPicker !== "undefined" ||
           typeof window.__TAURI_INTERNALS__ !== "undefined" ? "Isolation failed" : "Isolated JavaScript 42";
+          document.querySelector("#probe-hit").onclick = (event) => { event.currentTarget.textContent = "Native answer " + (6 * 7) + " trusted " + event.isTrusted; };
           fetch("./unlisted.json").catch(() => {});
           try {
             window.probeConnection = new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:${port}"}]});
@@ -131,7 +146,6 @@ await withApp(
         ],
         { windowsHide: true, timeout: 25_000 },
       );
-    const materials = process.env.EAGLECLONE_TEST_HTML_MATERIALS === "1";
     const count = async () =>
       (await readdir(join(app.data, "html-works")).catch(() => [])).filter(
         (name) => name.startsWith("session-"),
@@ -158,7 +172,23 @@ await withApp(
           "1件",
       );
       assert.equal(await count(), 1);
-      if (process.env.EAGLECLONE_TEST_HTML_NATIVE_IO === "1") {
+      const placementThree = await htmlPlacement(app, assetId("作品.HTML"), {
+        x: 25,
+        y: 20,
+      });
+      let clicked = false;
+      for (let trial = 0; trial < 3 && !clicked; ++trial) {
+        await operation("作品.HTML", "native-click", { x: 25, y: 20 });
+        try {
+          await searchFor("Native answer 42 trusted true", "1件");
+          clicked = true;
+        } catch (error) {
+          if (trial === 2) throw error;
+        }
+      }
+      await searchFor("Loopback probe activated", "1件");
+      await browser.$('button[aria-label="拡大"]').click();
+      if (nativeIo) {
         await operation("作品.HTML", "test-input", { text: "folder" });
         await browser.pause(1000);
         assert.equal(
@@ -202,7 +232,22 @@ await withApp(
         );
         const file = join(app.run, "synthetic-output.txt");
         await browser.$("button=次の保存を許可").click();
-        await operation("作品.HTML", "test-output");
+        await operation("作品.HTML", "native-click", { x: 270, y: 20 });
+        await browser.$("button=生成物を保存").waitForDisplayed();
+        const cancelOutput = nativeDialog(
+          "-Title",
+          "生成物を新しいファイルに保存",
+          "-Cancel",
+        );
+        await browser.execute(() =>
+          [...document.querySelectorAll("button")]
+            .find((button) => button.textContent === "生成物を保存")
+            .click(),
+        );
+        await cancelOutput;
+        await browser.$("button=生成物を保存").waitForExist({ reverse: true });
+        await browser.$("button=次の保存を許可").click();
+        await operation("作品.HTML", "native-click", { x: 270, y: 20 });
         await browser.$("button=生成物を保存").waitForDisplayed();
         const save = choose("生成物を新しいファイルに保存", file);
         await browser.execute(() =>
@@ -249,6 +294,18 @@ await withApp(
       await browser.$('[aria-label="4ペインに切り替える"]').click();
       await browser.$(".folder-view").waitForDisplayed();
       assert.equal(await count(), 1);
+      const placementFour = await htmlPlacement(app, assetId("作品.HTML"));
+      await browser.$('button[aria-label="メニュー"]').click();
+      await htmlPlacement(app, assetId("作品.HTML"), { visible: false });
+      await browser.$('button[aria-label="メニュー"]').click();
+      await htmlPlacement(app, assetId("作品.HTML"));
+      await browser.$('button[aria-label="メニュー"]').click();
+      await browser.$(".app-menu").$("button*=環境設定").click();
+      await browser.$(".settings-dialog").waitForDisplayed();
+      await htmlPlacement(app, assetId("作品.HTML"), { visible: false });
+      await browser.keys("Escape");
+      await browser.$(".settings-dialog").waitForExist({ reverse: true });
+      await htmlPlacement(app, assetId("作品.HTML"));
       await browser.saveScreenshot(join(app.run, "html-four-pane.png"));
       const capture = await operation("作品.HTML", "snapshot");
       await copyFile(capture.path, join(app.run, "html-guest.png"));
@@ -264,8 +321,30 @@ await withApp(
         .$(".html-reader-surface")
         .waitForDisplayed({ timeout: 60_000 });
       assert.equal(await count(), 1);
+      const placementWindow = await htmlPlacement(app, assetId("作品.HTML"));
+      assert.equal(placementFour.parent, placementThree.parent);
+      assert.equal(placementWindow.child, placementFour.child);
+      assert.notEqual(placementWindow.parent, placementFour.parent);
+      assert.equal(await browser.$("button=110%").isExisting(), true);
+      assert.equal(
+        await browser.$('input[aria-label="作品内を検索"]').getValue(),
+        materials
+          ? "Approved module 73"
+          : nativeIo
+            ? "Selected synthetic file 87"
+            : "Loopback probe activated",
+      );
+      await writeFile(
+        join(app.run, "placements.json"),
+        JSON.stringify(
+          { placementThree, placementFour, placementWindow },
+          null,
+          2,
+        ),
+      );
       await browser.saveScreenshot(join(app.run, "html-viewer-window.png"));
       await browser.$('[aria-label="HTML を閉じる"]').click();
+      await wait(async () => (await browser.getWindowHandles()).length === 1);
       await browser.switchToWindow(main);
       await wait(async () => (await count()) === 0);
       if (materials) {
@@ -291,6 +370,7 @@ await withApp(
           .waitForEnabled({ timeout: 45_000 });
         await searchFor("Approved module 73", "0件");
         await browser.$('[aria-label="HTML を閉じる"]').click();
+        await browser.$(".html-reader").waitForExist({ reverse: true });
         await wait(async () => (await count()) === 0);
         app.check(
           "Relative JavaScript needs approval, can be remembered, and is refused again after revocation",
@@ -298,8 +378,10 @@ await withApp(
       }
       const next = assetTile("資料.HtM");
       await next.doubleClick();
+      const execute = browser.$("button=HTML を実行");
+      await execute.waitForDisplayed();
       const started = performance.now();
-      await browser.$("button=HTML を実行").click();
+      await execute.click();
       await browser
         .$(".html-reader-surface")
         .waitForDisplayed({ timeout: 60_000 });
@@ -311,11 +393,13 @@ await withApp(
           (await browser.$(".html-reader form [role=status]").getText()) ===
           "1件",
       );
+      const largePlacement = await htmlPlacement(app, assetId("資料.HtM"));
       const metrics = await operation("資料.HtM", "measure");
       const timing = {
         openAndFindMs: Math.round(performance.now() - started),
         guest: JSON.parse(JSON.parse(metrics.text)),
         peakWorkingSet: metrics.metrics,
+        placement: largePlacement,
       };
       await writeFile(
         join(app.run, "html-timing.json"),
@@ -330,25 +414,31 @@ await withApp(
         assert.ok(pasted.includes(needle));
       }
       await browser.$('[aria-label="HTML を閉じる"]').click();
+      await browser.$(".html-reader").waitForExist({ reverse: true });
       await wait(async () => (await count()) === 0);
       if (process.env.EAGLECLONE_TEST_HTML_REPEATS === "1") {
         const samples = [];
         for (let attempt = 0; attempt < 10; ++attempt) {
           await assetTile("資料.HtM").doubleClick();
+          const execute = browser.$("button=HTML を実行");
+          await execute.waitForDisplayed();
           const opening = performance.now();
-          await browser.$("button=HTML を実行").click();
+          await execute.click();
           await browser
             .$(".html-reader-surface")
             .waitForDisplayed({ timeout: 60_000 });
+          const placement = await htmlPlacement(app, assetId("資料.HtM"));
           const measurement = await operation("資料.HtM", "measure");
           const openMs = Math.round(performance.now() - opening);
           const closing = performance.now();
           await browser.$('[aria-label="HTML を閉じる"]').click();
+          await browser.$(".html-reader").waitForExist({ reverse: true });
           await wait(async () => (await count()) === 0);
           samples.push({
             openMs,
             closeMs: Math.round(performance.now() - closing),
             peakWorkingSet: measurement.metrics,
+            placement,
           });
         }
         await writeFile(
@@ -363,7 +453,47 @@ await withApp(
       app.check(
         "Sandboxed work: renders and finds script output, moves through the panes and viewer, then closes both sessions",
       );
-      app.check("No packets received on the monitored loopback UDP port");
+      if (traced) {
+        const folder = join(app.data, "html-works");
+        const paths = (await readdir(folder)).filter((file) =>
+          /^trace-[a-f0-9]+\.json$/.test(file),
+        );
+        let sendAttempts = 0;
+        for (const file of paths) {
+          const log = JSON.parse(await readFile(join(folder, file), "utf8"));
+          const kinds = log.constants.logEventTypes;
+          const ids = new Set(
+            log.events
+              .filter((event) =>
+                JSON.stringify(event.params ?? {}).includes(
+                  "127.0.0.1:" + port,
+                ),
+              )
+              .map((event) => event.source.id),
+          );
+          sendAttempts += log.events.filter(
+            (event) =>
+              event.type === kinds.UDP_BYTES_SENT &&
+              ids.has(event.source.id) &&
+              event.params?.byte_count === 20,
+          ).length;
+        }
+        assert.ok(
+          sendAttempts > 0,
+          "No WebRTC STUN send trace for the controlled loopback endpoint",
+        );
+        await writeFile(
+          join(app.run, "loopback.json"),
+          JSON.stringify({ sendAttempts, received }),
+        );
+        app.check(
+          "Verified STUN send attempts and zero packets at the monitored loopback socket",
+        );
+      } else {
+        app.check(
+          "Loopback packet result inconclusive without a browser send trace",
+        );
+      }
     } else {
       assert.equal(await app.ipc("html_preview_available"), false);
       assert.equal(await browser.$("button=HTML を実行").isExisting(), false);

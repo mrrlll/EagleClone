@@ -32,7 +32,9 @@ internal sealed class Guest : Form
     private string? authorizedNavigation;
     private string? frameId;
     private int navigation;
-    private (int Node, int Navigation)? chooser;
+    private record Choice(int Node, int Navigation, string Frame, string Ticket);
+    private Choice? chooser;
+    private Choice? claimedInput;
     private CoreWebView2 core = null!;
     private CoreWebView2Environment environment = null!;
     private bool ready;
@@ -56,7 +58,7 @@ internal sealed class Guest : Form
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         Bounds = new Rectangle(-10000, -10000, 640, 480);
-        ClientSizeChanged += (_, _) => UpdateBounds();
+        ClientSizeChanged += (_, _) => UpdateViewportBounds();
         LocationChanged += (_, _) => controller?.NotifyParentWindowPositionChanged();
         Shown += async (_, _) => await Run();
     }
@@ -116,13 +118,18 @@ internal sealed class Guest : Form
         scheme.AllowedOrigins.Add(origin.TrimEnd('/'));
         var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [scheme]);
         options.ExclusiveUserDataFolderAccess = true;
+#if DEBUG
+        // Only the synthetic loopback test uses this browser diagnostic.
+        if (start.TraceLoopback && start.NetLog is { } netLog)
+            options.AdditionalBrowserArguments = "--log-net-log=\"" + netLog + "\"";
+#endif
         environment = await CoreWebView2Environment.CreateAsync(null, start.Profile, options);
         environment.BrowserProcessExited += (_, _) => browserExited.TrySetResult();
         controller = await environment.CreateCoreWebView2ControllerAsync(Handle);
         controller.AllowExternalDrop = false;
         controller.AcceleratorKeyPressed += HandleAccelerator;
         core = controller.CoreWebView2;
-        UpdateBounds();
+        UpdateViewportBounds();
         var sidText = GetAppContainerSid(environment);
         if (!environment.GetProcessInfos().Any(info => info.ProcessId == core.BrowserProcessId)
             || environment.GetProcessInfos().Any(info => !Isolation.CheckChild((uint)info.ProcessId, sidText)))
@@ -165,6 +172,9 @@ internal sealed class Guest : Form
             externalLink = null;
             authorizedNavigation = null;
             chooser = null;
+            claimedInput = null;
+            armedDownload = null;
+            finishedDownload = null;
             frameId = null;
             navigation++;
         };
@@ -174,6 +184,8 @@ internal sealed class Guest : Form
             try
             {
                 if (!e.IsSuccess) throw new IOException();
+                if (!Isolation.CheckChild(core.BrowserProcessId, sidText)) throw new IOException();
+                await Cdp("Page.setInterceptFileChooserDialog", new { enabled = true });
                 await CheckFrame();
             }
             catch { Close(); }
@@ -192,9 +204,9 @@ internal sealed class Guest : Form
                 var mode = data.RootElement.GetProperty("mode").GetString() ?? "";
                 if (!ready) { guardChooser.TrySetResult((mode, node)); return; }
                 var current = navigation;
-                if (chooser is null && frameId is not null && frame == frameId && mode == "selectSingle"
-                    && await IsSingleInput(node) && navigation == current)
-                    chooser = (node, current);
+                if (chooser is null && claimedInput is null && frame is not null && frame == frameId && mode == "selectSingle"
+                    && await IsSingleInput(node) && navigation == current && frame == frameId && chooser is null && claimedInput is null)
+                    chooser = new Choice(node, current, frame, Guid.NewGuid().ToString("N"));
                 else
                     await SetInput(node, []);
             }
@@ -234,12 +246,18 @@ internal sealed class Guest : Form
         await SetInput(folder.Node, []);
         if (environment.GetProcessInfos().Any(info => !Isolation.CheckChild((uint)info.ProcessId, sidText)))
             throw new InvalidOperationException();
+        if (!start.DeferNavigation) await StartWork();
+    }
+
+    private async Task StartWork()
+    {
+        if (ready) return;
         ready = true;
         await Navigate(entry);
         await CheckFrame();
     }
 
-    private void UpdateBounds()
+    private void UpdateViewportBounds()
     {
         if (controller is not null) controller.Bounds = ClientRectangle;
     }
@@ -493,6 +511,7 @@ internal sealed class Guest : Form
     {
         switch (request.Op)
         {
+            case "activate": await StartWork(); break;
             case "status":
                 if (outputFailed) { outputFailed = false; return new Reply(true, Event: "output-failed"); }
                 if (accelerator is { } key)
@@ -540,7 +559,10 @@ internal sealed class Guest : Form
                 break;
             case "test-copy":
                 controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
-                await core.ExecuteScriptAsync("getSelection().selectAllChildren(document.body)");
+                var selectionScript = request.Text == "paragraph"
+                    ? "getSelection().selectAllChildren(document.querySelectorAll('article p')[1])"
+                    : "getSelection().selectAllChildren(document.body)";
+                await core.ExecuteScriptAsync(selectionScript);
                 foreach (var type in new[] { "keyDown", "keyUp" })
                     await Cdp("Input.dispatchKeyEvent", new { type, modifiers = 2, windowsVirtualKeyCode = 67, code = "KeyC", key = "c" });
                 break;
@@ -561,12 +583,24 @@ internal sealed class Guest : Form
             case "reload": await Navigate(entry); break;
             case "back": if (core.CanGoBack) { historyNavigation = true; core.GoBack(); } break;
             case "forward": if (core.CanGoForward) { historyNavigation = true; core.GoForward(); } break;
-            case "input":
-                var pending = chooser;
+            case "input-begin":
+                if (chooser is not { } offer || claimedInput is not null) return new Reply(false, "入力要求がありません。");
+                claimedInput = offer;
                 chooser = null;
-                if (pending is { } selection && selection.Navigation == navigation)
+                return new Reply(true, Ticket: offer.Ticket);
+            case "input-discard":
+                var discarded = chooser ?? claimedInput;
+                chooser = claimedInput = null;
+                if (discarded is not null && discarded.Navigation == navigation && discarded.Frame == frameId)
+                    await SetInput(discarded.Node, []);
+                break;
+            case "input":
+                var pending = claimedInput;
+                if (pending?.Ticket != request.Ticket || pending is null) return new Reply(false, "入力要求が失効しました。");
+                claimedInput = null;
+                if (pending is { } selection && selection.Navigation == navigation && selection.Frame == frameId)
                 {
-                    var valid = request.Text is not null && await IsSingleInput(selection.Node) && selection.Navigation == navigation;
+                    var valid = request.Text is not null && await IsSingleInput(selection.Node) && selection.Navigation == navigation && selection.Frame == frameId;
                     await SetInput(selection.Node, valid ? [request.Text!] : []);
                     if (!valid && request.Text is not null) return new Reply(false, "入力先が変更されました。");
                 }
@@ -582,6 +616,13 @@ internal sealed class Guest : Form
                 var target = externalLink;
                 externalLink = null;
                 return new Reply(target is not null, target);
+            case "discard-output":
+                if (finishedDownload is { } discardedOutput)
+                {
+                    finishedDownload = null;
+                    File.Delete(discardedOutput);
+                }
+                break;
             case "take-output":
                 var completed = finishedDownload;
                 finishedDownload = null;

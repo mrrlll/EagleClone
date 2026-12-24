@@ -1,4 +1,6 @@
 using System.IO.Pipes;
+using System.Text.Json;
+using System.Threading.Channels;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -14,13 +16,18 @@ internal static class Broker
     internal static async Task Run(StreamReader commands, StreamWriter replies, string appDirectory)
     {
         var start = await Protocol.Read<Start>(commands) ?? throw new IOException();
+        using var interrupted = new CancellationTokenSource();
+        var requests = ReadParent(commands, interrupted);
         var resources = start.Resources.Select(item => new SafeFileHandle((nint)item.Handle, true)).ToArray();
         RecoverSessions(appDirectory);
         var run = Path.Combine(appDirectory, "session-" + Guid.NewGuid().ToString("N"));
         var library = Path.Combine(run, "host");
         var input = Path.Combine(run, "input");
         var output = Path.Combine(run, "output");
-        var profile = start.Profile.Length == 0 ? Path.Combine(run, "profile") : start.Profile;
+        RequirePlainDirectory(appDirectory);
+        var retained = start.Profile.Length == 0 ? null : Path.GetRelativePath(appDirectory, start.Profile);
+        var profile = retained is null ? Path.Combine(run, "profile") : ResolveProfile(appDirectory, retained);
+        var cleaned = false;
         try
         {
             Directory.CreateDirectory(run);
@@ -29,10 +36,19 @@ internal static class Broker
             Directory.CreateDirectory(input);
             Directory.CreateDirectory(output);
             Directory.CreateDirectory(profile);
+            using var profileLease = retained is null ? null : ProfileLease(profile);
             var guestExe = CopyHost(library);
-            using (var isolation = new Isolation())
+            var container = Isolation.NewName();
+            var marker = Path.Combine(run, "container");
+            var journal = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new LeaseRecord(container, retained)));
+            using (var record = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                File.WriteAllText(Path.Combine(run, "container"), isolation.ProfileName);
+                record.Write(journal);
+                record.Flush(flushToDisk: true);
+            }
+            using (var isolation = new Isolation(container))
+            {
+                using var stopGuest = interrupted.Token.Register(isolation.CancelJob);
                 isolation.Grant(library, System.Security.AccessControl.FileSystemRights.ReadAndExecute);
                 isolation.Grant(input, System.Security.AccessControl.FileSystemRights.ReadAndExecute);
                 isolation.Grant(output, System.Security.AccessControl.FileSystemRights.Modify);
@@ -53,15 +69,17 @@ internal static class Broker
                     receive.DisposeLocalCopyOfClientHandle();
                     using var guestInput = new StreamWriter(send) { AutoFlush = true };
                     using var guestOutput = new StreamReader(receive);
-                    await Protocol.Send(guestInput, start with { Profile = profile });
+                    var netLog = start.TraceLoopback ? Path.Combine(output, "net-log.json") : null;
+                    await Protocol.Send(guestInput, start with { Profile = profile, NetLog = netLog });
                     var opened = await ReadGuest(guestOutput, 50);
                     if (!opened.Ok || opened.Window == 0) throw new IOException(opened.Text);
                     Native.GetWindowThreadProcessId((nint)opened.Window, out var owner);
                     if (owner != isolation.ProcessId) throw new IOException();
                     var childWindow = (nint)opened.Window;
                     string? currentOutput = null;
+                    var activated = !start.DeferNavigation;
                     await Protocol.Send(replies, new Reply(true));
-                    while (await Protocol.Read<Request>(commands) is { } request)
+                    await foreach (var request in requests.ReadAllAsync())
                     {
                         if (request.Op == "stop") break;
                         Reply reply;
@@ -69,6 +87,12 @@ internal static class Broker
                         {
                             case "mount":
                                 reply = new Reply(Native.Place(childWindow, request));
+                                if (reply.Ok && !activated && request.Width > 0 && request.Height > 0 && Native.IsWindowVisible(childWindow))
+                                {
+                                    await Protocol.Send(guestInput, new Request("activate"));
+                                    reply = await ReadGuest(guestOutput, 45);
+                                    activated = reply.Ok;
+                                }
                                 break;
                             case "input":
                                 reply = await SupplyFile(request, input, guestInput, guestOutput);
@@ -88,6 +112,13 @@ internal static class Broker
                                 reply = await SaveOutput(request, currentOutput ?? throw new IOException(), guestInput, guestOutput);
                                 break;
     #if DEBUG
+                            case "crash-test":
+                                System.Diagnostics.Process.GetCurrentProcess().Kill();
+                                return;
+                            case "placement":
+                            case "native-click":
+                                reply = Native.Observe(childWindow, request);
+                                break;
                             case "snapshot":
                                 var snapshot = Path.Combine(output, Guid.NewGuid().ToString("N") + ".png");
                                 using (var result = new SafeFileHandle((nint)request.Window, true))
@@ -109,6 +140,9 @@ internal static class Broker
                             case "test-output":
                             case "test-output-status":
     #endif
+                            case "input-begin":
+                            case "input-discard":
+                            case "discard-output":
                             case "status":
                             case "find":
                             case "find-next":
@@ -131,48 +165,145 @@ internal static class Broker
                     Native.ShowWindow(childWindow, 0);
                     await Protocol.Send(guestInput, new Request("stop"));
                     isolation.WaitForExit();
+#if DEBUG
+                    if (netLog is not null && File.Exists(netLog))
+                        File.Copy(netLog, Path.Combine(appDirectory, "trace-" + Guid.NewGuid().ToString("N") + ".json"));
+#endif
                 }
                 finally
                 {
-                    if (start.Profile.Length != 0) isolation.Revoke(profile);
+                    isolation.Stop();
+                    if (retained is not null) isolation.Revoke(profile);
+                    cleaned = Isolation.Recover(container);
                 }
             }
         }
         finally
         {
             foreach (var file in resources) file.Dispose();
-            for (var attempt = 0; attempt < 8 && Directory.Exists(run); ++attempt)
+            for (var attempt = 0; cleaned && attempt < 8 && Directory.Exists(run); ++attempt)
             {
                 try { Directory.Delete(run, recursive: true); }
                 catch (IOException) { await Task.Delay(200); }
                 catch (UnauthorizedAccessException) { await Task.Delay(200); }
             }
         }
+        if (Directory.Exists(run))
+            throw new IOException("Viewer session cleanup must be retried.");
     }
 
-    private static void RecoverSessions(string directory)
+    private static ChannelReader<Request> ReadParent(StreamReader input, CancellationTokenSource interrupted)
     {
-        Directory.CreateDirectory(directory);
+        var queue = Channel.CreateBounded<Request>(4);
+        _ = Task.Run(async () =>
+        {
+            var graceful = false;
+            try
+            {
+                while (await Protocol.Read<Request>(input) is { } request)
+                {
+                    await queue.Writer.WriteAsync(request);
+                    if (request.Op == "stop")
+                    {
+                        graceful = true;
+                        break;
+                    }
+                }
+            }
+            catch (IOException) { }
+            finally
+            {
+                queue.Writer.TryComplete();
+                if (!graceful)
+                {
+                    try { interrupted.Cancel(); }
+                    catch (ObjectDisposedException) { }
+                }
+            }
+        });
+        return queue.Reader;
+    }
+
+    private sealed record LeaseRecord(string Container, string? Profile);
+
+    internal static bool RecoverSessions(string directory)
+    {
+        if (!Directory.Exists(directory)) return true;
+        RequirePlainDirectory(directory);
+        var complete = true;
         foreach (var path in Directory.EnumerateDirectories(directory, "session-*"))
         {
             var name = Path.GetFileName(path);
-            if (!Guid.TryParseExact(name["session-".Length..], "N", out _)
-                || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            if (!Guid.TryParseExact(name["session-".Length..], "N", out _) || IsLink(path))
                 continue;
+
+            var leasePath = Path.Combine(path, "lease");
+            var marker = Path.Combine(path, "container");
+            if (!File.Exists(leasePath) || IsLink(leasePath)) continue;
+            FileStream lease;
+            try { lease = File.Open(leasePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException error) when ((error.HResult & 0xffff) is 32 or 33) { continue; }
+            catch (IOException) { complete = false; continue; }
+            catch (UnauthorizedAccessException) { complete = false; continue; }
 
             try
             {
-                // A live broker holds this lease from before granting any ACLs.
-                using (File.Open(Path.Combine(path, "lease"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                using (lease)
                 {
-                    var marker = Path.Combine(path, "container");
-                    if (File.Exists(marker)) Isolation.Recover(File.ReadAllText(marker));
+                    if (File.Exists(marker))
+                    {
+                        if (IsLink(marker) || new FileInfo(marker).Length > 8192) throw new IOException();
+                        var text = File.ReadAllText(marker);
+                        var record = text.StartsWith('{') ? JsonSerializer.Deserialize<LeaseRecord>(text)
+                            ?? throw new IOException() : new LeaseRecord(text, null);
+                        if (record.Profile is { } retained)
+                        {
+                            var profile = ResolveProfile(directory, retained);
+                            if (Directory.Exists(profile))
+                            {
+                                using var guard = ProfileLease(profile);
+                                Isolation.RestoreProfileAcl(record.Container, profile);
+                            }
+                        }
+                        if (!Isolation.Recover(record.Container)) throw new IOException();
+                    }
                 }
                 Directory.Delete(path, recursive: true);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (IOException) { complete = false; }
+            catch (UnauthorizedAccessException) { complete = false; }
+            catch (JsonException) { complete = false; }
         }
+        return complete;
+    }
+
+    private static bool IsLink(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
+    private static void RequirePlainDirectory(string directory)
+    {
+        for (var at = new DirectoryInfo(directory); at is not null; at = at.Parent)
+        {
+            if (at.Exists && (at.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Links are not allowed in viewer storage.");
+        }
+    }
+
+    private static string ResolveProfile(string root, string relative)
+    {
+        var pieces = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
+        if (pieces.Length != 3 || !Guid.TryParseExact(pieces[0], "D", out _) ||
+            !Guid.TryParseExact(pieces[1], "D", out _) || pieces[2] != "profile")
+            throw new IOException("Invalid retained viewer profile.");
+        var profile = Path.Combine(root, pieces[0], pieces[1], pieces[2]);
+        RequirePlainDirectory(profile);
+        return profile;
+    }
+
+    private static FileStream ProfileLease(string profile)
+    {
+        var lease = Path.Combine(Path.GetDirectoryName(profile)!, "profile-lease");
+        if (File.Exists(lease) && IsLink(lease)) throw new IOException("Invalid profile lease.");
+        return File.Open(lease, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
     private static string CopyHost(string directory)
@@ -194,7 +325,7 @@ internal static class Broker
     {
         if (request.Window == 0)
         {
-            await Protocol.Send(toGuest, new Request("input"));
+            await Protocol.Send(toGuest, new Request("input", Ticket: request.Ticket));
             return await ReadGuest(fromGuest);
         }
 
@@ -209,7 +340,7 @@ internal static class Broker
         await using (var target = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         await using (var source = new ResourceStream(handle, 0, size))
             await source.CopyToAsync(target);
-        await Protocol.Send(toGuest, new Request("input", staged));
+        await Protocol.Send(toGuest, new Request("input", staged, Ticket: request.Ticket));
         var reply = await ReadGuest(fromGuest);
         if (!reply.Ok) Directory.Delete(instance.FullName, recursive: true);
         return reply;
@@ -250,7 +381,7 @@ internal static class Broker
             var top = Math.Clamp(request.Y, 0, client.Bottom);
             var width = Math.Clamp(request.Width, 0, client.Right - left);
             var height = Math.Clamp(request.Height, 0, client.Bottom - top);
-            if (width == 0 || height == 0) return true;
+            if (width == 0 || height == 0) { ShowWindow(child, 0); return true; }
             if (GetParent(child) != parent)
             {
                 ShowWindow(child, 0);
@@ -262,6 +393,43 @@ internal static class Broker
             return SetWindowPos(child, 0, left, top, width, height, 0x0010 | 0x0040);
         }
 
+#if DEBUG
+        internal static Reply Observe(nint child, Request request)
+        {
+            if (!GetWindowRect(child, out var rect)) return new Reply(false);
+            var point = new Point { X = rect.Left + request.X, Y = rect.Top + request.Y };
+            var target = WindowFromPoint(point);
+            var visible = IsWindowVisible(child);
+            var hit = target == child || IsChild(child, target);
+            if (request.Op == "native-click")
+            {
+                if (!visible || !hit || !ScreenToClient(target, ref point)) return new Reply(false, "作品面がマウスの位置にありません。");
+                var lparam = (nint)((point.Y << 16) | (point.X & 0xffff));
+                if (!PostMessageW(target, 0x0201, 1, lparam) || !PostMessageW(target, 0x0202, 0, lparam))
+                    return new Reply(false, "マウス入力を送れません。");
+            }
+            var parent = GetParent(child);
+            var origin = new Point();
+            if (parent != 0) ClientToScreen(parent, ref origin);
+            return new Reply(true, Metrics: new {
+                child = (long)child, parent = (long)parent, visible, hit,
+                x = rect.Left - origin.X, y = rect.Top - origin.Y,
+                width = rect.Right - rect.Left, height = rect.Bottom - rect.Top
+            });
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Point { internal int X, Y; }
+        [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+        [DllImport("user32")] private static extern bool IsChild(nint parent, nint child);
+        [DllImport("user32")] private static extern nint WindowFromPoint(Point point);
+        [DllImport("user32")] private static extern bool ScreenToClient(nint hwnd, ref Point point);
+        [DllImport("user32")] private static extern bool ClientToScreen(nint hwnd, ref Point point);
+        [DllImport("user32", ExactSpelling=true)]
+        private static extern bool PostMessageW(nint hwnd, uint message, nint w, nint l);
+#endif
+        [DllImport("user32")]
+        internal static extern bool IsWindowVisible(nint hwnd);
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect { internal int Left, Top, Right, Bottom; }
         [DllImport("kernel32", SetLastError=true)]

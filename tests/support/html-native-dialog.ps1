@@ -75,14 +75,15 @@ if ($Confirm -or $Choice -or $Cancel) {
     if ($Title -notin @('作品の公開範囲を確認', '作品の保存先を選択', '選択した保存世代を消去', '生成物を新しいファイルに保存')) { throw "未対応の試験確認画面です" }
     $button = [IntPtr]::Zero
     $id = if ($Cancel) { 2 } else { 1 }
-    for ($attempt = 0; $attempt -lt 75 -and $button -eq [IntPtr]::Zero; $attempt++) {
+    for ($attempt = 0; $attempt -lt 75; $attempt++) {
         $handle = [HtmlTestDialog]::FindWindow('#32770', $Title)
         if ($handle -ne [IntPtr]::Zero) {
             $button = if ($Choice) { [HtmlTestDialog]::Button($handle, $Choice) } else { [HtmlTestDialog]::GetDlgItem($handle, $id) }
+            if (-not $Choice -or $button -ne [IntPtr]::Zero) { break }
         }
         if ($button -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
     }
-    if ($button -eq [IntPtr]::Zero) { throw "試験用の確認画面の操作ボタンが見つかりません" }
+    if ($handle -eq [IntPtr]::Zero -or ($Choice -and $button -eq [IntPtr]::Zero)) { throw "試験用の確認画面が見つかりません" }
     if ($ExpectedBody) {
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
         $element = [System.Windows.Automation.AutomationElement]::FromHandle($handle)

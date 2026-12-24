@@ -133,11 +133,6 @@ internal sealed class Isolation : IDisposable
         info.SetAccessControl(security);
     }
 
-    internal void Revoke(string directory)
-    {
-        Revoke(directory, Sid);
-    }
-
     private static void Revoke(string directory, SecurityIdentifier target)
     {
         var info = new DirectoryInfo(directory);
@@ -178,7 +173,7 @@ internal sealed class Isolation : IDisposable
         }
     }
 
-    private static bool ValidName(string name) => name.StartsWith("EagleCloneHtml", StringComparison.Ordinal)
+    internal static bool ValidName(string name) => name.StartsWith("EagleCloneHtml", StringComparison.Ordinal)
         && Guid.TryParseExact(name["EagleCloneHtml".Length..], "N", out _);
 
     internal static bool Recover(string name)

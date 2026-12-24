@@ -8,15 +8,20 @@ export async function htmlPlacement(
   let observed;
   await app.browser.waitUntil(
     async () => {
-      const bounds = await app.browser.execute(() => {
+      const state = await app.browser.execute(() => {
+        const error = document.querySelector(".html-reader [role=alert]");
         const surface = document.querySelector(".html-reader-surface");
-        if (!surface) return null;
+        if (surface?.dataset.ready !== "true")
+          return { error: error?.textContent };
         const rect = surface.getBoundingClientRect();
-        return [rect.x, rect.y, rect.width, rect.height].map((value) =>
-          Math.round(value * devicePixelRatio),
-        );
+        return {
+          bounds: [rect.x, rect.y, rect.width, rect.height].map((value) =>
+            Math.round(value * devicePixelRatio),
+          ),
+        };
       });
-      if (!bounds) return false;
+      if (state.error) throw new Error(state.error);
+      if (!state.bounds) return false;
       const result = await app.ipc("html_preview", {
         assetId,
         operation: "placement",
@@ -27,7 +32,7 @@ export async function htmlPlacement(
       if (!observed.visible || !observed.hit || observed.parent !== result.host)
         return false;
       return [observed.x, observed.y, observed.width, observed.height].every(
-        (value, i) => Math.abs(value - bounds[i]) <= 2,
+        (value, i) => Math.abs(value - state.bounds[i]) <= 2,
       );
     },
     {

@@ -35,6 +35,7 @@ export default function HtmlReader({
 }) {
   const [available, setAvailable] = useState(false);
   const [session, setSession] = useState<string>();
+  const [loaded, setLoaded] = useState(false);
   const [keep, setKeep] = useState(false);
   const [remember, setRemember] = useState(false);
   const [size, setSize] = useState(0);
@@ -128,6 +129,7 @@ export default function HtmlReader({
   async function action(operation: string, options?: unknown) {
     if (pending.current) return;
     setError(undefined);
+    if (operation === "find") setMatches(undefined);
     pending.current = true;
     setBusy(true);
     try {
@@ -136,18 +138,21 @@ export default function HtmlReader({
         active.current = undefined;
         setSession(undefined);
       }
+      if (result?.remember !== undefined) setRemember(result.remember);
+      if (result?.stopped && result.text) setError(result.text);
       if (result?.session) {
         if (!mounted.current) {
           await native("stop", null, result.session);
           return;
         }
         active.current = result.session;
+        setLoaded(false);
         setSession(result.session);
         setKeep(result.keep ?? false);
         setZoom(result.zoom ?? 1);
+        setMatches(result.find?.[1]);
         if (operation === "start") {
           setQuery(result.find?.[0] ?? "");
-          setMatches(result.find?.[1]);
           setSearch(Boolean(result.find));
         }
         setStatus({});
@@ -162,6 +167,11 @@ export default function HtmlReader({
         setGeneration("");
       }
     } catch (failure) {
+      if (operation === "revoke") {
+        const permission = await native("remember-status").catch(() => null);
+        if (mounted.current && permission?.remember !== undefined)
+          setRemember(permission.remember);
+      }
       if (mounted.current) setError(String(failure));
     } finally {
       pending.current = false;
@@ -215,13 +225,19 @@ export default function HtmlReader({
         const key = JSON.stringify(rect);
         const now = performance.now();
         if (last !== key || now - checked > 800) {
-          await native("mount", rect, session);
+          const placement = await native("mount", rect, session);
+          if (
+            !stopped &&
+            active.current === session &&
+            placement?.event === "ready"
+          )
+            setLoaded(true);
           last = key;
         }
         if (now - checked > 800) {
           checked = now;
           const update = await native("status", null, session);
-          if (!stopped && update) {
+          if (!stopped && active.current === session && update) {
             if (update.event === "search-focus") {
               setSearch(true);
               requestAnimationFrame(() => searchInput.current?.focus());
@@ -485,7 +501,11 @@ export default function HtmlReader({
               未許可の素材 {status.matches}件
             </div>
           )}
-          <div className="html-reader-surface" ref={container} />
+          <div
+            className="html-reader-surface"
+            data-ready={loaded}
+            ref={container}
+          />
         </>
       ) : (
         <div className="html-reader-placeholder">
@@ -527,10 +547,24 @@ export default function HtmlReader({
                         if (event.target.value) setKeep(true);
                       }}
                     >
-                      <option value="">一致する版を選ぶ</option>
+                      <option value="">一致する版の最新世代</option>
                       {generations.map((saved) => (
-                        <option key={saved.id} value={saved.id}>
-                          {saved.revision ?? saved.id.slice(0, 8)} ·{" "}
+                        <option
+                          key={saved.id}
+                          value={saved.id}
+                          title={saved.id}
+                        >
+                          {saved.id.slice(0, 8)} ·{" "}
+                          {saved.created > 0
+                            ? new Date(saved.created * 1000).toLocaleString(
+                                "ja-JP",
+                                {
+                                  timeZone: "UTC",
+                                  timeZoneName: "short",
+                                },
+                              )
+                            : "日時の記録なし"}{" "}
+                          · {saved.revision ?? "版の記録なし"} ·{" "}
                           {formatFileSize(saved.size)}
                         </option>
                       ))}

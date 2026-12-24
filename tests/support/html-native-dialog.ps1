@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Title, [string]$Fixture, [switch]$Confirm, [string]$Choice, [switch]$Cancel)
+param([Parameter(Mandatory)][string]$Title, [string]$Fixture, [switch]$Confirm, [string]$Choice, [switch]$Cancel, [string]$ExpectedBody)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System;
@@ -73,14 +73,23 @@ public static class HtmlTestDialog {
 $handle = [IntPtr]::Zero
 if ($Confirm -or $Choice -or $Cancel) {
     if ($Title -notin @('作品の公開範囲を確認', '作品の保存先を選択', '選択した保存世代を消去', '生成物を新しいファイルに保存')) { throw "未対応の試験確認画面です" }
-    for ($attempt = 0; $attempt -lt 75 -and $handle -eq [IntPtr]::Zero; $attempt++) {
-        $handle = [HtmlTestDialog]::FindWindow('#32770', $Title)
-        if ($handle -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
-    }
-    if ($handle -eq [IntPtr]::Zero) { throw "試験用の確認画面が見つかりません" }
+    $button = [IntPtr]::Zero
     $id = if ($Cancel) { 2 } else { 1 }
-    $button = if ($Choice) { [HtmlTestDialog]::Button($handle, $Choice) } else { [HtmlTestDialog]::GetDlgItem($handle, $id) }
-    if ($Choice -and $button -eq [IntPtr]::Zero) { throw "世代の選択肢が見つかりません" }
+    for ($attempt = 0; $attempt -lt 75 -and $button -eq [IntPtr]::Zero; $attempt++) {
+        $handle = [HtmlTestDialog]::FindWindow('#32770', $Title)
+        if ($handle -ne [IntPtr]::Zero) {
+            $button = if ($Choice) { [HtmlTestDialog]::Button($handle, $Choice) } else { [HtmlTestDialog]::GetDlgItem($handle, $id) }
+        }
+        if ($button -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
+    }
+    if ($button -eq [IntPtr]::Zero) { throw "試験用の確認画面の操作ボタンが見つかりません" }
+    if ($ExpectedBody) {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $element = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $nodes = $element.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $body = ($nodes | ForEach-Object { $_.Current.Name }) -join "`n"
+        if (-not $body.Contains($ExpectedBody) -or -not $body.Contains('作成日時')) { throw "確認画面の世代が違います。$body" }
+    }
     $sent = if ($Choice) { [HtmlTestDialog]::PostMessage($button, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) } else { [HtmlTestDialog]::PostMessage($handle, 0x0111, [IntPtr]$id, $button) }
     if (-not $sent) {
         throw "試験用の許可ボタンを操作できません"

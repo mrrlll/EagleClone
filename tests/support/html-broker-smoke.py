@@ -90,6 +90,15 @@ def run(executable, base, number):
 
         assert broker.request(op="test-input", text="single")["ok"]
         broker.wait_for("input")
+        rejected = broker.request(op="input-begin")["ticket"]
+        with (base / ("x" * 241 + ".txt")).open("rb") as long_name:
+            denied = broker.request(op="input", ticket=rejected, window=broker.transfer(long_name),
+                                    text="x" * 241 + ".txt")
+        assert not denied["ok"] and "ファイル名" in denied["text"]
+        assert broker.request(op="status").get("event") != "input"
+
+        assert broker.request(op="test-input", text="single")["ok"]
+        broker.wait_for("input")
         ticket = broker.request(op="input-begin")["ticket"]
         with (base / "sample.txt").open("rb") as selected:
             assert broker.request(op="input", ticket=ticket, window=broker.transfer(selected), text="sample.txt")["ok"]
@@ -146,8 +155,16 @@ def main():
               setTimeout(() => URL.revokeObjectURL(object), 30_000);
             };""", encoding="utf-8")
         (base / "sample.txt").write_text("Selected synthetic marker", encoding="utf-8")
+        (base / ("x" * 241 + ".txt")).write_text("Rejected synthetic name", encoding="utf-8")
         run(exe, base, 1)
         run(exe, base, 2)
+        missing = Broker(exe, base / "missing-workspace")
+        try:
+            bad = missing.request(origin="work://synthetic-missing-entry.invalid/",
+                                  entry="missing.htm", profile="", resources=[])
+            assert not bad["ok"] and "読み込み" in bad["text"] and "隔離" not in bad["text"]
+        finally:
+            missing.close()
         print("PASS: resources, one-time file selection and navigation revocation, generated output, kept storage, teardown")
 
 

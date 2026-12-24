@@ -32,6 +32,7 @@ internal sealed class Guest : Form
     private string? authorizedNavigation;
     private string? frameId;
     private int navigation;
+    private ulong acceptedNavigation;
     private record Choice(int Node, int Navigation, string Frame, string Ticket);
     private Choice? chooser;
     private Choice? claimedInput;
@@ -46,6 +47,8 @@ internal sealed class Guest : Form
     private string? externalLink;
     private bool copyingOutput;
     private bool outputFailed;
+    private string? navigationFailure;
+    private sealed class WorkLoadException(string message, Exception? cause = null) : IOException(message, cause);
 #if DEBUG
     private string? downloadProbe;
 #endif
@@ -79,9 +82,11 @@ internal sealed class Guest : Form
         }
         catch (Exception error)
         {
-            var message = "HTML ビューアーの隔離を確認できませんでした。";
+            var message = error is WorkLoadException
+                ? "HTML の読み込みに失敗しました。"
+                : "HTML ビューアーの隔離を確認できませんでした。";
 #if DEBUG
-            message += " " + error.GetType().Name + " " + error.StackTrace?.Split('\n')[0];
+            message += " " + error.GetType().Name + " " + error.Message;
 #endif
             try { await Protocol.Send(replies, new Reply(false, message)); }
             catch (IOException) { }
@@ -170,6 +175,7 @@ internal sealed class Guest : Form
                 return;
             }
             externalLink = null;
+            navigationFailure = null;
             authorizedNavigation = null;
             chooser = null;
             claimedInput = null;
@@ -177,13 +183,18 @@ internal sealed class Guest : Form
             finishedDownload = null;
             frameId = null;
             navigation++;
+            acceptedNavigation = e.NavigationId;
         };
         core.NavigationCompleted += async (_, e) =>
         {
-            if (!ready) return;
+            if (!ready || e.NavigationId != acceptedNavigation) return;
             try
             {
-                if (!e.IsSuccess) throw new IOException();
+                if (!e.IsSuccess || e.HttpStatusCode >= 400)
+                {
+                    navigationFailure = $"HTML の読み込みに失敗しました（{e.WebErrorStatus}, HTTP {e.HttpStatusCode}）。";
+                    return;
+                }
                 if (!Isolation.CheckChild(core.BrowserProcessId, sidText)) throw new IOException();
                 await Cdp("Page.setInterceptFileChooserDialog", new { enabled = true });
                 await CheckFrame();
@@ -252,6 +263,7 @@ internal sealed class Guest : Form
     private async Task StartWork()
     {
         if (ready) return;
+        if (!IsHtml(entry)) throw new WorkLoadException("The approved HTML entry is missing.");
         ready = true;
         await Navigate(entry);
         await CheckFrame();
@@ -286,15 +298,22 @@ internal sealed class Guest : Form
 
     private async Task Navigate(string key)
     {
-        var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Done(object? sender, CoreWebView2NavigationCompletedEventArgs e) => completed.TrySetResult(e.IsSuccess);
+        var completed = new TaskCompletionSource<CoreWebView2NavigationCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Done(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            if (e.NavigationId == acceptedNavigation) completed.TrySetResult(e);
+        }
         core.NavigationCompleted += Done;
         try
         {
             authorizedNavigation = key;
             core.Navigate(origin + key);
-            if (!await completed.Task.WaitAsync(TimeSpan.FromSeconds(40))) throw new IOException();
+            var result = await completed.Task.WaitAsync(TimeSpan.FromSeconds(40));
+            if (!result.IsSuccess || result.HttpStatusCode >= 400)
+                throw new WorkLoadException($"Navigation: {result.WebErrorStatus}, HTTP {result.HttpStatusCode}");
         }
+        catch (TimeoutException error) when (ready) { throw new WorkLoadException("Navigation timed out.", error); }
+        catch (WorkLoadException error) when (!ready) { throw new IOException("Isolation guard navigation failed.", error); }
         finally { core.NavigationCompleted -= Done; }
     }
 
@@ -513,6 +532,7 @@ internal sealed class Guest : Form
         {
             case "activate": await StartWork(); break;
             case "status":
+                if (navigationFailure is { } loadError) return new Reply(false, loadError);
                 if (outputFailed) { outputFailed = false; return new Reply(true, Event: "output-failed"); }
                 if (accelerator is { } key)
                 {

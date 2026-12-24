@@ -1,5 +1,4 @@
 using System.IO.Pipes;
-using System.Text.Json;
 using System.Threading.Channels;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -19,35 +18,30 @@ internal static class Broker
         using var interrupted = new CancellationTokenSource();
         var requests = ReadParent(commands, interrupted);
         var resources = start.Resources.Select(item => new SafeFileHandle((nint)item.Handle, true)).ToArray();
-        RecoverSessions(appDirectory);
+        SessionRecovery.Recover(appDirectory);
         var run = Path.Combine(appDirectory, "session-" + Guid.NewGuid().ToString("N"));
         var library = Path.Combine(run, "host");
         var input = Path.Combine(run, "input");
         var output = Path.Combine(run, "output");
-        RequirePlainDirectory(appDirectory);
+        SessionRecovery.RequirePlainDirectory(appDirectory);
+        Directory.CreateDirectory(appDirectory);
         var retained = start.Profile.Length == 0 ? null : Path.GetRelativePath(appDirectory, start.Profile);
-        var profile = retained is null ? Path.Combine(run, "profile") : ResolveProfile(appDirectory, retained);
+        var profile = retained is null ? Path.Combine(run, "profile") : SessionRecovery.ResolveProfile(appDirectory, retained);
+        var container = Isolation.NewName();
+        var record = new SessionRecovery.Record(container, retained);
         var cleaned = false;
         try
         {
-            Directory.CreateDirectory(run);
-            using var lease = new FileStream(Path.Combine(run, "lease"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            Directory.CreateDirectory(library);
-            Directory.CreateDirectory(input);
-            Directory.CreateDirectory(output);
-            Directory.CreateDirectory(profile);
-            using var profileLease = retained is null ? null : ProfileLease(profile);
-            var guestExe = CopyHost(library);
-            var container = Isolation.NewName();
-            var marker = Path.Combine(run, "container");
-            var journal = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new LeaseRecord(container, retained)));
-            using (var record = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using var lease = SessionRecovery.Begin(run, record);
+            try
             {
-                record.Write(journal);
-                record.Flush(flushToDisk: true);
-            }
-            using (var isolation = new Isolation(container))
-            {
+                Directory.CreateDirectory(library);
+                Directory.CreateDirectory(input);
+                Directory.CreateDirectory(output);
+                Directory.CreateDirectory(profile);
+                var guestExe = CopyHost(library);
+                using var profileLease = retained is null ? null : SessionRecovery.ProfileLease(profile);
+                using var isolation = new Isolation(container);
                 using var stopGuest = interrupted.Token.Register(isolation.CancelJob);
                 isolation.Grant(library, System.Security.AccessControl.FileSystemRights.ReadAndExecute);
                 isolation.Grant(input, System.Security.AccessControl.FileSystemRights.ReadAndExecute);
@@ -72,7 +66,12 @@ internal static class Broker
                     var netLog = start.TraceLoopback ? Path.Combine(output, "net-log.json") : null;
                     await Protocol.Send(guestInput, start with { Profile = profile, NetLog = netLog });
                     var opened = await ReadGuest(guestOutput, 50);
-                    if (!opened.Ok || opened.Window == 0) throw new IOException(opened.Text);
+                    if (!opened.Ok)
+                    {
+                        await Protocol.Send(replies, opened);
+                        return;
+                    }
+                    if (opened.Window == 0) throw new IOException(opened.Text);
                     Native.GetWindowThreadProcessId((nint)opened.Window, out var owner);
                     if (owner != isolation.ProcessId) throw new IOException();
                     var childWindow = (nint)opened.Window;
@@ -93,6 +92,7 @@ internal static class Broker
                                     reply = await ReadGuest(guestOutput, 45);
                                     activated = reply.Ok;
                                 }
+                                if (reply.Ok && activated) reply = reply with { Event = "ready" };
                                 break;
                             case "input":
                                 reply = await SupplyFile(request, input, guestInput, guestOutput);
@@ -173,23 +173,26 @@ internal static class Broker
                 finally
                 {
                     isolation.Stop();
-                    if (retained is not null) isolation.Revoke(profile);
-                    cleaned = Isolation.Recover(container);
+                }
+            }
+            finally
+            {
+                foreach (var file in resources) file.Dispose();
+                for (var attempt = 0; attempt < 4 && !cleaned; ++attempt)
+                {
+                    try { SessionRecovery.Clean(appDirectory, run, record); cleaned = true; }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        if (attempt == 3) throw;
+                        await Task.Delay(200);
+                    }
                 }
             }
         }
         finally
         {
-            foreach (var file in resources) file.Dispose();
-            for (var attempt = 0; cleaned && attempt < 8 && Directory.Exists(run); ++attempt)
-            {
-                try { Directory.Delete(run, recursive: true); }
-                catch (IOException) { await Task.Delay(200); }
-                catch (UnauthorizedAccessException) { await Task.Delay(200); }
-            }
+            if (cleaned) File.Delete(SessionRecovery.Journal(run));
         }
-        if (Directory.Exists(run))
-            throw new IOException("Viewer session cleanup must be retried.");
     }
 
     private static ChannelReader<Request> ReadParent(StreamReader input, CancellationTokenSource interrupted)
@@ -224,88 +227,6 @@ internal static class Broker
         return queue.Reader;
     }
 
-    private sealed record LeaseRecord(string Container, string? Profile);
-
-    internal static bool RecoverSessions(string directory)
-    {
-        if (!Directory.Exists(directory)) return true;
-        RequirePlainDirectory(directory);
-        var complete = true;
-        foreach (var path in Directory.EnumerateDirectories(directory, "session-*"))
-        {
-            var name = Path.GetFileName(path);
-            if (!Guid.TryParseExact(name["session-".Length..], "N", out _) || IsLink(path))
-                continue;
-
-            var leasePath = Path.Combine(path, "lease");
-            var marker = Path.Combine(path, "container");
-            if (!File.Exists(leasePath) || IsLink(leasePath)) continue;
-            FileStream lease;
-            try { lease = File.Open(leasePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException error) when ((error.HResult & 0xffff) is 32 or 33) { continue; }
-            catch (IOException) { complete = false; continue; }
-            catch (UnauthorizedAccessException) { complete = false; continue; }
-
-            try
-            {
-                using (lease)
-                {
-                    if (File.Exists(marker))
-                    {
-                        if (IsLink(marker) || new FileInfo(marker).Length > 8192) throw new IOException();
-                        var text = File.ReadAllText(marker);
-                        var record = text.StartsWith('{') ? JsonSerializer.Deserialize<LeaseRecord>(text)
-                            ?? throw new IOException() : new LeaseRecord(text, null);
-                        if (record.Profile is { } retained)
-                        {
-                            var profile = ResolveProfile(directory, retained);
-                            if (Directory.Exists(profile))
-                            {
-                                using var guard = ProfileLease(profile);
-                                Isolation.RestoreProfileAcl(record.Container, profile);
-                            }
-                        }
-                        if (!Isolation.Recover(record.Container)) throw new IOException();
-                    }
-                }
-                Directory.Delete(path, recursive: true);
-            }
-            catch (IOException) { complete = false; }
-            catch (UnauthorizedAccessException) { complete = false; }
-            catch (JsonException) { complete = false; }
-        }
-        return complete;
-    }
-
-    private static bool IsLink(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-
-    private static void RequirePlainDirectory(string directory)
-    {
-        for (var at = new DirectoryInfo(directory); at is not null; at = at.Parent)
-        {
-            if (at.Exists && (at.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Links are not allowed in viewer storage.");
-        }
-    }
-
-    private static string ResolveProfile(string root, string relative)
-    {
-        var pieces = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
-        if (pieces.Length != 3 || !Guid.TryParseExact(pieces[0], "D", out _) ||
-            !Guid.TryParseExact(pieces[1], "D", out _) || pieces[2] != "profile")
-            throw new IOException("Invalid retained viewer profile.");
-        var profile = Path.Combine(root, pieces[0], pieces[1], pieces[2]);
-        RequirePlainDirectory(profile);
-        return profile;
-    }
-
-    private static FileStream ProfileLease(string profile)
-    {
-        var lease = Path.Combine(Path.GetDirectoryName(profile)!, "profile-lease");
-        if (File.Exists(lease) && IsLink(lease)) throw new IOException("Invalid profile lease.");
-        return File.Open(lease, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-    }
-
     private static string CopyHost(string directory)
     {
         var root = AppContext.BaseDirectory;
@@ -331,19 +252,50 @@ internal static class Broker
 
         using var handle = new SafeFileHandle((nint)request.Window, true);
         var name = request.Text ?? "";
-        if (name.Length is 0 or > 240 || name != Path.GetFileName(name) || name == "." || name == "..")
-            return new Reply(false, "ファイル名が正しくありません。");
-        var size = RandomAccess.GetLength(handle);
-        if (size > InputLimit) return new Reply(false, "入力は64 MiBまでです。");
-        var instance = Directory.CreateDirectory(Path.Combine(directory, Guid.NewGuid().ToString("N")));
-        var staged = Path.Combine(instance.FullName, name);
-        await using (var target = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        await using (var source = new ResourceStream(handle, 0, size))
-            await source.CopyToAsync(target);
+        if (name.Length is 0 or > 240 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            name != Path.GetFileName(name) || name is "." or "..")
+            return await RejectInput(request, "ファイル名が正しくありません。", toGuest, fromGuest);
+        string? instance = null;
+        string? staged = null;
+        var error = "入力ファイルを準備できませんでした。";
+        try
+        {
+            var size = RandomAccess.GetLength(handle);
+            if (size > InputLimit) error = "入力は64 MiBまでです。";
+            else
+            {
+                instance = Directory.CreateDirectory(Path.Combine(directory, Guid.NewGuid().ToString("N"))).FullName;
+                var candidate = Path.Combine(instance, name);
+                await using (var target = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await using (var source = new ResourceStream(handle, 0, size))
+                    await source.CopyToAsync(target);
+                staged = candidate;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            RemoveStaged(instance);
+        }
+        if (staged is null) return await RejectInput(request, error, toGuest, fromGuest);
         await Protocol.Send(toGuest, new Request("input", staged, Ticket: request.Ticket));
         var reply = await ReadGuest(fromGuest);
-        if (!reply.Ok) Directory.Delete(instance.FullName, recursive: true);
+        if (!reply.Ok) RemoveStaged(instance);
         return reply;
+    }
+
+    private static async Task<Reply> RejectInput(Request request, string reason, StreamWriter toGuest, StreamReader fromGuest)
+    {
+        await Protocol.Send(toGuest, new Request("input", Ticket: request.Ticket));
+        await ReadGuest(fromGuest);
+        return new Reply(false, reason);
+    }
+
+    private static void RemoveStaged(string? instance)
+    {
+        if (instance is null) return;
+        try { Directory.Delete(instance, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static async Task<Reply> SaveOutput(Request request, string directory, StreamWriter toGuest, StreamReader fromGuest)
@@ -405,7 +357,8 @@ internal static class Broker
             {
                 if (!visible || !hit || !ScreenToClient(target, ref point)) return new Reply(false, "作品面がマウスの位置にありません。");
                 var lparam = (nint)((point.Y << 16) | (point.X & 0xffff));
-                if (!PostMessageW(target, 0x0201, 1, lparam) || !PostMessageW(target, 0x0202, 0, lparam))
+                if (!PostMessageW(target, 0x0200, 0, lparam) ||
+                    !PostMessageW(target, 0x0201, 1, lparam) || !PostMessageW(target, 0x0202, 0, lparam))
                     return new Reply(false, "マウス入力を送れません。");
             }
             var parent = GetParent(child);

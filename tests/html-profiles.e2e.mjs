@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFile } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { withFileLock } from "./support/html-file-lock.mjs";
 import { htmlPlacement } from "./support/html-placement.mjs";
 import { withApp } from "./support/app.mjs";
 
@@ -40,7 +40,7 @@ await withApp(
       app.ipc("html_preview", { assetId, operation, options });
     const count = async () =>
       (await readdir(workspace).catch(() => [])).filter((name) =>
-        name.startsWith("session-"),
+        /^session-[0-9a-f]{32}$/.test(name),
       ).length;
     const wait = (test) => browser.waitUntil(test, { timeout: 30_000 });
     const dialog = (...args) =>
@@ -54,34 +54,18 @@ await withApp(
         ],
         { windowsHide: true, timeout: 30_000 },
       );
-    const choose = (choice) =>
-      dialog("-Title", "作品の保存先を選択", "-Choice", choice);
-    async function withProfileLocked(profile, action) {
-      const lock = spawn(
-        "pwsh.exe",
-        [
-          "-NoProfile",
-          "-Command",
-          "$lease = [IO.File]::Open($env:EAGLE_TEST_PROFILE_LEASE, 'Open', 'ReadWrite', 'None'); [Console]::WriteLine('locked'); [void][Console]::ReadLine(); $lease.Dispose()",
-        ],
-        {
-          windowsHide: true,
-          env: {
-            ...process.env,
-            EAGLE_TEST_PROFILE_LEASE: join(profile, "..", "profile-lease"),
-          },
-        },
+    const choose = (choice, expected) =>
+      dialog(
+        "-Title",
+        "作品の保存先を選択",
+        "-Choice",
+        choice,
+        ...(expected ? ["-ExpectedBody", expected] : []),
       );
-      const lockExit = once(lock, "exit");
-      try {
-        const first = await Promise.race([once(lock.stdout, "data"), lockExit]);
-        assert.match(String(first[0]), /locked/);
-        await action();
-      } finally {
-        lock.stdin.end("\n");
-        await lockExit;
-      }
-    }
+    const withProfileLocked = (profile, action) =>
+      withFileLock(join(profile, "..", "profile-lease"), action, {
+        exclusive: true,
+      });
     async function show() {
       await browser.$(`.tile[data-asset-id="${assetId}"]`).doubleClick();
       await browser.$("button=HTML を実行").waitForDisplayed();
@@ -154,6 +138,10 @@ await withApp(
     await find("Synthetic visit 2", "1件");
     await find("Temporary approved marker", "0件");
     await shutdown();
+    await show();
+    await open();
+    await find("Synthetic visit 3", "1件");
+    await shutdown();
 
     await show();
     await browser
@@ -169,7 +157,7 @@ await withApp(
     await browser.$("button=HTML を実行").waitForEnabled();
     assert.equal(await browser.$(".html-reader-surface").isExisting(), false);
     assert.equal(await count(), 0);
-    const carry = choose("確認した版に継承");
+    const carry = choose("確認した版に継承", initial.generations[1].id);
     await browser.execute(() =>
       [...document.querySelectorAll("button")]
         .find((button) => button.textContent === "HTML を実行")
@@ -184,7 +172,7 @@ await withApp(
     assert.equal(await count(), 1);
     await assert.rejects(invoke("crash-test"));
     const active = (await readdir(workspace)).find((name) =>
-      name.startsWith("session-"),
+      /^session-[0-9a-f]{32}$/.test(name),
     );
     assert.ok(
       active,
@@ -218,10 +206,43 @@ await withApp(
     const generations = (await invoke("preference")).generations;
     assert.equal(generations.length, 2);
     assert.ok(generations.every((generation) => generation.size > 0));
+    assert.equal(generations[0].revision, generations[1].revision);
+    assert.deepEqual(
+      generations.map(({ id, created }) => ({ id, created })),
+      initial.generations.map(({ id, created }) => ({ id, created })),
+    );
+    for (const generation of generations) {
+      const option = browser.$(
+        `select[aria-label="保存世代"] option[value="${generation.id}"]`,
+      );
+      assert.match(
+        await option.getText(),
+        new RegExp(generation.id.slice(0, 8)),
+      );
+      assert.match(await option.getText(), /UTC/);
+    }
+    await browser
+      .$('select[aria-label="保存世代"]')
+      .selectByAttribute("value", initial.generations[0].id);
+    await open();
+    const journalName = (await readdir(workspace)).find((name) =>
+      name.endsWith(".recovery"),
+    );
+    assert.ok(journalName);
+    // The lease is locked while live. Prove selection from the surviving storage value.
+    await find("Synthetic visit 4", "1件");
+    await shutdown();
+    await show();
     await browser
       .$('select[aria-label="保存世代"]')
       .selectByAttribute("value", initial.generations[1].id);
-    const remove = dialog("-Title", "選択した保存世代を消去", "-Confirm");
+    const remove = dialog(
+      "-Title",
+      "選択した保存世代を消去",
+      "-Confirm",
+      "-ExpectedBody",
+      initial.generations[1].id,
+    );
     await browser.execute(() =>
       [...document.querySelectorAll("button")]
         .find((button) => button.textContent === "選択した世代を消去")

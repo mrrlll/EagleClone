@@ -152,6 +152,17 @@ struct Generation {
     created: u64,
 }
 
+impl Generation {
+    fn description(&self) -> String {
+        let created = (self.created > 0)
+            .then(|| chrono::DateTime::from_timestamp(self.created as i64, 0))
+            .flatten()
+            .map(|time| time.format("%Y/%m/%d %H:%M:%S UTC").to_string())
+            .unwrap_or_else(|| "日時の記録なし".into());
+        format!("保存世代 {}\n作成日時 {}", self.id, created)
+    }
+}
+
 #[derive(Default, Deserialize, serde::Serialize)]
 #[serde(default)]
 struct Preference {
@@ -485,8 +496,8 @@ async fn choose_generation(
             .collect::<Vec<_>>()
             .join("\n");
         let prompt = window.dialog().message(format!(
-            "開く版 {}\n入口と素材 {} 件\n{}{}\n\n現在の版のコードが以前の保存データを読むことを許可する場合は「確認した版に継承」を選択してください。",
-            &version[..16], prepared.files.len(), version_names,
+            "継承元\n{}\n\n開く版 {}\n入口と素材 {} 件\n{}{}\n\n現在の版のコードが以前の保存データを読むことを許可する場合は「確認した版に継承」を選択してください。",
+            original.description(), &version[..16], prepared.files.len(), version_names,
             if prepared.files.len() > 12 { "\nほかの名前は素材の公開範囲の確認画面に表示されます。" } else { "" },
         )).title("作品の保存先を選択")
           .buttons(MessageDialogButtons::YesNoCancelCustom(
@@ -821,10 +832,16 @@ pub(super) async fn control(
             catalog.mark_used(&asset_id).await?;
         }
         let session = state.as_ref().context("作品を開けませんでした")?;
+        let folder = catalog.directory.join("html-works").join(id.to_string());
         return Ok(json!({
             "session": session.token, "keep": session.keep, "zoom": session.zoom,
-            "find": session.find,
+            "find": session.find, "remember": !Preference::load(&folder)?.paths.is_empty(),
         }));
+    }
+
+    if operation == "remember-status" {
+        let folder = catalog.directory.join("html-works").join(id.to_string());
+        return Ok(json!({ "remember": !Preference::load(&folder)?.paths.is_empty() }));
     }
 
     if operation == "preference" && state.is_none() {
@@ -854,17 +871,18 @@ pub(super) async fn control(
                 .as_str()
                 .context("保存世代を選択してください")?,
         )?;
-        ensure!(
-            prefs
-                .generations
-                .iter()
-                .any(|version| version.id == generation),
-            "保存世代が見つかりません"
-        );
+        let selected = prefs
+            .generations
+            .iter()
+            .find(|version| version.id == generation)
+            .context("保存世代が見つかりません")?;
         if confirm(
             &window,
             "選択した保存世代を消去",
-            "この世代に保存した作品データを消去します。".into(),
+            format!(
+                "{}\n\nこの世代に保存した作品データを消去します。",
+                selected.description()
+            ),
         )
         .await?
         {
@@ -1217,7 +1235,7 @@ pub(super) async fn control(
                 choose_generation(&window, &prepared, &mut prefs, keep, None, prior).await?
             else {
                 return Ok(if state.is_none() {
-                    json!({"stopped":true})
+                    json!({"stopped":true,"remember":false})
                 } else {
                     Value::Null
                 });
@@ -1237,7 +1255,7 @@ pub(super) async fn control(
             if let Some(old) = state.take() {
                 old.broker.finish().await;
             }
-            let mut replacement = cancellable_launch(
+            let replacement = cancellable_launch(
                 &mut cancellation,
                 &catalog.directory,
                 launch(
@@ -1250,13 +1268,25 @@ pub(super) async fn control(
                     zoom,
                 ),
             )
-            .await?;
-            replacement
+            .await;
+            let mut replacement = match replacement {
+                Ok(session) => session,
+                Err(error) => {
+                    return Ok(json!({ "stopped":true,
+                    "remember":!prefs.paths.is_empty(), "text":error.to_string() }))
+                }
+            };
+            if let Err(error) = replacement
                 .broker
                 .send(json!({"op":"zoom","number":zoom}), 6)
-                .await?;
-            let reply =
-                json!({ "session": replacement.token, "keep": replacement.keep, "zoom": zoom });
+                .await
+            {
+                replacement.broker.finish().await;
+                return Ok(json!({ "stopped":true,
+                    "remember":!prefs.paths.is_empty(), "text":error.to_string() }));
+            }
+            let reply = json!({ "session": replacement.token, "keep": replacement.keep,
+                "zoom": zoom, "remember": !prefs.paths.is_empty() });
             *state = Some(replacement);
             Ok(reply)
         }

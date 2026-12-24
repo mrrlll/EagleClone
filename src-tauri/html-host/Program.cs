@@ -40,7 +40,7 @@ internal static class Program
         }
         else if (args is ["--reap", var workspace])
         {
-            try { Environment.ExitCode = Broker.RecoverSessions(workspace) ? 0 : 1; }
+            try { Environment.ExitCode = SessionRecovery.Recover(workspace) ? 0 : 1; }
             catch { Environment.ExitCode = 1; }
         }
         else if (args is ["--broker", var appDirectory])

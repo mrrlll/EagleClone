@@ -1151,6 +1151,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "catalog",
+ "chrono",
  "drag",
  "image-webp",
  "include_dir",

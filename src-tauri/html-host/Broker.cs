@@ -12,9 +12,15 @@ internal static class Broker
     private static readonly HashSet<string> OutputExtensions = new(StringComparer.Ordinal)
         { ".png", ".jpg", ".jpeg", ".webp", ".txt", ".json", ".csv" };
 
-    internal static async Task Run(StreamReader commands, StreamWriter replies, string appDirectory)
+    internal static async Task Run(StreamReader commands, StreamWriter replies, string appDirectory, HostPackage? package)
     {
         var start = await Protocol.Read<Start>(commands) ?? throw new IOException();
+        if (package is not null)
+        {
+            if (!start.DeferNavigation || start.ProtocolVersion != 0 || start.ExpectedRuntime is not null)
+                throw new InvalidDataException("Invalid bundled host startup contract.");
+            start = start with { ProtocolVersion = package.Protocol, ExpectedRuntime = package.Webview };
+        }
         using var interrupted = new CancellationTokenSource();
         var requests = ReadParent(commands, interrupted);
         var resources = start.Resources.Select(item => new SafeFileHandle((nint)item.Handle, true)).ToArray();
@@ -39,7 +45,11 @@ internal static class Broker
                 Directory.CreateDirectory(input);
                 Directory.CreateDirectory(output);
                 Directory.CreateDirectory(profile);
-                var guestExe = CopyHost(library);
+                var guestExe = package?.CopyTo(library)
+#if DEBUG
+                    ?? CopyHost(library)
+#endif
+                    ?? throw new InvalidDataException("Missing bundled host.");
                 using var profileLease = retained is null ? null : SessionRecovery.ProfileLease(profile);
                 using var isolation = new Isolation(container);
                 using var stopGuest = interrupted.Token.Register(isolation.CancelJob);
@@ -63,8 +73,11 @@ internal static class Broker
                     receive.DisposeLocalCopyOfClientHandle();
                     using var guestInput = new StreamWriter(send) { AutoFlush = true };
                     using var guestOutput = new StreamReader(receive);
+#if DEBUG
                     var netLog = start.TraceLoopback ? Path.Combine(output, "net-log.json") : null;
-                    await Protocol.Send(guestInput, start with { Profile = profile, NetLog = netLog });
+                    start = start with { NetLog = netLog };
+#endif
+                    await Protocol.Send(guestInput, start with { Profile = profile });
                     var opened = await ReadGuest(guestOutput, 50);
                     if (!opened.Ok)
                     {
@@ -227,6 +240,7 @@ internal static class Broker
         return queue.Reader;
     }
 
+#if DEBUG
     private static string CopyHost(string directory)
     {
         var root = AppContext.BaseDirectory;
@@ -238,6 +252,7 @@ internal static class Broker
             File.Copy(Path.Combine(root, name), Path.Combine(directory, name));
         return Path.Combine(directory, "HtmlHost.exe");
     }
+#endif
 
     private static async Task<Reply> ReadGuest(StreamReader output, int timeout = 8) =>
         await Protocol.Read<Reply>(output).WaitAsync(TimeSpan.FromSeconds(timeout)) ?? throw new IOException();

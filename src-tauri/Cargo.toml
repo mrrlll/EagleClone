@@ -5,6 +5,7 @@ edition = "2021"
 [features]
 test-support = []
 html-viewer-test = []
+html-viewer-candidate = []
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 [dependencies]

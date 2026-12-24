@@ -119,6 +119,10 @@ PSDは合成画像を表示します。レイヤー編集には対応しませ�
 
 HTML を既定のアプリで開く場合は確認画面が出ます。外部アプリには EagleClone 内の隔離が適用されません。
 
+Windows x64 の同梱ホストは `bun run build:html-host` で発行します。展開物と NSIS は同じ版の `html-host/` を使います。通常ビルドに発行物を同梱しても、内蔵表示と JavaScript 実行は無効のままです。
+
+開発者向けの `bun run build:html-candidate` は、配布形態で隔離を試験するためのローカル候補版を作ります。候補版は実行ファイルの隣の `candidate-data` を使い、同梱ホストと WebView2 の検証対象版が一致する場合だけ内蔵表示を開始します。閉域での独立観測と実際のインストール・更新を含む検証は公開前の作業です。
+
 ### HTML 隔離ビューアーを検証する
 
 Windows x64 と .NET 10 Desktop Runtime が必要です。WebDriver の準備は下記の実アプリ試験と共通です。PowerShell の環境変数には検証用の出力先を指定します。

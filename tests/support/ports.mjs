@@ -51,6 +51,7 @@ export const ports = Object.freeze({
   "html-pdf-compat": 4699,
   "html-profiles": 4701,
   "html-recovery": 4703,
+  "html-package": 4705,
   pdfHtmlEdge: 4695,
   collectorEdge: 9537,
 });

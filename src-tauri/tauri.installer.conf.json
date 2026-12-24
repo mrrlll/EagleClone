@@ -5,7 +5,8 @@
     "icon": ["icons/icon.ico"],
     "resources": {
       "../target/release/eagleclone-collector-host.exe": "collector/eagleclone-collector-host.exe",
-      "../target/release/browser-extension/": "collector/browser-extension/"
+      "../target/release/browser-extension/": "collector/browser-extension/",
+      "../target/release/html-host/": "html-host/"
     },
     "windows": {
       "nsis": {

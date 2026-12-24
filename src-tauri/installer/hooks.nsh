@@ -3,6 +3,34 @@
 
 Var EagleCloneHadDesktopShortcut
 
+; The main application's shutdown closes the broker pipe and its isolated Job.
+; Check only this installation's versioned host files before replacing them.
+!macro EAGLECLONE_REQUIRE_HTML_HOST_IDLE
+  Push $R0
+  Push $R1
+  Push $R2
+  FindFirst $R0 $R1 "$INSTDIR\html-host\*"
+  ${DoWhile} $R1 != ""
+    ${If} $R1 != "."
+    ${AndIf} $R1 != ".."
+    ${AndIf} ${FileExists} "$INSTDIR\html-host\$R1\HtmlHost.exe"
+      ClearErrors
+      FileOpen $R2 "$INSTDIR\html-host\$R1\HtmlHost.exe" a
+      ${If} ${Errors}
+        FindClose $R0
+        MessageBox MB_OK|MB_ICONSTOP "HTML ビューアーを終了し、もう一度実行してください。" /SD IDOK
+        Abort
+      ${EndIf}
+      FileClose $R2
+    ${EndIf}
+    FindNext $R0 $R1
+  ${Loop}
+  FindClose $R0
+  Pop $R2
+  Pop $R1
+  Pop $R0
+!macroend
+
 ; Tauri closes only the main exe. The browser starts the collector host for
 ; each message, so close it the same way before its file is replaced.
 !macro EAGLECLONE_CLOSE_COLLECTOR_HOST
@@ -13,6 +41,7 @@ Var EagleCloneHadDesktopShortcut
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro EAGLECLONE_CLOSE_COLLECTOR_HOST
+  !insertmacro EAGLECLONE_REQUIRE_HTML_HOST_IDLE
   IfFileExists "$DESKTOP\${PRODUCTNAME}.lnk" 0 +2
     StrCpy $EagleCloneHadDesktopShortcut 1
 !macroend
@@ -33,6 +62,7 @@ Var EagleCloneHadDesktopShortcut
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro EAGLECLONE_CLOSE_COLLECTOR_HOST
+  !insertmacro EAGLECLONE_REQUIRE_HTML_HOST_IDLE
   ${If} $UpdateMode <> 1
     ${If} ${FileExists} "$INSTDIR\collector\registration\*.*"
       ; Run the same check as Tauri before touching the registration.

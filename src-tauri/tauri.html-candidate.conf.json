@@ -1,0 +1,9 @@
+{
+  "productName": "EagleClone HTML Candidate",
+  "identifier": "local.eagleclone.desktop.html-candidate",
+  "bundle": {
+    "windows": {
+      "webviewInstallMode": { "type": "skip" }
+    }
+  }
+}

@@ -109,6 +109,10 @@ internal sealed class Guest : Form
     {
         origin = start.Origin;
         entry = start.Entry;
+#if !DEBUG
+        if (start.ProtocolVersion != 1 || start.ExpectedRuntime is null || !start.DeferNavigation)
+            throw new InvalidDataException("Invalid guest startup contract.");
+#endif
         foreach (var resource in start.Resources)
         {
             var handle = new SafeFileHandle((nint)resource.Handle, ownsHandle: true);
@@ -129,6 +133,8 @@ internal sealed class Guest : Form
             options.AdditionalBrowserArguments = "--log-net-log=\"" + netLog + "\"";
 #endif
         environment = await CoreWebView2Environment.CreateAsync(null, start.Profile, options);
+        if (start.ExpectedRuntime is { } version && environment.BrowserVersionString != version)
+            throw new InvalidOperationException("WebView2 Runtime changed after the package check.");
         environment.BrowserProcessExited += (_, _) => browserExited.TrySetResult();
         controller = await environment.CreateCoreWebView2ControllerAsync(Handle);
         controller.AllowExternalDrop = false;
@@ -139,6 +145,17 @@ internal sealed class Guest : Form
         if (!environment.GetProcessInfos().Any(info => info.ProcessId == core.BrowserProcessId)
             || environment.GetProcessInfos().Any(info => !Isolation.CheckChild((uint)info.ProcessId, sidText)))
             throw new InvalidOperationException();
+#if !DEBUG
+        environment.ProcessInfosChanged += (_, _) =>
+        {
+            try
+            {
+                if (!stopping && environment.GetProcessInfos().Any(info => !Isolation.CheckChild((uint)info.ProcessId, sidText)))
+                    Close();
+            }
+            catch { Close(); }
+        };
+#endif
 
         core.Settings.IsWebMessageEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;

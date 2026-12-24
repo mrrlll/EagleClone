@@ -1,3 +1,6 @@
+#[cfg(feature = "html-viewer-candidate")]
+#[path = "package.rs"]
+mod package;
 #[path = "resources.rs"]
 mod resources;
 
@@ -236,24 +239,69 @@ struct Broker {
     output: BufReader<ChildStdout>,
     interrupt: Option<tokio::sync::watch::Receiver<bool>>,
     workspace: PathBuf,
+    _package_locks: Vec<File>,
 }
 
 pub(super) fn available() -> bool {
-    cfg!(debug_assertions)
-        && executable().is_some_and(|path| path.is_file())
-        && std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some()
+    #[cfg(feature = "html-viewer-candidate")]
+    return true;
+    #[cfg(not(feature = "html-viewer-candidate"))]
+    return cfg!(debug_assertions)
+        && debug_executable().is_some_and(|path| path.is_file())
+        && std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some();
 }
 
-fn executable() -> Option<PathBuf> {
+#[cfg(not(feature = "html-viewer-candidate"))]
+fn debug_executable() -> Option<PathBuf> {
     let folder = option_env!("EAGLECLONE_HTML_HOST_BUILD")?;
     Some(Path::new(folder).join("HtmlHost.exe"))
 }
 
+fn host_command(mode: &str, workspace: &Path) -> Result<(Command, Vec<File>, Option<Value>)> {
+    #[cfg(feature = "html-viewer-candidate")]
+    {
+        let host = package::verify().context("同梱 HTML ホストを確認できません")?;
+        let mut command = Command::new(&host.executable);
+        command
+            .current_dir(host.executable.parent().unwrap())
+            .env_clear();
+        for name in [
+            "SystemRoot",
+            "WINDIR",
+            "SystemDrive",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramW6432",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "APPDATA",
+        ] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        command
+            .arg(if mode == "--broker" {
+                "--bundled-broker"
+            } else {
+                mode
+            })
+            .arg(workspace);
+        Ok((command, host.locks, Some(host.manifest)))
+    }
+    #[cfg(not(feature = "html-viewer-candidate"))]
+    {
+        let mut command =
+            Command::new(debug_executable().context("HTML 試験ホストが見つかりません")?);
+        command.arg(mode).arg(workspace);
+        Ok((command, Vec::new(), None))
+    }
+}
+
 impl Broker {
     async fn connect(workspace: &Path, start: Value, files: &[(PathBuf, File)]) -> Result<Self> {
-        let mut child = Command::new(executable().context("HTML 試験ホストが見つかりません")?)
-            .arg("--broker")
-            .arg(workspace)
+        let (mut command, package_locks, manifest) = host_command("--broker", workspace)?;
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -273,7 +321,16 @@ impl Broker {
             child,
             interrupt: None,
             workspace: workspace.to_owned(),
+            _package_locks: package_locks,
         };
+        if let Some(manifest) = manifest {
+            let ready = broker.exchange(manifest.clone(), 10).await
+                .context("同梱 HTML ホストの起動と構成の確認に失敗しました")?;
+            ensure!(
+                ready["text"] == manifest["buildId"],
+                "同梱 HTML ホストの版が一致しません"
+            );
+        }
         let mut start = start;
         let data = start["resources"]
             .as_array_mut()
@@ -281,7 +338,12 @@ impl Broker {
         for (item, (_, file)) in data.iter_mut().zip(files) {
             item["handle"] = json!(broker.transfer(file)?);
         }
-        broker.send(start, 58).await?;
+        let started = broker.send(start, 58).await;
+        if cfg!(feature = "html-viewer-candidate") {
+            started.context("作品を表示する前の隔離準備に失敗しました")?;
+        } else {
+            started?;
+        }
         Ok(broker)
     }
 
@@ -365,13 +427,15 @@ fn trusted(window: &tauri::WebviewWindow, id: &str) -> Result<()> {
     ensure!(available(), "HTML ビューアーは隔離の公開前検証中です。");
     let url = window.url()?;
     let host = url.host_str().unwrap_or_default();
-    let app_origin = matches!(
-        (url.scheme(), host),
-        ("tauri", "localhost") | ("http" | "https", "tauri.localhost")
-    ) || (cfg!(debug_assertions)
-        && url.scheme() == "http"
-        && host == "localhost"
-        && url.port() == Some(1420));
+    let app_origin = url.port().is_none()
+        && matches!(
+            (url.scheme(), host),
+            ("tauri", "localhost") | ("http" | "https", "tauri.localhost")
+        )
+        || (cfg!(debug_assertions)
+            && url.scheme() == "http"
+            && host == "localhost"
+            && url.port() == Some(1420));
     ensure!(
         app_origin && (window.label() == "main" || window.label() == format!("viewer-{id}")),
         "このウィンドウから HTML を実行できません"
@@ -560,19 +624,20 @@ async fn launch(
         })
         .unwrap_or_default();
     fs::create_dir_all(&workspace)?;
-    let mut broker = Broker::connect(
-        &workspace,
-        json!({
+    let start = json!({
             "origin": format!("work://w-{origin_id}.invalid/"),
             "entry": resources::relative_key(&entry, &root)?,
             "profile": profile,
             "resources": table,
             "deferNavigation": true,
-        "traceLoopback": cfg!(debug_assertions) && std::env::var_os("EAGLECLONE_TEST_HTML_NETLOG").is_some(),
-        }),
-        &files,
-    )
-    .await?;
+    });
+    #[cfg(all(debug_assertions, feature = "html-viewer-test"))]
+    let start = {
+        let mut start = start;
+        start["traceLoopback"] = json!(std::env::var_os("EAGLECLONE_TEST_HTML_NETLOG").is_some());
+        start
+    };
+    let mut broker = Broker::connect(&workspace, start, &files).await?;
     let token = Uuid::new_v4();
     let active = ActiveRun::new(owner, id, token);
     broker.interrupt = Some(active.sender.subscribe());
@@ -654,18 +719,23 @@ pub(super) async fn recover(directory: PathBuf) {
     if !available() {
         return;
     }
-    let Some(exe) = executable() else { return };
     let workspace = directory.join("html-works");
-    if !workspace.exists() {
+    if !fs::read_dir(&workspace)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy().starts_with("session-"))
+    {
         return;
     }
     for delay in [0, 250, 1500] {
         tokio::time::sleep(Duration::from_millis(delay)).await;
+        let Ok((mut command, _locks, _)) = host_command("--reap", &workspace) else {
+            return;
+        };
         let result = tokio::time::timeout(
             Duration::from_secs(5),
-            Command::new(&exe)
-                .arg("--reap")
-                .arg(&workspace)
+            command
                 .kill_on_drop(true)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -912,7 +982,7 @@ pub(super) async fn control(
     }
 
     let session = state.as_mut().context("HTML セッションが終了しました")?;
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "html-viewer-test"))]
     if session.owner == window.label()
         && matches!(
             operation.as_str(),

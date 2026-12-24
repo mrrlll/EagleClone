@@ -1,4 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[cfg(all(
+    feature = "html-viewer-candidate",
+    any(
+        debug_assertions,
+        feature = "html-viewer-test",
+        feature = "test-support"
+    )
+))]
+compile_error!(
+    "The local HTML distribution candidate requires a release build without test features."
+);
 use catalog::error::AppError;
 fn bridge_job_events(app: &tauri::AppHandle, cat: &Catalog, jobs: &JobManager) {
     use tauri::Emitter;
@@ -51,39 +63,37 @@ fn command_error(error: impl Into<anyhow::Error>) -> AppError {
 
 mod autostart;
 mod clipboard_capture;
+mod commands;
 mod plugin_host;
 mod plugin_runtime;
 mod screenshot_capture;
 mod sync;
 mod tray;
 mod windows;
-mod commands;
-use commands::capture::*;
-use commands::collector::*;
 use commands::annotations::*;
-use commands::settings::*;
 use commands::assets::*;
-use commands::operations::*;
-use commands::selection::*;
-use commands::files::*;
-use commands::library::*;
-use commands::tags::*;
+use commands::capture::*;
+use commands::collections::*;
+use commands::collector::*;
 use commands::documents::*;
+use commands::files::*;
+use commands::html::*;
+use commands::jobs::*;
+use commands::library::*;
+use commands::operations::*;
 use commands::pdf_bookmarks::*;
 use commands::pdf_html::*;
 use commands::pdf_readings::*;
-use commands::html::*;
-use commands::jobs::*;
-use commands::collections::*;
+use commands::selection::*;
+use commands::settings::*;
 use commands::sources::*;
+use commands::tags::*;
 /// アプリメニューの「終了」。✕はトレイへ隠すだけなので、こちらで本当に終える。
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 mod collector_setup;
-
-
 
 use catalog::jobs::{JobInfo, JobManager, JobRequest};
 use catalog::linking::{LinkChoice, LinkReview, LinkReviewPage};
@@ -98,8 +108,6 @@ use catalog::{
 use catalog::{Catalog, Page, SharedCatalog, Source};
 use std::sync::Arc;
 use tauri::{Manager, State};
-
-
 
 use tauri_plugin_opener::OpenerExt;
 /// Plugin windows may call `plugin_call` and nothing else of the app.
@@ -133,6 +141,13 @@ fn main() {
         window.devtools = Some(cfg!(debug_assertions));
         if hidden {
             window.visible = false;
+        }
+    }
+    #[cfg(feature = "html-viewer-candidate")]
+    {
+        context.config_mut().identifier = "local.eagleclone.desktop.html-candidate".into();
+        for window in &mut context.config_mut().app.windows {
+            window.create = false;
         }
     }
     #[cfg(any(debug_assertions, feature = "test-support"))]
@@ -322,7 +337,10 @@ fn main() {
             if let Err(error) = tray::setup(app) {
                 eprintln!("tray: {error:#}");
             }
+            #[cfg(not(feature = "html-viewer-candidate"))]
             let dir = app.path().app_local_data_dir()?;
+            #[cfg(feature = "html-viewer-candidate")]
+            let dir = std::env::current_exe()?.parent().ok_or_else(|| anyhow::anyhow!("候補版の作業ディレクトリがありません"))?.join("candidate-data");
             // Keep GUI fixtures separate from a personal library in debug builds.
             #[cfg(any(debug_assertions, feature = "test-support"))]
             let dir = std::env::var_os("EAGLECLONE_TEST_DATA_DIR")
@@ -338,7 +356,7 @@ fn main() {
                     #[cfg(any(debug_assertions, feature = "test-support"))]
                     let isolated = std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some();
                     #[cfg(not(any(debug_assertions, feature = "test-support")))]
-                    let isolated = false;
+                    let isolated = cfg!(feature = "html-viewer-candidate");
                     let default = if isolated {
                         dir.parent().unwrap_or(&dir).join("Collected")
                     } else {
@@ -402,6 +420,12 @@ fn main() {
             app.manage(jobs);
             app.manage(watcher);
             app.manage(tokio::sync::Mutex::new(()));
+            #[cfg(feature = "html-viewer-candidate")]
+            for window in app.config().app.windows.clone() {
+                let data = dir.join("webview");
+                *app.state::<plugin_runtime::SharedRuntime>().webview_data.lock().unwrap() = Some(data.clone());
+                tauri::WebviewWindowBuilder::from_config(app, &window)?.data_directory(data).build()?;
+            }
             #[cfg(any(debug_assertions, feature = "test-support"))]
             if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
                 for window in app.config().app.windows.clone() {

@@ -136,13 +136,14 @@ export async function withApp(
     autoOpen = true,
     runPrefix = `${name}-`,
     binary = join(root, "target/debug/eagleclone.exe"),
+    packageData,
   },
   body,
 ) {
   const port = ports[name];
   if (!port) throw Error(`Missing WebDriver port for ${name}`);
   return withTestRun(runPrefix, async (run, check) => {
-    const data = join(run, "library");
+    const data = packageData ?? join(run, "library");
     const originals = join(run, originalsName);
     await mkdir(data);
     await mkdir(originals);
@@ -201,10 +202,11 @@ export async function withApp(
             ],
             {
               windowsHide: true,
+              cwd: packageData ? run : undefined,
               env: {
                 ...process.env,
                 ...(typeof env === "function" ? env({ run, data }) : env),
-                EAGLECLONE_TEST_DATA_DIR: data,
+                ...(packageData ? {} : { EAGLECLONE_TEST_DATA_DIR: data }),
               },
               stdio: ["ignore", "pipe", "pipe"],
             },

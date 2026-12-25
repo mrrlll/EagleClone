@@ -1,4 +1,37 @@
 .viewer-window {
   height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.external-viewer-dialog {
+  position: fixed;
+  inset: clamp(12px, 5vh, 48px) clamp(12px, 6vw, 90px);
+  z-index: var(--z-dialog);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-dialog);
+  border: 1px solid var(--border-dialog);
+  border-radius: 8px;
+}
+.external-viewer-dialog > header {
+  gap: 12px;
+}
+.external-viewer-dialog h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-header button.external-viewer-action {
+  width: auto;
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+.external-status {
+  padding-inline: 0.45em;
+  color: var(--text-muted, #aaa);
+  white-space: nowrap;
 }
 

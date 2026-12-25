@@ -186,7 +186,7 @@ export async function withApp(
         if (result.error) throw Error(result.error);
         return result.value;
       },
-      async open() {
+      async open(args = []) {
         if (!driver) {
           driver = spawn(
             process.env.TAURI_DRIVER ??
@@ -219,7 +219,12 @@ export async function withApp(
             if (driver.exitCode !== null) throw Error(`Driver stopped: ${log}`);
           });
         }
-        app.browser = await remote(options);
+        app.browser = await remote({
+          ...options,
+          capabilities: {
+            "tauri:options": { ...options.capabilities["tauri:options"], args },
+          },
+        });
         if (ready)
           await app.browser.$(ready).waitForDisplayed({ timeout: 20000 });
         return app.browser;

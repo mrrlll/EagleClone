@@ -18,6 +18,7 @@ pub mod duplicates;
 pub mod error;
 #[cfg(windows)]
 pub mod file_clipboard;
+pub mod external;
 pub mod fonts;
 mod formats;
 mod inbox;
@@ -80,6 +81,8 @@ pub struct Catalog {
     pub(crate) identity_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) serial_relink_available: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) collector_gate: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) external_sessions: Arc<std::sync::Mutex<std::collections::HashMap<String, external::ViewSession>>>,
+    pub(crate) external_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) capture_gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) render_queue: Arc<render_queue::RenderQueue>,
     pub(crate) plugin_formats: Arc<std::sync::RwLock<plugins::PluginFormats>>,
@@ -147,6 +150,7 @@ impl Catalog {
             .await?;
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS sources(path TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,path TEXT UNIQUE NOT NULL,name TEXT NOT NULL,tags TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',rating INTEGER NOT NULL DEFAULT 0,width INTEGER NOT NULL DEFAULT 0,height INTEGER NOT NULL DEFAULT 0,size INTEGER NOT NULL DEFAULT 0,missing INTEGER NOT NULL DEFAULT 0,thumbnail TEXT,search TEXT NOT NULL DEFAULT ''); CREATE INDEX IF NOT EXISTS asset_name ON assets(name,id);").execute(&db).await?;
         storage::upgrade(&db, dir).await?;
+        external::initialize(&db).await?;
         let has_location_history: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM external_locations WHERE retired=0)")
                 .fetch_one(&db)
@@ -171,6 +175,8 @@ impl Catalog {
             identity_gate: Default::default(),
             serial_relink_available: Default::default(),
             collector_gate: Default::default(),
+            external_sessions: Default::default(),
+            external_gate: Default::default(),
             capture_gate: Default::default(),
             render_queue: Arc::new(render_queue::RenderQueue::new()),
             plugin_formats: Arc::new(std::sync::RwLock::new(plugins::PluginFormats {

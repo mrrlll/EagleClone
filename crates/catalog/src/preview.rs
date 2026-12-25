@@ -63,13 +63,17 @@ impl Catalog {
         );
         Ok(path)
     }
+    async fn view_identity(&self, id: &str) -> Result<Option<String>> {
+        if crate::external::is_external_id(id) {
+            return Ok(self.external_identity(id).await?.1);
+        }
+        Ok(sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
+            .bind(id).fetch_one(&self.db).await?)
+    }
     async fn prepare_media(&self, id: &str, animate: bool, page: u32) -> Result<MediaFile> {
-        let path = self.validated_source(id).await?;
+        let path = self.validated_view_source(id).await?;
         let meta = tokio::fs::metadata(&path).await?;
-        let identity: Option<String> = sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
-            .bind(id)
-            .fetch_one(&self.db)
-            .await?;
+        let identity = self.view_identity(id).await?;
         let version = format!(
             "{:x}",
             Sha256::digest(format!(
@@ -93,8 +97,10 @@ impl Catalog {
         if crate::audio::supported(&path) {
             let _permit=self.preview_gate.acquire().await?;
             use sqlx::Row;
-            let row=sqlx::query("SELECT duration_ms,video_codec FROM assets WHERE id=?").bind(id).fetch_one(&self.db).await?;
-            let codec:Option<String>=row.get("video_codec");let duration:Option<f64>=row.get("duration_ms");
+            let row = sqlx::query("SELECT duration_ms,video_codec FROM assets WHERE id=?")
+                .bind(id).fetch_optional(&self.db).await?;
+            let codec: Option<String> = row.as_ref().and_then(|r| r.get("video_codec"));
+            let duration: Option<f64> = row.as_ref().and_then(|r| r.get("duration_ms"));
             let input=path.clone();let output=self.cache.join(format!("{id}-{version}.audio.wav"));let target=output.clone();let held=video::open_source(&path)?;
             let (playable,mime,details)=tokio::task::spawn_blocking(move||->Result<_>{let _held=held;let details=if let Some(codec)=codec {crate::audio::AudioInfo{title:String::new(),artist:String::new(),album:String::new(),duration_ms:duration,codec,sample_rate:0,channels:0,has_artwork:false}}else{crate::audio::information(&input,None)?};let (playable,mime)=crate::audio::playable(&input,&target,&details)?;Ok((playable,mime,details))}).await??;
             let original=playable==path;
@@ -104,24 +110,24 @@ impl Catalog {
         if video::supported(&path) {
             use sqlx::Row;
             let row = sqlx::query(
-                "SELECT width,height,duration_ms,video_codec,identity FROM assets WHERE id=?",
+                "SELECT width,height,duration_ms,video_codec FROM assets WHERE id=?",
             )
             .bind(id)
-            .fetch_one(&self.db)
+            .fetch_optional(&self.db)
             .await?;
             return Ok(MediaFile {
                 mime: video::mime(&path).into(),
-                expected_identity: row.get("identity"),
+                expected_identity: identity,
                 path,
                 info: PreviewInfo {
                     asset_id: id.into(),
-                    width: row.get::<i64, _>("width").max(0) as u32,
-                    height: row.get::<i64, _>("height").max(0) as u32,
+                    width: row.as_ref().map_or(0, |r| r.get::<i64, _>("width").max(0) as u32),
+                    height: row.as_ref().map_or(0, |r| r.get::<i64, _>("height").max(0) as u32),
                     can_animate: false,
                     version,
                     kind: MediaKind::Video,
-                    duration_ms: row.get("duration_ms"),
-                    codec: row.get("video_codec"),
+                    duration_ms: row.as_ref().and_then(|r| r.get("duration_ms")),
+                    codec: row.as_ref().and_then(|r| r.get("video_codec")),
                     page_count: None,
                 },
             });
@@ -209,14 +215,7 @@ impl Catalog {
             .await??
         };
         Ok(MediaFile {
-            expected_identity: if raster {
-                None
-            } else {
-                sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
-                    .bind(id)
-                    .fetch_one(&self.db)
-                    .await?
-            },
+            expected_identity: if raster { None } else { identity },
             path: output,
             mime,
             info: PreviewInfo {
@@ -271,7 +270,7 @@ impl Catalog {
         head: bool,
         page: u32,
     ) -> Result<MediaResponse> {
-        self.read_media_kind_request(id, animate, range, head, page, false)
+        self.read_media_kind_request(id, animate, range, head, page, false, false)
             .await
     }
     pub async fn read_pdf_request(
@@ -280,9 +279,18 @@ impl Catalog {
         range: Option<String>,
         head: bool,
     ) -> Result<MediaResponse> {
-        self.read_media_kind_request(id, false, range, head, 0, true)
+        self.read_media_kind_request(id, false, range, head, 0, true, false)
             .await
     }
+    pub async fn read_compatible_video_request(
+        &self,
+        id: &str,
+        range: Option<String>,
+        head: bool,
+    ) -> Result<MediaResponse> {
+        self.read_media_kind_request(id, false, range, head, 0, false, true).await
+    }
+
     async fn read_media_kind_request(
         &self,
         id: &str,
@@ -291,12 +299,13 @@ impl Catalog {
         head: bool,
         page: u32,
         original_pdf: bool,
+        compatible_video: bool,
     ) -> Result<MediaResponse> {
         let _read = self.media_read_gate.acquire().await?;
         let _mutation = self.mutation_gate.read().await;
         let _cache = self.cache_gate.read().await;
-        let file = if original_pdf {
-            let path = self.validated_source(id).await?;
+        let mut file = if original_pdf {
+            let path = self.validated_view_source(id).await?;
             ensure!(
                 path.extension()
                     .is_some_and(|e| e.eq_ignore_ascii_case("pdf")),
@@ -306,10 +315,7 @@ impl Catalog {
                 tokio::fs::metadata(&path).await?.len() <= 512 * 1024 * 1024,
                 "PDFは512MiBまで表示できます"
             );
-            let identity = sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
-                .bind(id)
-                .fetch_one(&self.db)
-                .await?;
+            let identity = self.view_identity(id).await?;
             MediaFile {
                 path,
                 mime: "application/pdf".into(),
@@ -329,6 +335,28 @@ impl Catalog {
         } else {
             self.prepare_media(id, animate, page).await?
         };
+        if compatible_video {
+            ensure!(file.info.kind == MediaKind::Video, "動画ではありません");
+            let _conversion = self.preview_gate.acquire().await?;
+            let output = self.cache.join(format!("{id}-{}.compatible.mp4", &file.info.version[..24]));
+            if !output.exists() {
+                let held = video::open_source(&file.path)?;
+                #[cfg(windows)]
+                ensure!(
+                    file.expected_identity.as_ref().is_none_or(|key| {
+                        crate::storage::identity_file(&held).as_ref() == Some(key)
+                    }),
+                    "動画のファイル ID が変わりました"
+                );
+                let source = file.path.clone();
+                let target = output.clone();
+                tokio::task::spawn_blocking(move || video::compatible_copy(&source, held, &target)).await??;
+            }
+            self.record_cache(&output, id, "preview").await?;
+            file.path = output;
+            file.mime = "video/mp4".into();
+            file.expected_identity = None;
+        }
         // Read the authorized object directly. Unlike the external thumbnail
         // tool, streaming does not need to keep its pathname locked against an
         // editor's rename/replace save for the lifetime of a request.

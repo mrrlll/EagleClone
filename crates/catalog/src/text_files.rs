@@ -42,7 +42,7 @@ impl Catalog {
     pub async fn read_text(&self, id: &str) -> Result<TextFile> {
         let path = {
             let _guard = self.mutation_gate.read().await;
-            self.validated_source(id).await?
+            self.validated_view_source(id).await?
         };
         ensure!(
             documents::is_text(&path) || is_svg(&path),
@@ -68,7 +68,7 @@ impl Catalog {
             encoding: decoded.layout.encoding,
             crlf: decoded.layout.crlf,
             revision,
-            read_only: decoded.lossy,
+            read_only: decoded.lossy || crate::external::is_external_id(id),
         })
     }
     /// Saves `text` over the file. `base` is the revision the editor loaded;

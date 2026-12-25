@@ -102,7 +102,7 @@ pub(crate) fn thumbnail(file: File, target: &Path) -> Result<(i64, i64)> {
 impl Catalog {
     pub async fn font_info(&self, id: &str) -> Result<FontInfo> {
         let _guard = self.mutation_gate.read().await;
-        let path = self.validated_source(id).await?;
+        let path = self.validated_view_source(id).await?;
         ensure!(supported(&path), "フォントではありません");
         let file = crate::video::open_source(&path)?;
         tokio::task::spawn_blocking(move || info(&data(file)?)).await?

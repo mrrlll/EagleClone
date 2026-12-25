@@ -9,6 +9,10 @@ import {
 } from "react";
 import { subscribeAssetChanges, subscribeJobChanges } from "../jobUpdates";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { useQuery } from "@tanstack/react-query";
+import { Preview } from "./Preview";
+import { isUnregistered } from "../externalAsset";
 import { readerKind } from "../app/readers";
 import { ToastStack } from "../app/Toast";
 import { notifyError } from "../app/useNotifications";
@@ -24,6 +28,7 @@ const DocumentReader = lazy(() => import("../documents/DocumentReader"));
 const SheetView = lazy(() => import("../sheets/SheetView"));
 
 export function ViewerWindow({ assetId }: { assetId: string }) {
+  const [currentId, setCurrentId] = useState(assetId);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [error, setError] = useState("");
   const reader = useRef<ReaderHandle>(null);
@@ -53,14 +58,11 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       void close();
     });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || shouldIgnoreKey(event, "isComposing")) return;
+      if (event.key !== "Escape" || shouldIgnoreKey(event, "isComposing"))
+        return;
       // The reader handles Escape first, including cell edits and dialogs.
       setTimeout(() => {
-        if (
-          !event.defaultPrevented &&
-          !isDialogOpen()
-        )
-          void close();
+        if (!event.defaultPrevented && !isDialogOpen()) void close();
       });
     };
     window.addEventListener("keydown", escape);
@@ -78,9 +80,9 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       const request = ++refreshId;
       const current = () => !disposed && request === refreshId;
       try {
-        const next = await invoke("get_asset", { id: assetId });
+        const next = await invoke("get_viewer_asset", { id: currentId });
         if (!current()) return;
-        if (next.missing) {
+        if (next.missing && !isUnregistered(next.id)) {
           await appWindow.destroy();
           return;
         }
@@ -97,7 +99,7 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
     }
     const listeners = [
       subscribeAssetChanges(({ ids, refresh: needsRefresh }) => {
-        if (needsRefresh || ids.includes(assetId)) void refresh();
+        if (needsRefresh || ids.includes(currentId)) void refresh();
       }),
       // Watcher jobs also mark missing files without generating thumbnails.
       subscribeJobChanges(() => void refresh()),
@@ -109,9 +111,8 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       disposed = true;
       for (const { stop } of listeners) stop();
     };
-  }, [assetId]);
+  }, [currentId]);
 
-  const kind = readerKind(asset);
   const loading = (
     <div className="inline-pdf-loading" role="status">
       プレビューを準備しています…
@@ -123,40 +124,130 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
         <div className="pdf-location-title" title={asset?.name}>
           {asset?.name}
         </div>
+        {asset && (
+          <ImportControl
+            asset={asset}
+            onImported={(next) => {
+              setAsset(next);
+              setCurrentId(next.id);
+              void invoke("open_viewer_window", { assetId: next.id })
+                .then(() => getCurrentWindow().destroy())
+                .catch((error) => notifyError(String(error)));
+            }}
+          />
+        )}
         <WindowControls onError={notifyError} />
       </header>
       {error && <p role="alert">{error}</p>}
       <Suspense fallback={loading}>
         {asset ? (
-          kind === "pdf" ? (
-            <PdfReader asset={asset} onClose={requestClose} ref={reader} />
-          ) : kind === "font" ? (
-            <FontReader asset={asset} onClose={requestClose} />
-          ) : kind === "document" ? (
-            <DocumentReader
-              asset={asset}
-              onClose={requestClose}
-              ref={reader}
-              onOpenAsset={(id) =>
-                void invoke("get_asset", { id })
-                  .then((target) =>
-                    readerKind(target)
-                      ? invoke("open_viewer_window", { assetId: id })
-                      : invoke("open_asset", { id, reveal: false }),
-                  )
-                  .catch((error) => notifyError(String(error)))
-              }
-            />
-          ) : kind === "sheet" ? (
-            <SheetView asset={asset} onClose={requestClose} ref={reader} />
-          ) : (
-            <p role="alert">このファイルは別ウインドウで開けません。</p>
-          )
+          <ViewerContent
+            key={asset.id}
+            asset={asset}
+            onClose={requestClose}
+            reader={reader}
+          />
         ) : (
           !error && loading
         )}
       </Suspense>
       <ToastStack />
     </main>
+  );
+}
+
+export function ImportControl({
+  asset,
+  onImported,
+}: {
+  asset: Asset;
+  onImported: (asset: Asset) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  if (!isUnregistered(asset.id)) return null;
+  return (
+    <>
+      <span className="external-status">未登録</span>
+      <button
+        className="external-viewer-action"
+        disabled={asset.missing || busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            onImported(await invoke("import_external", { id: asset.id }));
+          } catch (error) {
+            notifyError(String(error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        インポート
+      </button>
+    </>
+  );
+}
+
+export function ViewerContent({
+  asset,
+  onClose,
+  reader,
+}: {
+  asset: Asset;
+  onClose: () => void;
+  reader: React.RefObject<ReaderHandle | null>;
+}) {
+  if (asset.missing)
+    return <p role="alert">ファイルの参照先を確認できません。</p>;
+  switch (readerKind(asset)) {
+    case "pdf":
+      return <PdfReader asset={asset} onClose={onClose} ref={reader} />;
+    case "font":
+      return <FontReader asset={asset} onClose={onClose} />;
+    case "document":
+      return (
+        <DocumentReader
+          asset={asset}
+          onClose={onClose}
+          ref={reader}
+          onOpenAsset={(id) =>
+            void invoke("open_viewer_window", { assetId: id }).catch((error) =>
+              notifyError(String(error)),
+            )
+          }
+        />
+      );
+    case "sheet":
+      return <SheetView asset={asset} onClose={onClose} ref={reader} />;
+    default:
+      if (asset.kind === "audio") return <ViewerAudio asset={asset} />;
+      return (
+        <Preview
+          asset={asset}
+          inline
+          compatibleVideo
+          onClose={onClose}
+          onNavigate={() => {}}
+          canPrevious={false}
+          canNext={false}
+        />
+      );
+  }
+}
+
+function ViewerAudio({ asset }: { asset: Asset }) {
+  const preview = useQuery({
+    queryKey: ["viewer-audio", asset.id],
+    queryFn: () =>
+      invoke("preview_info", { id: asset.id, animate: false, page: 0 }),
+    retry: false,
+  });
+  if (preview.error) return <p role="alert">{String(preview.error)}</p>;
+  if (!preview.data) return <p role="status">音声を準備しています…</p>;
+  return (
+    <audio
+      controls
+      src={convertFileSrc(asset.id, "media") + "?v=" + preview.data.version}
+    />
   );
 }

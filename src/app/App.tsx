@@ -51,6 +51,9 @@ import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 import { notify, notifyError as setError } from "./useNotifications";
 import { ToastStack } from "./Toast";
+import { ContextMenu } from "../ui/ContextMenu";
+import { ExternalViewer, useExternalOpens } from "./ExternalViewer";
+import { isUnregistered } from "../externalAsset";
 import { TrashMenu } from "./TrashMenu";
 import { ReaderPane } from "./ReaderPane";
 import { fileTarget, menuPoint } from "./contextTargets";
@@ -118,6 +121,19 @@ export function App() {
   }, []);
   const preferenceError = usePreferenceStatus((state) => state.error);
   const qc = useQueryClient();
+  const [externalQueue, setExternalQueue] = useState<Asset[]>([]);
+  const [externalMenu, setExternalMenu] = useState<{ asset: Asset; x: number; y: number } | null>(null);
+  useExternalOpens(setExternalQueue);
+  async function openRecent(asset: Asset, separate = false) {
+    try {
+      const opened = await invoke("reopen_external", { id: asset.id });
+      if (separate) await invoke("open_viewer_window", { assetId: opened.id });
+      else setExternalQueue((queue) => [...queue, opened]);
+      void qc.invalidateQueries();
+    } catch (error) {
+      setError(String(error));
+    }
+  }
   useTauriEvent<number | null>(
     tauriEvents.collectorUpdated,
     ({ payload }) => {
@@ -455,6 +471,11 @@ export function App() {
     index: number,
     pane: ExplorerPaneModel,
   ) {
+    if (isUnregistered(asset.id)) {
+      setContext(null);
+      setExternalMenu({ asset, ...menuPoint(event) });
+      return;
+    }
     const target = fileTarget(event, asset, index, pane, selectedCount);
     if (target) setContext(target);
   }
@@ -467,6 +488,10 @@ export function App() {
   }
 
   function previewAsset(asset: Asset, pane = explorer) {
+    if (isUnregistered(asset.id)) {
+      void openRecent(asset);
+      return;
+    }
     pane.setSelected(asset);
     showPreview(asset, undefined, pane);
   }
@@ -1185,6 +1210,35 @@ export function App() {
         }}
         onFolderRenamed={followFolderRename}
       />
+      {externalQueue[0] && <ExternalViewer
+        asset={externalQueue[0]}
+        onClose={() => setExternalQueue((queue) => queue.slice(1))}
+        onImported={(asset) => setExternalQueue((queue) => [asset, ...queue.slice(1)])}
+      />}
+      {externalMenu && <ContextMenu
+        x={externalMenu.x} y={externalMenu.y} title={externalMenu.asset.name}
+        onClose={() => setExternalMenu(null)} onError={setError}
+        groups={[[
+          { id: "open", label: "開く", disabled: externalMenu.asset.missing,
+            run: () => openRecent(externalMenu.asset) },
+          { id: "window", label: "別ウインドウで開く", disabled: externalMenu.asset.missing,
+            run: () => openRecent(externalMenu.asset, true) },
+          { id: "copy", label: "コピー", disabled: externalMenu.asset.missing,
+            run: () => invoke("external_file_action", { id: externalMenu.asset.id, reveal: false }) },
+          { id: "reveal", label: "エクスプローラーで表示", disabled: externalMenu.asset.missing,
+            run: () => invoke("external_file_action", { id: externalMenu.asset.id, reveal: true }) },
+          { id: "import", label: "インポート", disabled: externalMenu.asset.missing,
+            run: async () => {
+              const asset = await invoke("import_external", { id: externalMenu.asset.id });
+              setExternalQueue((queue) => [...queue, asset]);
+            } },
+          { id: "forget", label: "最近使用から削除",
+            run: async () => {
+              await invoke("forget_external", { id: externalMenu.asset.id });
+              await qc.invalidateQueries();
+            } },
+        ]]}
+      />}
       <ToastStack />
       {trashMenu && (
         <TrashMenu

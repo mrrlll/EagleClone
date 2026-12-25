@@ -101,6 +101,34 @@ pub(crate) fn information(json: &Value) -> Result<VideoInfo> {
         codec,
     })
 }
+/// Converts a copy in the media cache when WebView cannot decode the original.
+pub(crate) fn compatible_copy(source: &Path, held: File, target: &Path) -> Result<()> {
+    let _held = held;
+    let temporary = tempfile::Builder::new()
+        .suffix(".mp4")
+        .tempfile_in(target.parent().context("キャッシュ先がありません")?)?
+        .into_temp_path();
+    const LIMIT: u64 = 384 * 1024 * 1024;
+    run(
+        Command::new(tool("ffmpeg")?)
+            .args(["-v", "error", "-nostdin", "-threads", "1",
+                "-protocol_whitelist", "file", "-format_whitelist", DEMUXERS, "-i"])
+            .arg(source)
+            .args(["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
+                "-vf", "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-movflags", "+faststart", "-fs"])
+            .arg(LIMIT.to_string())
+            .args(["-f", "mp4", "-y"])
+            .arg(&temporary),
+        Duration::from_secs(180), None, 1024,
+    )?;
+    let size = std::fs::metadata(&temporary)?.len();
+    ensure!(size > 0 && size < LIMIT, "動画の変換サイズが上限を超えました");
+    crate::operations::move_no_replace(&temporary, target)?;
+    Ok(())
+}
+
 pub(crate) fn thumbnail(
     source: &Path,
     held: File,

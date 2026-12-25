@@ -1,3 +1,4 @@
+import { isUnregistered } from "../externalAsset";
 import { copyText } from "../clipboard";
 import {
   useCallback,
@@ -77,6 +78,7 @@ export default function SheetView({
   const [viewport, setViewport] = useState({ top: 0, left: 0, width: 800, height: 600 });
   const session = book?.session ?? null;
   const editable = !!book?.editable;
+  const readOnly = isUnregistered(asset.id);
   const info = sheets[sheet];
 
   const save = useCallback(
@@ -317,6 +319,7 @@ export default function SheetView({
   }, [session, sheet, selection.top, selection.left, selection.bottom, selection.right, version]);
 
   function startEditing(value: string, arrows: boolean) {
+    if (readOnly) return;
     setEditing({ value, arrows });
     requestAnimationFrame(() => {
       const element = input.current;
@@ -330,7 +333,7 @@ export default function SheetView({
     setEditing(null);
     if (input.current) input.current.value = "";
     const current = cellAt(focus.row, focus.column)?.input ?? "";
-    if (value !== current) await apply([{ row: focus.row, column: focus.column, input: value }]);
+    if (!readOnly && value !== current) await apply([{ row: focus.row, column: focus.column, input: value }]);
     if (then) move(then);
   }
   function cancel() {
@@ -352,6 +355,7 @@ export default function SheetView({
     await copyText(toTsv(rows));
   }
   async function paste() {
+    if (readOnly) return;
     const text = await navigator.clipboard.readText();
     if (!text) return;
     const rows = fromTsv(text);
@@ -366,6 +370,7 @@ export default function SheetView({
     });
   }
   async function clearSelection() {
+    if (readOnly) return;
     const edits: { row: number; column: number; input: string }[] = [];
     for (let r = selection.top; r <= selection.bottom && edits.length < 20000; r++)
       for (let c = selection.left; c <= selection.right && edits.length < 20000; c++)
@@ -674,6 +679,7 @@ export default function SheetView({
           className="sheet-formula"
           aria-label="数式バー"
           value={shownFormula}
+          readOnly={readOnly}
           onChange={(e) => setFormula(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
@@ -698,7 +704,7 @@ export default function SheetView({
           {editable ? saveStateLabels[autosave.state] : "保存されません"}
         </span>
       </div>
-      {!editable && (
+      {!editable && !readOnly && (
         <p className="document-notice">
           Excel ファイルは閲覧モードです。セルを編集して再計算を試せますが、元のファイルには保存されません。
         </p>

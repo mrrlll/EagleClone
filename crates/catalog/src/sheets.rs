@@ -690,7 +690,7 @@ impl Catalog {
     pub async fn sheet_open(&self, id: &str) -> Result<SheetBook> {
         let path = {
             let _guard = self.mutation_gate.read().await;
-            self.validated_source(id).await?
+            self.validated_view_source(id).await?
         };
         ensure!(documents::is_sheet(&path), "シートではありません");
         ensure!(self.sheets_enabled(), "CSV・Excel プラグインが無効です");
@@ -701,7 +701,7 @@ impl Catalog {
         let session = uuid::Uuid::new_v4().to_string();
         let result = SheetBook {
             session: session.clone(),
-            editable: book.editable(),
+            editable: book.editable() && !crate::external::is_external_id(id),
             sheets: book.info(),
             revision: revision.clone(),
         };
@@ -728,6 +728,7 @@ impl Catalog {
         edits: Vec<CellEdit>,
     ) -> Result<Vec<SheetInfo>> {
         blocking(self.sheet_sessions.get(session)?, move |s| {
+            ensure!(!crate::external::is_external_id(&s.asset_id), "読み取り専用です");
             for edit in &edits {
                 s.book.set(sheet, edit.row, edit.column, &edit.input)?;
             }
@@ -741,6 +742,7 @@ impl Catalog {
         change: Structure,
     ) -> Result<Vec<SheetInfo>> {
         blocking(self.sheet_sessions.get(session)?, move |s| {
+            ensure!(!crate::external::is_external_id(&s.asset_id), "読み取り専用です");
             s.book.restructure(&change)?;
             Ok(s.book.info())
         })

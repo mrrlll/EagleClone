@@ -392,16 +392,5 @@ impl JobManager {
     }
 }
 pub fn supported(path: &Path) -> bool {
-    crate::audio::supported(path)
-        || crate::fonts::supported(path)
-        || crate::video::supported(path)
-        || crate::documents::is_text(path)
-        || crate::documents::is_sheet(path)
-        || path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-            [
-                "jpg", "jpeg", "png", "apng", "webp", "gif", "bmp", "tif", "tiff", "svg", "ico",
-                "psd", "avif", "pdf",
-            ]
-            .contains(&e.to_lowercase().as_str())
-        })
+    crate::external::supports(path, true)
 }

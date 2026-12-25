@@ -157,7 +157,9 @@ export function useExplorerPane(
   }, [text, pane.selection]);
   const terms = useMemo(() => searchTerms(search), [search]);
   const textFilter = useMemo(() => searchTextFilter(terms), [terms]);
-  const filter: Filter = {
+  const filter: Filter = recent && !terms.length && !activeFilterRows.length && !tag && !source && !collection
+    ? { kind: "used" }
+    : {
     kind: "all",
     rules: [
       textFilter,
@@ -192,7 +194,7 @@ export function useExplorerPane(
     [selection],
   );
   const selectedAt = (id: string, index: number) =>
-    selectedSet ? selectedSet.has(id) : isSelected(selection, id, index);
+    !id.startsWith("recent-") && (selectedSet ? selectedSet.has(id) : isSelected(selection, id, index));
   useEffect(() => {
     const current = useSelectionStore.getState();
     if (current.scope === scope) current.clear();
@@ -242,6 +244,13 @@ export function useExplorerPane(
     index: number,
     modifiers: { toggle?: boolean; range?: boolean } = {},
   ) {
+    if (a.id.startsWith("recent-")) {
+      if (!modifiers.toggle && !modifiers.range) {
+        useSelectionStore.getState().clear();
+        setSelected(null);
+      }
+      return;
+    }
     setSelected(a);
     if (modifiers.range)
       void useSelectionStore
@@ -355,7 +364,7 @@ export function useExplorerPane(
     [assets.data],
   );
   const total = assets.data?.pages[0]?.total ?? 0;
-  const recursiveFilter: Filter = {
+  const recursiveFilter: Filter = filter.kind === "used" ? filter : {
     kind: "all",
     rules: filter.rules.map((rule) =>
       rule.kind === "directory" ? { kind: "source", path: rule.path } : rule,
@@ -535,7 +544,7 @@ export function useExplorerPane(
       loadMore();
       return;
     }
-    if (modifiers.focusOnly) setSelected(asset);
+    if (modifiers.focusOnly && !asset.id.startsWith("recent-")) setSelected(asset);
     else selectAsset(asset, index, modifiers);
     canvas.current?.focusItem(index, asset.id);
   }

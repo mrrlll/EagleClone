@@ -743,12 +743,41 @@ pub struct ThumbnailUpdate {
 }
 
 impl Catalog {
+    async fn mixed_recent(&self, offset: i64, descending: bool) -> Result<Page> {
+        let mut tx = self.db.begin().await?;
+        let registered = "SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,
+            a.missing,a.thumbnail,a.duration_ms,a.indexed_ms,a.modified_ms,a.used_ms,0 AS external
+            FROM assets a WHERE a.used_ms IS NOT NULL AND a.purged=0 AND a.deleted_ms IS NULL
+            AND a.format NOT IN (SELECT format FROM hidden_formats)";
+        let combined = format!("{registered} UNION ALL
+            SELECT id,path,'','','',0,0,0,0,0,NULL,NULL,0,0,opened_ms,1 FROM external_recent");
+        let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM ({combined})"))
+            .fetch_one(&mut *tx).await?;
+        let direction = if descending { "DESC" } else { "ASC" };
+        let rows = sqlx::query(&format!(
+            "SELECT * FROM ({combined}) ORDER BY used_ms {direction}, id ASC LIMIT 256 OFFSET ?"
+        )).bind(offset.max(0)).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        let mut items = Vec::with_capacity(rows.len());
+        for row in rows {
+            if row.get::<i64, _>("external") == 0 {
+                items.push(asset_from_row(&row));
+            } else if let Ok(asset) = self.external_recent_asset(row.get::<&str, _>("id")).await {
+                items.push(asset);
+            }
+        }
+        Ok(Page { items, total })
+    }
+
     pub async fn search(&self, request: SearchRequest) -> Result<Page> {
         self.search_with_total(request, None).await
     }
 
     /// Later pages can use the count obtained by the first page of this result.
     pub async fn search_with_total(&self, request: SearchRequest, known_total: Option<i64>) -> Result<Page> {
+        if matches!(&request.filter, Filter::Used {}) && matches!(request.sort, Sort::Used) {
+            return self.mixed_recent(request.offset, request.descending).await;
+        }
         let mut tx = self.db.begin().await?;
         let total = if let Some(total) = known_total.filter(|total| request.offset > 0 && *total >= 0) {
             total

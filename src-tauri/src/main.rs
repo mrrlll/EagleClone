@@ -49,7 +49,10 @@ fn command_error(error: impl Into<anyhow::Error>) -> AppError {
     AppError::from(error.into())
 }
 
+mod associations;
 mod autostart;
+mod external_open;
+use external_open::*;
 mod clipboard_capture;
 mod plugin_host;
 mod plugin_runtime;
@@ -127,19 +130,24 @@ fn main() {
     // The `devtools` feature is for plugins being developed (see
     // `open_plugin_devtools`); the app's own window keeps them to debug builds.
     // Started by Windows at sign-in (ログイン時に自動的に起動する): wait in the tray.
-    let hidden = std::env::args().any(|arg| arg == autostart::HIDDEN_ARG);
+    let args: Vec<_> = std::env::args_os().collect();
+    let hidden = args.iter().any(|arg| arg == autostart::HIDDEN_ARG);
+    let pending = OpenQueue::default();
+    let external_launch = pending.enqueue(args, &std::env::current_dir().unwrap_or_default());
     for window in &mut context.config_mut().app.windows {
         window.devtools = Some(cfg!(debug_assertions));
-        if hidden {
+        if hidden || external_launch {
             window.visible = false;
         }
     }
     #[cfg(any(debug_assertions, feature = "test-support"))]
-    if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
-        // The single-instance lock is named after the identifier: a test run
-        // gets its own, so the user's app resting in the tray does not take
-        // over its launches (and the WebView data stays apart too).
-        context.config_mut().identifier = "local.eagleclone.desktop.test".into();
+    if let Some(data) = std::env::var_os("EAGLECLONE_TEST_DATA_DIR") {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        // The single-instance lock is named after the identifier. Each isolated
+        // library has its own lock, including when another test is closing.
+        let mut hash = DefaultHasher::new();
+        data.hash(&mut hash);
+        context.config_mut().identifier = format!("local.eagleclone.desktop.test-{:x}", hash.finish());
         for window in &mut context.config_mut().app.windows {
             window.create = false;
             if std::env::var_os("EAGLECLONE_CAPTURE_PERF").is_some() {
@@ -160,8 +168,16 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(Arc::new(HtmlExports::default()))
-        // Starting the app again brings the window back, also from the tray.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show(app)))
+        .manage(pending)
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            use tauri::Emitter;
+            let hidden = args.iter().any(|arg| arg == autostart::HIDDEN_ARG);
+            if app.state::<OpenQueue>().enqueue(args.into_iter().map(Into::into), std::path::Path::new(&cwd)) {
+                let _ = app.emit_to("main", "external-open-pending", ());
+            } else if !hidden {
+                tray::show(app);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .register_uri_scheme_protocol("plugin", |context, request| {
@@ -250,7 +266,13 @@ fn main() {
                     return;
                 }
                 let original_pdf=request.uri().query().unwrap_or("").split('&').any(|p|p=="pdf=1");
-                let result = if original_pdf { cat.read_pdf_request(id,range,request.method()==tauri::http::Method::HEAD).await } else { cat
+                let compatible_video = request.uri().query().unwrap_or("").split('&').any(|p| p == "compatible=1");
+                let head = request.method() == tauri::http::Method::HEAD;
+                let result = if original_pdf {
+                    cat.read_pdf_request(id, range, head).await
+                } else if compatible_video {
+                    cat.read_compatible_video_request(id, range, head).await
+                } else { cat
                     .read_media_page_request(
                         id,
                         animate,
@@ -387,6 +409,12 @@ fn main() {
             });
             app.manage(plugin_runtime::Runtime::new(&dir));
             app.manage(plugin_host::load(&dir, &cat)?);
+            let sheets_enabled = cat.sheets_enabled();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = associations::apply("refresh", sheets_enabled).await {
+                    eprintln!("アプリの候補登録: {error:#}");
+                }
+            });
             app.manage(cat);
             app.manage(Arc::new(catalog::file_clipboard::PdfClipboard::default()));
             app.manage(jobs);
@@ -420,6 +448,14 @@ fn main() {
         })
         .invoke_handler(guard_plugins(tauri::generate_handler![
             quit_app,
+            take_external_opens,
+            get_viewer_asset,
+            reopen_external,
+            forget_external,
+            import_external,
+            external_file_action,
+            associations::set_file_associations,
+            associations::open_default_apps,
             prepare_clipboard_capture,
             prepare_screen_capture,
             discard_screen_capture,

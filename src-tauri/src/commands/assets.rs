@@ -67,16 +67,21 @@ pub(crate) async fn get_asset(
 pub(crate) async fn open_viewer_window(
     app: tauri::AppHandle,
     cat: State<'_, SharedCatalog>,
-    opening: State<'_, tokio::sync::Mutex<()>>,
     asset_id: String,
 ) -> Result<(), AppError> {
-    // On Windows a webview must be built from an async command. Serialize
-    // requests so repeated opens cannot race to create the same label.
+    let asset = cat.external_viewer_asset(&asset_id).await?;
+    open_viewer(&app, &cat, asset).await
+}
+
+pub(crate) async fn open_viewer(
+    app: &tauri::AppHandle,
+    cat: &Catalog,
+    asset: catalog::Asset,
+) -> Result<(), AppError> {
+    let opening = app.state::<tokio::sync::Mutex<()>>();
     let _guard = opening.lock().await;
-    let asset = cat.asset(&asset_id).await?;
-    if asset.missing
-        || !catalog::documents::opens_in_viewer_window(std::path::Path::new(&asset.path))
-    {
+    let asset_id = asset.id.clone();
+    if asset.missing {
         return Err(command_error(anyhow::anyhow!(
             "このファイルは別ウィンドウで開けません。"
         )));
@@ -95,7 +100,7 @@ pub(crate) async fn open_viewer_window(
         .map_err(command_error)?;
     let page = format!("index.html?{}", query.query().unwrap_or_default());
     let mut builder =
-        tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
+        tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page.into()))
             .title(&asset.name)
             .inner_size(960.0, 800.0)
             .decorations(false)

@@ -1,3 +1,4 @@
+import { isUnregistered } from "../externalAsset";
 import { queryKeys } from "../queryKeys";
 import { shouldIgnoreKey } from "../keyboard";
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +20,7 @@ type PreviewProps = {
   canNext: boolean;
   annotationTarget?: AnnotationTarget;
   inline?: boolean;
+  compatibleVideo?: boolean;
 };
 
 export function Preview(props: PreviewProps) {
@@ -34,6 +36,7 @@ function VideoPreview({
   canPrevious,
   canNext,
   inline = false,
+  compatibleVideo = false,
 }: PreviewProps) {
   const [loaded, setLoaded] = useState("");
   const [dimensions, setDimensions] = useState<{
@@ -42,6 +45,7 @@ function VideoPreview({
   }>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [useCompatibleCopy, setUseCompatibleCopy] = useState(false);
   const player = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const { videoAutoplay, loopShortVideos } = useSettings(
@@ -57,7 +61,7 @@ function VideoPreview({
   const info = query.data;
   const url =
     info &&
-    `${convertFileSrc(info.asset_id, "media")}?animate=1&page=0&v=${info.version}&r=${retry}`;
+    `${convertFileSrc(info.asset_id, "media")}?animate=1&page=0&v=${info.version}&r=${retry}&compatible=${useCompatibleCopy ? 1 : 0}`;
 
   useEffect(() => {
     if (inline) stage.current?.focus({ preventScroll: true });
@@ -65,6 +69,7 @@ function VideoPreview({
   useEffect(() => {
     setError("");
     setDimensions(undefined);
+    setUseCompatibleCopy(false);
   }, [asset.id]);
 
   async function external(reveal = false) {
@@ -131,8 +136,10 @@ function VideoPreview({
         >
           →
         </button>
-        <button onClick={() => void external()}>外部アプリで開く</button>
-        <button onClick={() => void external(true)}>保存場所</button>
+        {!isUnregistered(asset.id) && <>
+          <button onClick={() => void external()}>外部アプリで開く</button>
+          <button onClick={() => void external(true)}>保存場所</button>
+        </>}
         {!inline && (
           <Dialog.Close asChild>
             <button aria-label="プレビューを閉じる">×</button>
@@ -170,16 +177,22 @@ function VideoPreview({
               });
             }}
             onLoadedData={() => setLoaded(url)}
-            onError={() =>
+            onError={() => {
+              if (compatibleVideo && !useCompatibleCopy) {
+                setUseCompatibleCopy(true);
+                return;
+              }
               setError(
-                "この動画を再生できません。形式またはコーデックが未対応の可能性があります。外部アプリで開いてください。",
-              )
-            }
+                compatibleVideo
+                  ? "この動画を再生できません。形式・コーデックと ffmpeg の利用可否を確認してください。"
+                  : "この動画を再生できません。形式またはコーデックが未対応の可能性があります。外部アプリで開いてください。",
+              );
+            }}
           />
         )}
         {!error && !query.error && (!url || loaded !== url) && (
           <div className="preview-status" role="status">
-            動画を準備しています…
+            {useCompatibleCopy ? "再生用の動画に変換しています…" : "動画を準備しています…"}
           </div>
         )}
         {(query.error || error) && (

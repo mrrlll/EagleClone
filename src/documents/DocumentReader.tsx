@@ -1,3 +1,4 @@
+import { isUnregistered } from "../externalAsset";
 import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
 import { DocumentHistory } from "./DocumentHistory";
 import { notifyError, notifySuccess } from "../app/useNotifications";
@@ -257,15 +258,17 @@ export default function DocumentReader({
         {format === "json" && !info?.readOnly && (
           <button onClick={formatJson}>整形</button>
         )}
-        <button
-          onClick={() =>
-            void invoke("open_asset", { id: asset.id, reveal: false }).catch(
-              (e) => setError(String(e instanceof Error ? e.message : e)),
-            )
-          }
-        >
-          外部アプリで開く
-        </button>
+        {!isUnregistered(asset.id) && (
+          <button
+            onClick={() =>
+              void invoke("open_asset", { id: asset.id, reveal: false }).catch(
+                (e) => setError(String(e instanceof Error ? e.message : e)),
+              )
+            }
+          >
+            外部アプリで開く
+          </button>
+        )}
         <span
           className="document-save-state"
           data-state={info?.readOnly ? "read-only" : autosave.state}
@@ -274,7 +277,7 @@ export default function DocumentReader({
           {info?.readOnly ? "読み取り専用" : saveStateLabels[autosave.state]}
         </span>
       </div>
-      {info?.readOnly && (
+      {info?.readOnly && !isUnregistered(asset.id) && (
         <p className="document-notice">
           文字コードを判定できなかったため、内容を壊さないよう読み取り専用で開いています。
         </p>

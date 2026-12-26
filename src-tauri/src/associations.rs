@@ -4,18 +4,30 @@ use std::{io::Write, path::Path, process::Command};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+#[cfg(any(debug_assertions, feature = "test-support"))]
 pub fn isolated() -> bool {
-    cfg!(any(debug_assertions, feature = "test-support"))
-        && std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some()
+    std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some()
 }
 
-pub async fn apply(action: &'static str, sheets: bool) -> Result<()> {
+#[cfg(not(any(debug_assertions, feature = "test-support")))]
+pub fn isolated() -> bool {
+    false
+}
+
+static UPDATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub async fn apply(action: &'static str, cat: &catalog::Catalog) -> Result<()> {
+    let _guard = UPDATE.lock().await;
+    let sheets = cat.sheets_enabled();
     tokio::task::spawn_blocking(move || -> Result<()> {
         use std::os::windows::process::CommandExt;
         let script = tempfile::Builder::new().suffix(".ps1").tempfile()?;
         script
             .as_file()
             .write_all(include_bytes!("../../scripts/file-associations.ps1"))?;
+        // Windows PowerShell opens the script itself. Close our write handle
+        // while the temporary path remains owned by this process.
+        let script = script.into_temp_path();
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         let mut command =
             Command::new(Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
@@ -28,7 +40,7 @@ pub async fn apply(action: &'static str, sheets: bool) -> Result<()> {
                 "Bypass",
                 "-File",
             ])
-            .arg(script.path())
+            .arg(&script)
             .arg("-Executable")
             .arg(std::env::current_exe()?)
             .args([
@@ -58,7 +70,7 @@ pub async fn set_file_associations(
 ) -> Result<(), AppError> {
     Ok(apply(
         if enabled { "register" } else { "remove" },
-        cat.sheets_enabled(),
+        &cat,
     )
     .await?)
 }

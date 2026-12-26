@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -23,11 +23,9 @@ await withApp(
   "external-open",
   {
     register: false,
-    ready: null,
     build: (folder) => new Map([[join(folder, name), bytes]]),
   },
   async (app) => {
-    await app.browser.$("h1").waitForDisplayed();
     const origin = join(app.originals, name);
     const launch = () =>
       run(exe, [origin], {
@@ -92,11 +90,25 @@ await withApp(
     } finally {
       await writeFile(origin, bytes);
     }
-    const external = (await find("used")).items.find(({ id }) =>
-      id.startsWith("recent-"),
-    );
-    await app.ipc("forget_external", { id: external.id });
-    assert.equal((await find("used")).total, 1);
+    await viewer().waitForExist({ reverse: true });
+    for (const row of await app.browser.$$(".sidebar-views .nav-row")) {
+      if ((await row.$("span").getText()) === "最近使用") {
+        await row.click();
+        break;
+      }
+    }
+    const externalTile = app.browser.$('.tile[data-asset-id^="recent-"]');
+    await externalTile.waitForDisplayed();
+    assert.match(await externalTile.getText(), /未登録/);
+    const registeredTile = app.browser.$(`.tile[data-asset-id="${copy.id}"]`);
+    await registeredTile.click();
+    await app.browser.keys(["Control", "a"]);
+    assert.equal(await registeredTile.getAttribute("aria-selected"), "true");
+    assert.equal(await externalTile.getAttribute("aria-selected"), "false");
+    await app.browser.$(".canvas").saveScreenshot(join(app.run, "recent.png"));
+    await externalTile.click({ button: "right" });
+    await app.browser.$("button=最近使用から削除").click();
+    await waitItems((items) => items.length === 1);
     app.check("差し替えた内容では原本を表示、未登録の履歴を削除");
 
     const settings = await app.ipc("get_settings");
@@ -119,24 +131,36 @@ await withApp(
     app.check("別ウインドウの表示と再利用");
 
     await app.close();
-    await app.open([origin]);
-    await app.browser.waitUntil(
-      async () => (await app.browser.getWindowHandles()).length === 2,
-    );
-    let found = false;
-    for (const handle of await app.browser.getWindowHandles()) {
-      await app.browser.switchToWindow(handle);
-      if (await app.browser.$(".viewer-window").isExisting()) {
-        found = true;
-        await app.browser.$(".viewer-window .cm-content").waitForDisplayed();
-      } else {
-        assert.equal(
-          await app.ipc("plugin:window|is_visible", { label: "main" }),
-          false,
-        );
+    // Launch the app directly so EdgeDriver cannot consume the application
+    // arguments. Only inspect windows owned by the fixture process.
+    const env = { ...process.env, EAGLECLONE_TEST_DATA_DIR: app.data };
+    const cold = spawn(exe, [origin], { cwd: app.originals, env, stdio: "ignore" });
+    await new Promise((resolve, reject) => {
+      cold.once("spawn", resolve);
+      cold.once("error", reject);
+    });
+    try {
+      await run("powershell.exe", [
+        "-NoProfile", "-NonInteractive", "-Command",
+        `
+          $ErrorActionPreference = 'Stop'
+          $end = [DateTime]::UtcNow.AddSeconds(20)
+          do {
+            $process = Get-Process -Id ${cold.pid}
+            if ($process.MainWindowTitle -eq $env:EAGLECLONE_EXPECTED_TITLE) { exit 0 }
+            if ($process.MainWindowTitle -eq 'EagleClone') { throw 'Main window was displayed' }
+            Start-Sleep -Milliseconds 120
+          } while ([DateTime]::UtcNow -lt $end)
+          throw 'Separate viewer did not appear'
+        `,
+      ], { windowsHide: true, env: { ...env, EAGLECLONE_EXPECTED_TITLE: name } });
+    } finally {
+      if (cold.exitCode === null) {
+        const closed = new Promise((resolve) => cold.once("close", resolve));
+        cold.kill();
+        await closed;
       }
     }
-    assert.ok(found, "cold launch created a separate viewer");
     app.check("未起動時のファイル引数と、本体を表示しない別ウインドウ起動");
   },
 );

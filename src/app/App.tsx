@@ -1213,7 +1213,10 @@ export function App() {
       {externalQueue[0] && <ExternalViewer
         asset={externalQueue[0]}
         onClose={() => setExternalQueue((queue) => queue.slice(1))}
-        onImported={(asset) => setExternalQueue((queue) => [asset, ...queue.slice(1)])}
+        onImported={(asset) => {
+          const importedId = externalQueue[0].id;
+          setExternalQueue((queue) => queue.map((item) => item.id === importedId ? asset : item));
+        }}
       />}
       {externalMenu && <ContextMenu
         x={externalMenu.x} y={externalMenu.y} title={externalMenu.asset.name}

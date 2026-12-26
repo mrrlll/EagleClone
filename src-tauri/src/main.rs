@@ -409,9 +409,9 @@ fn main() {
             });
             app.manage(plugin_runtime::Runtime::new(&dir));
             app.manage(plugin_host::load(&dir, &cat)?);
-            let sheets_enabled = cat.sheets_enabled();
+            let association_catalog = cat.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = associations::apply("refresh", sheets_enabled).await {
+                if let Err(error) = associations::apply("refresh", &association_catalog).await {
                     eprintln!("アプリの候補登録: {error:#}");
                 }
             });

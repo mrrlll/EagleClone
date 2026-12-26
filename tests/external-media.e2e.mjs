@@ -25,6 +25,8 @@ await withApp(
       new Map([
         [join(folder, "動く画像.gif"), await fixture("hover.gif")],
         [join(folder, "文書.pdf"), outlinedPdf()],
+        [join(folder, "書体.ttf"), await fixture("preview-fixture.ttf")],
+        [join(folder, "計算.xlsx"), await fixture("excel-formulas.xlsx")],
         [join(folder, "表.csv"), Buffer.from("name,count\nfixture,42\n")],
         [
           join(folder, "音.wav"),
@@ -75,6 +77,8 @@ await withApp(
     };
     try {
       await app.ipc("set_file_associations", { enabled: true });
+      assert.equal(await formats(), 40);
+      await app.ipc("set_plugin_enabled", { id: "sheets", enabled: true });
       assert.equal(await formats(), 44);
       await app.ipc("set_plugin_enabled", { id: "sheets", enabled: false });
       assert.equal(await formats(), 40);
@@ -87,12 +91,14 @@ await withApp(
     }
     assert.equal(await formats(), 0);
     app.check("隔離レジストリで候補の登録、プラグイン切替、再登録と解除");
-    const open = async (filename, ready) => {
-      await run(exe, [filename], {
+    const launch = (filename) =>
+      run(exe, [filename], {
         cwd: app.originals,
         env: { ...process.env, EAGLECLONE_TEST_DATA_DIR: app.data },
         windowsHide: true,
       });
+    const open = async (filename, ready) => {
+      await launch(filename);
       await browser.waitUntil(
         async () => (await browser.getWindowHandles()).length === 2,
       );
@@ -133,6 +139,12 @@ await withApp(
         ),
       );
     });
+    await open("書体.ttf", () =>
+      browser.$('.font-status[data-ready="true"]').waitForDisplayed(),
+    );
+    await open("計算.xlsx", () =>
+      browser.$(".sheet-view input.sheet-formula[readonly]").waitForDisplayed(),
+    );
     await open("音.wav", () => waitForMedia("audio"));
     await open("動画.avi", async () => {
       await waitForMedia("video");
@@ -142,5 +154,23 @@ await withApp(
       );
       await browser.saveScreenshot(join(app.run, "compatible-video.png"));
     });
+
+    await launch("表.csv");
+    await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 2);
+    const external = (await browser.getWindowHandles()).find((handle) => handle !== main);
+    await browser.switchToWindow(external);
+    await browser.$("button=インポート").click();
+    await browser.waitUntil(async () => {
+      const handles = await browser.getWindowHandles();
+      return !handles.includes(external) && handles.length === 2;
+    });
+    const registered = (await browser.getWindowHandles()).find((handle) => handle !== main);
+    await browser.switchToWindow(registered);
+    await browser.$(".sheet-view input.sheet-formula:not([readonly])").waitForDisplayed();
+    assert.equal(await browser.$(".external-status").isExisting(), false);
+    await browser.switchToWindow(main);
+    await launch("表.csv");
+    assert.equal((await browser.getWindowHandles()).length, 2);
+    app.check("別ウインドウから CSV をインポートし、同じ原本は登録済みのウインドウを再利用");
   },
 );

@@ -1,10 +1,11 @@
 param(
     [Parameter(Mandatory = $true)][string]$Executable,
     [Parameter(Mandatory = $true)][ValidateSet('register','remove','refresh','install')][string]$Action,
-    [ValidateSet('on','off')][string]$Sheets = 'on',
+    [ValidateSet('on','off')][string]$Sheets = 'off',
     [switch]$Isolated
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $standard = 'jpg jpeg png apng webp gif bmp tif tiff svg ico psd avif pdf mp4 m4v mov webm mkv avi wmv mpg mpeg flv mp3 wav flac m4a ogg opus aac aif aiff wma ttf otf txt md markdown json' -split ' '
 $tables = 'csv tsv xlsx xlsm' -split ' '
 $name = if ($Isolated) { 'EagleCloneTest' } else { 'EagleClone' }
@@ -42,6 +43,19 @@ try {
     if ($Action -eq 'install') {
         $remembered = Read-Value $capability 'Sheets'
         if ($remembered) { $Sheets = $remembered }
+        if (!$Isolated) {
+            $preferences = Join-Path $env:LOCALAPPDATA 'local.eagleclone.desktop\plugins\state.json'
+            if ([IO.File]::Exists($preferences)) {
+                try {
+                    $enabled = (Get-Content -LiteralPath $preferences -Raw | ConvertFrom-Json).plugins.sheets.enabled
+                    if ($enabled -is [bool]) {
+                        $Sheets = if ($enabled) { 'on' } else { 'off' }
+                    }
+                } catch {
+                    # The app reconciles the candidates with its loaded plugin state at launch.
+                }
+            }
+        }
     }
     if ($Action -ne 'remove') {
         Set-Value $capability 'Executable' $Executable

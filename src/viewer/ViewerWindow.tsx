@@ -127,12 +127,15 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
         {asset && (
           <ImportControl
             asset={asset}
-            onImported={(next) => {
-              setAsset(next);
-              setCurrentId(next.id);
-              void invoke("open_viewer_window", { assetId: next.id })
-                .then(() => getCurrentWindow().destroy())
-                .catch((error) => notifyError(String(error)));
+            onImported={async (next) => {
+              try {
+                await invoke("open_viewer_window", { assetId: next.id });
+                await getCurrentWindow().destroy();
+              } catch (error) {
+                setAsset(next);
+                setCurrentId(next.id);
+                notifyError(String(error));
+              }
             }}
           />
         )}
@@ -161,7 +164,7 @@ export function ImportControl({
   onImported,
 }: {
   asset: Asset;
-  onImported: (asset: Asset) => void;
+  onImported: (asset: Asset) => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   if (!isUnregistered(asset.id)) return null;
@@ -174,7 +177,7 @@ export function ImportControl({
         onClick={async () => {
           setBusy(true);
           try {
-            onImported(await invoke("import_external", { id: asset.id }));
+            await onImported(await invoke("import_external", { id: asset.id }));
           } catch (error) {
             notifyError(String(error));
           } finally {

@@ -84,7 +84,7 @@ pub async fn set_plugin_enabled(
     registry(&plugins).set_enabled(&id, enabled)?;
     let result = apply(&app, &plugins, &cat, &jobs).await?;
     if id == "sheets" {
-        crate::associations::apply("refresh", cat.sheets_enabled()).await?;
+        crate::associations::apply("refresh", &cat).await?;
     }
     Ok(result)
 }

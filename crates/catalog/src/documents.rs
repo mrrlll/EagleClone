@@ -83,6 +83,12 @@ pub fn kind_of(path: &Path) -> MediaKind {
     }
 }
 
+/// An editable revision identifies the bytes the reader actually loaded.
+pub(crate) fn edit_revision(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 /// Identifies one version of a file on disk: modified time and size.
 pub fn revision(metadata: &std::fs::Metadata) -> String {
     let modified = metadata

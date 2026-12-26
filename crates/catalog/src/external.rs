@@ -1,6 +1,6 @@
 //! Files opened by Windows, and the explicit import of a copy.
 use crate::{documents, storage, Asset, Catalog};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::{
@@ -63,6 +63,16 @@ pub(crate) async fn initialize(db: &sqlx::SqlitePool) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     }
+    let pending_path_key: Option<i64> = sqlx::query_scalar(
+        "SELECT pk FROM pragma_table_info('external_copy_pending') WHERE name='path'",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if pending_path_key == Some(0) {
+        sqlx::query("ALTER TABLE external_copy_pending RENAME TO external_copy_pending_before_attempts")
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::raw_sql(
         "CREATE TABLE IF NOT EXISTS external_recent(
             id TEXT PRIMARY KEY, path TEXT NOT NULL COLLATE NOCASE,
@@ -72,8 +82,10 @@ pub(crate) async fn initialize(db: &sqlx::SqlitePool) -> Result<()> {
             original TEXT PRIMARY KEY COLLATE NOCASE, asset_id TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS external_copy_pending(
-            original TEXT PRIMARY KEY COLLATE NOCASE, path TEXT NOT NULL, identity TEXT NOT NULL
+            original TEXT NOT NULL COLLATE NOCASE, path TEXT NOT NULL, identity TEXT NOT NULL,
+            PRIMARY KEY(original, path, identity)
         );
+        CREATE INDEX IF NOT EXISTS external_pending_asset ON external_copy_pending(path, identity);
         CREATE TRIGGER IF NOT EXISTS external_recent_register
         AFTER UPDATE OF identity ON assets
         WHEN new.identity IS NOT NULL AND new.missing=0 AND new.deleted_ms IS NULL AND new.purged=0
@@ -101,6 +113,15 @@ pub(crate) async fn initialize(db: &sqlx::SqlitePool) -> Result<()> {
             UPDATE assets SET identity=identity WHERE identity IS NOT NULL AND EXISTS (
                 SELECT 1 FROM external_recent r WHERE r.path=assets.path AND r.identity=assets.identity
             );").execute(&mut *tx).await?;
+    }
+    if pending_path_key == Some(0) {
+        sqlx::raw_sql(
+            "INSERT INTO external_copy_pending(original,path,identity)
+             SELECT original,path,identity FROM external_copy_pending_before_attempts;
+             DROP TABLE external_copy_pending_before_attempts;",
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(())
@@ -480,22 +501,25 @@ impl Catalog {
                 }
             }
         }
-        let pending: Option<(String, String)> =
-            sqlx::query_as("SELECT path,identity FROM external_copy_pending WHERE original=?")
-                .bind(raw)
-                .fetch_optional(&self.db)
-                .await?;
+        // Keep other failed versions reserved and out of the catalog results.
+        let pending: Vec<(String, String)> = sqlx::query_as(
+            "SELECT path,identity FROM external_copy_pending WHERE original=? ORDER BY path,identity",
+        )
+        .bind(raw)
+        .fetch_all(&self.db)
+        .await?;
         let mut recovered = None;
-        if let Some((path, expected)) = pending {
+        for (path, identity) in pending {
             let path = PathBuf::from(path);
-            if storage::identity(&path).as_ref() == Some(&expected)
+            if storage::identity(&path).as_ref() == Some(&identity)
                 && same_contents(original.clone(), path.clone()).await?
             {
-                recovered = Some(path);
+                recovered = Some((path, identity));
+                break;
             }
         }
-        let target = if let Some(path) = recovered {
-            path
+        let (target, identity) = if let Some(recovered) = recovered {
+            recovered
         } else {
             tokio::fs::create_dir_all(folder).await?;
             let folder = tokio::fs::canonicalize(folder).await?;
@@ -530,27 +554,43 @@ impl Catalog {
                     continue;
                 }
                 sqlx::query(
-                    "INSERT OR REPLACE INTO external_copy_pending(original,path,identity) VALUES(?,?,?)",
-                ).bind(raw).bind(target.to_string_lossy().as_ref()).bind(&identity)
-                    .execute(&self.db).await?;
+                    "INSERT INTO external_copy_pending(original,path,identity) VALUES(?,?,?)
+                     ON CONFLICT(original,path,identity) DO NOTHING",
+                )
+                .bind(raw)
+                .bind(target.to_string_lossy().as_ref())
+                .bind(&identity)
+                .execute(&self.db)
+                .await?;
                 match crate::operations::move_no_replace(&staged, &target) {
-                    Ok(()) => break target,
+                    Ok(()) => break (target, identity),
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                     Err(error) => return Err(error.into()),
                 }
             }
         };
         self.check_external_path(&target)?;
-        ensure!(target.canonicalize()? == target, "コピー先が変更されました");
+        let target_handle = crate::video::open_source(&target)?;
+        ensure!(
+            target.canonicalize()? == target
+                && storage::identity_file(&target_handle).as_ref() == Some(&identity),
+            "コピー先が変更されました"
+        );
         ensure!(
             same_contents(original.clone(), target.clone()).await?,
             "原本が変更されました。コピーを確認してください"
         );
         self.index(target.clone(), false).await?;
-        let mut asset = self
-            .registered_at(&target)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("コピーを登録できません"))?;
+        let id: String = sqlx::query_scalar(
+            "SELECT id FROM assets WHERE path=? AND identity=? AND missing=0
+             AND deleted_ms IS NULL AND purged=0",
+        )
+        .bind(target.to_string_lossy().as_ref())
+        .bind(&identity)
+        .fetch_one(&self.db)
+        .await
+        .context("コピーを登録できません")?;
+        let mut asset = self.asset(&id).await?;
         let now = crate::inbox::now_ms();
         let mut tx = self.db.begin().await?;
         sqlx::query("INSERT OR REPLACE INTO external_copies(original,asset_id) VALUES(?,?)")
@@ -564,8 +604,10 @@ impl Catalog {
             .bind(&asset.id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM external_copy_pending WHERE original=?")
+        sqlx::query("DELETE FROM external_copy_pending WHERE original=? AND path=? AND identity=?")
             .bind(raw)
+            .bind(target.to_string_lossy().as_ref())
+            .bind(&identity)
             .execute(&mut *tx)
             .await?;
         sqlx::query("DELETE FROM external_recent WHERE path=? AND identity=?")
@@ -575,6 +617,7 @@ impl Catalog {
             .await?;
         tx.commit().await?;
         asset.used_ms = Some(now);
+        drop(target_handle);
         drop(original_handle);
         Ok(asset)
     }

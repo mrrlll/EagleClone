@@ -74,14 +74,21 @@ export function ExternalViewer({
   onImported,
 }: {
   asset: Asset;
-  onClose: () => void;
+  onClose: (id: string) => void;
   onImported: (asset: Asset) => void;
 }) {
   const reader = useRef<ReaderHandle>(null);
+  const closing = useRef(false);
   useEffect(() => registerExitReader(reader), []);
   const [menuHost, setMenuHost] = useState<HTMLDivElement | null>(null);
   async function close() {
-    if (!reader.current || (await reader.current.flush())) onClose();
+    if (closing.current) return;
+    closing.current = true;
+    try {
+      if (!reader.current || (await reader.current.flush())) onClose(asset.id);
+    } finally {
+      closing.current = false;
+    }
   }
   return (
     <Dialog.Root
@@ -98,6 +105,7 @@ export function ExternalViewer({
           onEscapeKeyDown={(event) => {
             if (
               event.isComposing ||
+              event.repeat ||
               menuHost?.querySelector("[data-context-menu-root]") ||
               (event.target instanceof Element &&
                 event.target

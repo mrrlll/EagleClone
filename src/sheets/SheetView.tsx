@@ -439,7 +439,12 @@ export default function SheetView({
 
   function keydown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     const native = event.nativeEvent;
-    if (native.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented || native.isComposing || event.keyCode === 229)
+      return;
+    if (event.key === "Escape" && native.repeat) {
+      event.preventDefault();
+      return;
+    }
     const value = event.currentTarget.value;
     const mod = event.ctrlKey || event.metaKey;
     if (editing) {
@@ -501,7 +506,10 @@ export default function SheetView({
         return void clearSelection();
       case "Escape":
         event.preventDefault();
-        return void autosave.flush().then((ok) => { if (ok) onClose(); });
+        event.stopPropagation();
+        return void flush().then((ok) => {
+          if (ok) onClose();
+        });
     }
     if (mod) {
       const k = event.key.toLowerCase();

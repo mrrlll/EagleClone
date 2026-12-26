@@ -50,6 +50,12 @@ export const ports = Object.freeze({
   "external-open": 4697,
   "external-media": 4699,
   "external-review": 4701,
+  "external-review-windows": 4703,
+  "external-review-operations": 4705,
+  "external-review-watch": 4707,
+  "external-review-queue": 4709,
+  "external-review-pending": 4711,
+  "external-review-concurrent-edit": 4713,
   pdfHtmlEdge: 4695,
   collectorEdge: 9537,
 });

@@ -1230,8 +1230,11 @@ export function App() {
         onFolderRenamed={followFolderRename}
       />
       {externalQueue[0] && <ExternalViewer
+        key={externalQueue[0].id}
         asset={externalQueue[0]}
-        onClose={() => setExternalQueue((queue) => queue.slice(1))}
+        onClose={(id) => setExternalQueue((queue) =>
+          queue[0]?.id === id ? queue.slice(1) : queue
+        )}
         onImported={(asset) => {
           const importedId = externalQueue[0].id;
           setExternalQueue((queue) => queue.map((item) => item.id === importedId ? asset : item));

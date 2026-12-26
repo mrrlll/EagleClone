@@ -55,11 +55,11 @@ impl Catalog {
             metadata.len() <= MAX_TEXT,
             "テキストファイルは20MBまで開けます"
         );
-        let revision = documents::revision(&metadata);
-        let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+        let (bytes, revision) = tokio::task::spawn_blocking(move || -> Result<_> {
             let mut bytes = vec![];
             file.read_to_end(&mut bytes)?;
-            Ok(bytes)
+            let revision = documents::edit_revision(&bytes);
+            Ok((bytes, revision))
         })
         .await??;
         self.verify_view_bytes(id, &bytes)?;
@@ -83,12 +83,12 @@ impl Catalog {
             documents::is_text(&path) || is_svg(&path),
             "テキストファイルではありません"
         );
-        // Keep the encoding and line endings the file has now.
-        let current = tokio::fs::read(&path).await?;
-        let decoded = documents::decode(&current);
-        ensure!(!decoded.lossy, "文字コードを判定できないため保存できません");
-        let bytes = documents::encode(&text, decoded.layout)?;
-        self.write_original(id, &path, bytes, base.as_deref()).await
+        self.write_original(id, &path, base.as_deref(), move |current| {
+            let decoded = documents::decode(current);
+            ensure!(!decoded.lossy, "文字コードを判定できないため保存できません");
+            documents::encode(&text, decoded.layout)
+        })
+        .await
     }
     pub async fn document_backups(&self, id: &str) -> Result<Vec<DocumentBackup>> {
         let _guard = text_backups::GATE.lock().await;
@@ -119,15 +119,16 @@ impl Catalog {
             tokio::task::spawn_blocking(move || text_backups::read(&folder, &id, &version))
                 .await??
         };
-        self.write_original(id, &path, bytes, Some(base)).await
+        self.write_original(id, &path, Some(base), |_| Ok(bytes))
+            .await
     }
 
     pub(crate) async fn write_original(
         &self,
         id: &str,
         path: &Path,
-        bytes: Vec<u8>,
         base: Option<&str>,
+        encode: impl FnOnce(&[u8]) -> Result<Vec<u8>> + Send + 'static,
     ) -> Result<String> {
         // The revision of our own write, taken before anything else can touch
         // the file: another app saving during the reindex below must still be
@@ -135,31 +136,50 @@ impl Catalog {
         let revision = {
             let _guard = self.mutation_gate.read().await;
             let _backup_guard = text_backups::GATE.lock().await;
+            ensure!(
+                self.validated_source(id).await? == path,
+                "登録先の場所が変更されています"
+            );
+            let identity: Option<String> =
+                sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
+                    .bind(id)
+                    .fetch_one(&self.db)
+                    .await?;
             let backups = self.directory.join("backups").join("documents");
             let id = id.to_owned();
             let target = path.to_path_buf();
             let expected = base.map(str::to_string);
             tokio::task::spawn_blocking(move || -> Result<String> {
-                let mut file = std::fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
+                let mut options = std::fs::OpenOptions::new();
+                options.read(true).write(true);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::OpenOptionsExt;
+                    // Hold the same file against other writes and replacement through sync.
+                    options.share_mode(1);
+                }
+                let mut file = options
                     .open(&target)
                     .context("ファイルを書き込み用に開けません")?;
-                let metadata = file.metadata()?;
-                if let Some(expected) = expected {
-                    if documents::revision(&metadata) != expected {
-                        return Err(AppError::new(
-                            ErrorCode::Conflict,
-                            "ファイルが外部で変更されています",
-                        )
-                        .into());
-                    }
-                }
-                // Keep the previous content until the new one is on disk.
+                ensure!(
+                    identity.is_none_or(
+                        |key| crate::storage::identity_file(&file).as_deref() == Some(&key)
+                    ),
+                    "登録したファイルとFile IDが異なります。再走査してください"
+                );
                 let mut previous = vec![];
                 file.read_to_end(&mut previous)?;
+                let current = documents::edit_revision(&previous);
+                if expected.is_some_and(|expected| current != expected) {
+                    return Err(AppError::new(
+                        ErrorCode::Conflict,
+                        "ファイルが外部で変更されています",
+                    )
+                    .into());
+                }
+                let bytes = encode(&previous)?;
                 if bytes == previous {
-                    return Ok(documents::revision(&metadata));
+                    return Ok(current);
                 }
                 text_backups::publish(&backups, &id, &previous)?;
                 let written = (|| -> std::io::Result<()> {
@@ -175,8 +195,7 @@ impl Catalog {
                     let _ = file.sync_all();
                     return Err(anyhow::Error::new(error).context("保存できませんでした"));
                 }
-                drop(file);
-                Ok(documents::revision(&std::fs::metadata(&target)?))
+                Ok(documents::edit_revision(&bytes))
             })
             .await??
         };

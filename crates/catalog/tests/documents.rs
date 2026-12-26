@@ -380,3 +380,55 @@ async fn text_history_restores_original_bytes_and_keeps_the_replaced_version() -
     assert_eq!(restored[2].version, history[1].version);
     Ok(())
 }
+
+#[tokio::test]
+async fn editable_revisions_detect_same_size_changes_with_restored_mtime() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let originals = dir.path().join("originals");
+    std::fs::create_dir(&originals)?;
+    write(&originals, "memo.txt", "before");
+    write(&originals, "table.csv", "a,b\n1,2\n");
+    let cat = Catalog::open(&dir.path().join("library")).await?;
+    sheets(&cat, &dir.path().join("plugins"), true).await?;
+    cat.register(vec![originals.to_string_lossy().into()]).await?;
+
+    let text = id(&cat, "memo.txt").await?;
+    let csv = id(&cat, "table.csv").await?;
+    let text_before = cat.read_text(&text).await?;
+    let sheet = cat.sheet_open(&csv).await?;
+    for (name, replacement) in [("memo.txt", "second"), ("table.csv", "a,b\n1,7\n")] {
+        let path = originals.join(name);
+        let before = std::fs::metadata(&path)?;
+        std::fs::write(&path, replacement)?;
+        let file = std::fs::OpenOptions::new().write(true).open(&path)?;
+        file.set_times(std::fs::FileTimes::new().set_modified(before.modified()?))?;
+        drop(file);
+        let after = std::fs::metadata(&path)?;
+        assert_eq!(before.modified()?, after.modified()?);
+        assert_eq!(before.len(), after.len());
+    }
+
+    let err = cat
+        .write_text(&text, "editor".into(), Some(text_before.revision))
+        .await
+        .unwrap_err();
+    assert_eq!(AppError::from(err).code, ErrorCode::Conflict);
+    assert_eq!(std::fs::read_to_string(originals.join("memo.txt"))?, "second");
+    let from_disk = cat.read_text(&text).await?;
+    let saved = cat.write_text(&text, "newest".into(), Some(from_disk.revision)).await?;
+    assert_eq!(cat.read_text(&text).await?.revision, saved);
+    cat.write_text(&text, "latest".into(), Some(saved)).await?;
+
+    cat.sheet_set(
+        &sheet.session,
+        0,
+        vec![CellEdit { row: 2, column: 2, input: "9".into() }],
+    ).await?;
+    let err = cat.sheet_save(&sheet.session, false).await.unwrap_err();
+    assert_eq!(AppError::from(err).code, ErrorCode::Conflict);
+    assert_eq!(std::fs::read_to_string(originals.join("table.csv"))?, "a,b\n1,7\n");
+    let saved = cat.sheet_save(&sheet.session, true).await?;
+    assert_eq!(cat.sheet_open(&csv).await?.revision, saved);
+    assert_eq!(std::fs::read_to_string(originals.join("table.csv"))?, "a,b\n1,9\n");
+    Ok(())
+}

@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFile, rename, writeFile, utimes } from "node:fs/promises";
+import {
+  readFile,
+  readdir,
+  rename,
+  stat,
+  writeFile,
+  utimes,
+} from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { root, withApp } from "./support/app.mjs";
 import { launchExternal } from "./support/external-launch.mjs";
 import { afterPdfClipboardWrite } from "./support/pdf-clipboard.mjs";
@@ -26,10 +34,40 @@ const append = async (browser, selector, value) => {
 };
 
 const powershell = (command) =>
-  promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
-    windowsHide: true,
-    env: { ...process.env, EAGLECLONE_FIXTURE_EXE: join(root, "target/debug/eagleclone.exe") },
-  });
+  promisify(execFile)(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", command],
+    {
+      windowsHide: true,
+      env: {
+        ...process.env,
+        EAGLECLONE_FIXTURE_EXE: join(root, "target/debug/eagleclone.exe"),
+      },
+    },
+  );
+
+async function replaceKeepingMetadata(path, content) {
+  const size = (await stat(path)).size;
+  assert.equal(Buffer.byteLength(content), size);
+  assert.notEqual(await readFile(path, "utf8"), content);
+  const quotedPath = path.replaceAll("'", "''");
+  const quotedContent = content.replaceAll("'", "''");
+  const { stdout } = await powershell(
+    "$p='" +
+      quotedPath +
+      "'; " +
+      "$t=[IO.File]::GetLastWriteTimeUtc($p); " +
+      "[IO.File]::WriteAllText($p,'" +
+      quotedContent +
+      "'); " +
+      "[IO.File]::SetLastWriteTimeUtc($p,$t); " +
+      "$t.Ticks; [IO.File]::GetLastWriteTimeUtc($p).Ticks",
+  );
+  const [before, after] = stdout.trim().split(/\s+/);
+  assert.match(before, /^\d+$/);
+  assert.equal(after, before, "the NTFS timestamp matches to 100 ns");
+  assert.equal((await stat(path)).size, size);
+}
 
 async function fixtureProcess() {
   const { stdout } = await powershell(`
@@ -73,17 +111,42 @@ await withApp(
     await browser.$(`${editor}[contenteditable="true"]`).waitForDisplayed();
     const [copy] = (await search(app)).items;
     assert.notEqual(copy.path, original);
-    await writeFile(copy.path, "external edit");
+    const pid = await fixtureProcess();
+    await replaceKeepingMetadata(copy.path, "OTHER!");
     await append(browser, editor, "UPDATED");
+    assert.equal(
+      await browser
+        .$(dialog)
+        .$(".document-save-state")
+        .getAttribute("data-state"),
+      "dirty",
+    );
     await app.ipc("quit_app");
-    await browser.$(`${dialog} .document-conflict`).waitForDisplayed();
+    await browser.$(dialog).$(".document-conflict").waitForDisplayed();
+    assert.equal(await fixtureProcess(), pid);
     assert.equal(await browser.$(editor).getText(), "beforeUPDATED");
-    assert.equal(await readFile(copy.path, "utf8"), "external edit");
+    assert.equal(await readFile(copy.path, "utf8"), "OTHER!");
+    assert.equal(await readFile(original, "utf8"), "before");
+    await browser.saveScreenshot(join(app.run, "conflict-before-exit.png"));
+
+    await browser.$(dialog).$("button=ファイルの内容を読み込む").click();
+    await browser.waitUntil(
+      async () => (await browser.$(editor).getText()) === "OTHER!",
+    );
+    await append(browser, editor, "SAVED");
+    await browser.waitUntil(
+      async () => (await readFile(copy.path, "utf8")) === "OTHER!SAVED",
+    );
+
+    await replaceKeepingMetadata(copy.path, "OUTSIDE1234");
+    await append(browser, editor, "DRAFT");
+    await browser.$(dialog).$(".document-conflict").waitForDisplayed();
+    assert.equal(await browser.$(editor).getText(), "OTHER!SAVEDDRAFT");
+    assert.equal(await readFile(copy.path, "utf8"), "OUTSIDE1234");
     await browser.$(dialog).$("button=この内容で上書き").click();
     await browser.waitUntil(
-      async () => (await readFile(copy.path, "utf8")) === "beforeUPDATED",
+      async () => (await readFile(copy.path, "utf8")) === "OTHER!SAVEDDRAFT",
     );
-    const pid = await fixtureProcess();
     await append(browser, editor, "NOW");
     assert.equal(
       await browser
@@ -93,17 +156,17 @@ await withApp(
     );
     await app.ipc("plugin:window|close", { label: "main" }).catch(() => {});
     await waitForFixtureExit(pid);
-    assert.equal(await readFile(copy.path, "utf8"), "beforeUPDATEDNOW");
+    assert.equal(await readFile(copy.path, "utf8"), "OTHER!SAVEDDRAFTNOW");
     assert.equal(await readFile(original, "utf8"), "before");
     await app.close().catch(() => {});
     app.check(
-      "メニュー終了の保存競合で中止、ネイティブ本体終了後のコピーに追記あり、原本不変",
+      "同サイズ・同時刻の変更で終了と自動保存を中止。再読込、明示上書き、実終了後の追記と原本不変を確認",
     );
   },
 );
 
 await withApp(
-  "external-review",
+  "external-review-windows",
   {
     runPrefix: "external-review-windows-",
     build: (folder) =>
@@ -160,7 +223,7 @@ await withApp(
 );
 
 await withApp(
-  "external-review",
+  "external-review-operations",
   {
     runPrefix: "external-review-operations-",
     register: false,
@@ -289,7 +352,7 @@ await withApp(
 );
 
 await withApp(
-  "external-review",
+  "external-review-watch",
   {
     runPrefix: "external-review-watch-",
     register: false,
@@ -399,5 +462,249 @@ await withApp(
     app.check(
       "本体の表の右クリックコピーと、取り込み後の編集メニューおよび Esc を確認",
     );
+  },
+);
+
+await withApp(
+  "external-review-queue",
+  {
+    runPrefix: "external-review-queue-",
+    register: false,
+    build: (folder) =>
+      new Map([
+        [join(folder, "first.csv"), Buffer.from("item,count\nA,4\n")],
+        [join(folder, "second.txt"), Buffer.from("SECOND")],
+        [join(folder, "third.txt"), Buffer.from("THIRD")],
+      ]),
+  },
+  async (app) => {
+    const b = app.browser;
+    const [first, second, third] = app.files.keys();
+    const viewer = b.$(dialog);
+    const sheet = viewer.$(".sheet-scroller");
+    const activateCell = async () => {
+      await sheet.waitForDisplayed();
+      await sheet.click();
+      await b.waitUntil(() =>
+        b.execute(() => document.activeElement?.matches(".sheet-input")),
+      );
+    };
+    const expectText = async (name, content) => {
+      await b.waitUntil(async () => (await viewer.$("h2").getText()) === name);
+      await openEditor(app);
+      assert.equal(await b.$(editor).getText(), content);
+    };
+    await app.ipc("set_plugin_enabled", { id: "sheets", enabled: true });
+    await launchExternal(app, first, second, third);
+    await activateCell();
+    assert.equal(await viewer.$("h2").getText(), "first.csv");
+    await b.keys("Escape");
+    await expectText("second.txt", "SECOND");
+    await b.saveScreenshot(join(app.run, "second-after-escape.png"));
+    await viewer.$("button=閉じる").click();
+    await expectText("third.txt", "THIRD");
+    await closeViewer(app);
+
+    await launchExternal(app, first, second, third);
+    await activateCell();
+    await viewer.$("button=インポート").click();
+    await viewer.$(".sheet-formula:not([readonly])").waitForDisplayed();
+    await activateCell();
+    await b.keys("F2");
+    await viewer.$(".sheet-input.editing").waitForDisplayed();
+    await b.keys("CANCELLED");
+    await b.keys("Escape");
+    await viewer.$(".sheet-input.editing").waitForExist({ reverse: true });
+    assert.equal(await viewer.$("h2").getText(), "first.csv");
+    const registered = (await search(app)).items.find(
+      (asset) => asset.name === "first.csv",
+    );
+    assert.equal(await readFile(registered.path, "utf8"), "item,count\nA,4\n");
+    await viewer.$("button=閉じる").click();
+    await expectText("second.txt", "SECOND");
+    await b.keys("Escape");
+    await expectText("third.txt", "THIRD");
+    await closeViewer(app);
+    app.check(
+      "1回の Esc で実際に2件目を表示し、セル編集の取消と閉じるボタンの優先順位も維持",
+    );
+  },
+);
+
+await withApp(
+  "external-review-pending",
+  { runPrefix: "external-review-pending-", register: false },
+  async (app) => {
+    const original = join(app.originals, "中断.txt");
+    const target = join(app.run, "Imported");
+    const db = new DatabaseSync(join(app.data, "catalog.sqlite"));
+    const legacy = "external_copy_pending";
+    const pending = () =>
+      db
+        .prepare("SELECT path FROM external_copy_pending ORDER BY path")
+        .all()
+        .map((row) => row.path);
+    const refreshOriginal = async (version) => {
+      await writeFile(original, version);
+      await launchExternal(app, original);
+      await openEditor(app);
+      assert.equal(await app.browser.$(editor).getText(), version);
+      await closeViewer(app);
+    };
+    const importCurrent = async () => {
+      const history = await search(app);
+      assert.equal(history.total, 1);
+      assert.match(history.items[0].id, /^recent-/);
+      return app.ipc("import_external", { id: history.items[0].id });
+    };
+    const installFailure = () =>
+      db.exec(
+        "CREATE TRIGGER fail_external_copy BEFORE INSERT ON external_copies " +
+          "BEGIN SELECT RAISE(ABORT,'intentional import failure'); END;",
+      );
+    const checkHidden = async () => {
+      assert.equal((await search(app, { kind: "all", rules: [] })).total, 0);
+      assert.equal((await search(app, { kind: "inbox" })).total, 0);
+      const recent = await search(app);
+      assert.equal(recent.total, 1);
+      assert.match(recent.items[0].id, /^recent-/);
+    };
+    try {
+      db.exec("PRAGMA busy_timeout=5000;");
+      await refreshOriginal("Version1");
+      installFailure();
+      await assert.rejects(importCurrent, /intentional import failure/);
+      const [version1] = pending();
+      assert.equal(await readFile(version1, "utf8"), "Version1");
+      await assert.rejects(importCurrent, /intentional import failure/);
+      assert.deepEqual(pending(), [version1]);
+      assert.equal((await readdir(target)).length, 1);
+      await checkHidden();
+
+      // Recreate the released single-row format with its existing pending copy.
+      db.exec(
+        "BEGIN; ALTER TABLE external_copy_pending RENAME TO pending_test_backup; " +
+          "CREATE TABLE external_copy_pending(original TEXT PRIMARY KEY COLLATE NOCASE, " +
+          "path TEXT NOT NULL, identity TEXT NOT NULL); " +
+          "INSERT INTO external_copy_pending SELECT * FROM pending_test_backup; " +
+          "DROP TABLE pending_test_backup; COMMIT;",
+      );
+      await app.restart();
+      assert.deepEqual(pending(), [version1]);
+      assert.equal(
+        db
+          .prepare("SELECT pk FROM pragma_table_info(?) WHERE name='path'")
+          .get(legacy).pk,
+        2,
+      );
+      await checkHidden();
+
+      await refreshOriginal("Version2");
+      await assert.rejects(importCurrent, /intentional import failure/);
+      assert.equal(pending().length, 2);
+      const version2 = pending().find((path) => path !== version1);
+      assert.equal(await readFile(version2, "utf8"), "Version2");
+      await app.restart();
+      assert.equal(pending().length, 2);
+      await assert.rejects(importCurrent, /intentional import failure/);
+      assert.equal((await readdir(target)).length, 2);
+      await checkHidden();
+
+      db.exec("DROP TRIGGER fail_external_copy;");
+      const imported = await importCurrent();
+      assert.equal(imported.path, version2);
+      assert.deepEqual(pending(), [version1]);
+      await app.restart();
+      for (const filter of [
+        { kind: "all", rules: [] },
+        { kind: "inbox" },
+        byUsed,
+      ]) {
+        const result = await search(app, filter);
+        assert.equal(result.total, 1);
+        assert.deepEqual(
+          result.items.map((item) => item.id),
+          [imported.id],
+        );
+      }
+      await launchExternal(app, original);
+      await openEditor(app);
+      assert.equal(await app.browser.$(editor).getText(), "Version2");
+      assert.equal(
+        await app.browser.$(dialog).$("button=インポート").isExisting(),
+        false,
+      );
+      await closeViewer(app);
+      assert.equal((await search(app)).total, 1);
+      assert.deepEqual(pending(), [version1]);
+      assert.equal((await readdir(target)).length, 2);
+      assert.equal(await readFile(original, "utf8"), "Version2");
+      assert.equal(await readFile(version1, "utf8"), "Version1");
+      assert.equal(await readFile(version2, "utf8"), "Version2");
+      app.check(
+        "旧DB移行、異なる版の複数失敗・再起動・再利用、成功版だけの一覧と履歴を確認",
+      );
+    } finally {
+      db.close();
+    }
+  },
+);
+
+await withApp(
+  "external-review-concurrent-edit",
+  {
+    runPrefix: "external-review-concurrent-edit-",
+    build: (folder) =>
+      new Map([[join(folder, "registered.txt"), Buffer.from("before")]]),
+  },
+  async (app) => {
+    const b = app.browser;
+    const [path] = app.files.keys();
+    await launchExternal(app, path);
+    await openEditor(app);
+    const [item] = (await search(app)).items;
+    const main = await b.getWindowHandle();
+    await app.ipc("open_viewer_window", { assetId: item.id });
+    await b.waitUntil(async () => (await b.getWindowHandles()).length === 2);
+    const viewer = (await b.getWindowHandles()).find(
+      (handle) => handle !== main,
+    );
+    await b.switchToWindow(viewer);
+    const viewerEditor = ".viewer-window .cm-content";
+    await b.$(viewerEditor).waitForDisplayed();
+    try {
+      // A clean reader refreshes on focus. Both drafts must start before
+      // either saves to exercise concurrent editing of the same revision.
+      await b.switchToWindow(main);
+      assert.equal(await b.$(editor).getText(), "before");
+      await append(b, editor, "MAIN");
+      assert.equal(
+        await b.$(dialog).$(".document-save-state").getAttribute("data-state"),
+        "dirty",
+      );
+      await b.switchToWindow(viewer);
+      assert.equal(await b.$(viewerEditor).getText(), "before");
+      await append(b, viewerEditor, "VIEWER");
+      await b.keys(["Control", "s"]);
+      await b.waitUntil(
+        async () => (await readFile(path, "utf8")) === "beforeVIEWER",
+      );
+      await b.switchToWindow(main);
+      await b.keys(["Control", "s"]);
+      await b.$(dialog).$(".document-conflict").waitForDisplayed();
+      assert.equal(await b.$(editor).getText(), "beforeMAIN");
+      assert.equal(await readFile(path, "utf8"), "beforeVIEWER");
+      await b.$(dialog).$("button=ファイルの内容を読み込む").click();
+      await b.waitUntil(
+        async () => (await b.$(editor).getText()) === "beforeVIEWER",
+      );
+      await closeViewer(app);
+      app.check(
+        "登録済み同一文書の別窓で通常保存し、本体の古い下書きの書き込みを競合で拒否",
+      );
+    } finally {
+      // withApp verifies its fixture originals after the app has finished.
+      await writeFile(path, app.files.get(path));
+    }
   },
 );

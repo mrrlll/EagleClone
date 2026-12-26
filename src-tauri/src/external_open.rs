@@ -9,6 +9,9 @@ use std::{
 use tauri::{Emitter, Manager, State};
 
 #[derive(Default)]
+pub struct ExternalWindows(pub Mutex<std::collections::HashMap<String, String>>);
+
+#[derive(Default)]
 pub struct OpenQueue(Mutex<VecDeque<PathBuf>>);
 
 impl OpenQueue {
@@ -50,10 +53,13 @@ pub async fn take_external_opens(
                     error: Some(error.message),
                 }),
             },
-            Ok(asset) => opened.push(OpenResult {
-                asset: Some(asset),
-                error: None,
-            }),
+            Ok(asset) => {
+                cat.retain_external_view(&asset.id, window.label());
+                opened.push(OpenResult {
+                    asset: Some(asset),
+                    error: None,
+                });
+            }
             Err(error) => opened.push(OpenResult {
                 asset: None,
                 error: Some(format!("{}：{error:#}", path.display())),
@@ -71,15 +77,42 @@ pub async fn take_external_opens(
 
 #[tauri::command]
 pub async fn get_viewer_asset(
+    window: tauri::WebviewWindow,
     cat: State<'_, SharedCatalog>,
+    windows: State<'_, ExternalWindows>,
     id: String,
 ) -> Result<Asset, AppError> {
-    Ok(cat.external_viewer_asset(&id).await?)
+    let current = if id.starts_with("external-") {
+        crate::sync::lock(&windows.0).get(window.label()).cloned()
+    } else {
+        None
+    };
+    Ok(cat
+        .external_viewer_asset(current.as_deref().unwrap_or(&id))
+        .await?)
 }
 
 #[tauri::command]
-pub async fn reopen_external(cat: State<'_, SharedCatalog>, id: String) -> Result<Asset, AppError> {
-    Ok(cat.reopen_external(&id).await?)
+pub async fn reopen_external(
+    window: tauri::WebviewWindow,
+    cat: State<'_, SharedCatalog>,
+    id: String,
+    separate: Option<bool>,
+) -> Result<Asset, AppError> {
+    let asset = cat.reopen_external(&id).await?;
+    if !separate.unwrap_or(false) {
+        cat.retain_external_view(&asset.id, window.label());
+    }
+    Ok(asset)
+}
+
+#[tauri::command]
+pub fn release_external_view(
+    window: tauri::WebviewWindow,
+    cat: State<'_, SharedCatalog>,
+    id: String,
+) {
+    cat.release_external_view(&id, window.label());
 }
 
 #[tauri::command]
@@ -116,7 +149,21 @@ pub async fn import_external(
         }
         folder
     };
-    let asset = cat.import_external(&id, &folder).await?;
+    // A history item opens its authorized current version before explicitly importing.
+    let id = if id.starts_with("recent-") {
+        let asset = cat.reopen_external(&id).await?;
+        if !catalog::external::is_external_id(&asset.id) {
+            return Ok(asset);
+        }
+        asset.id
+    } else {
+        id
+    };
+    let asset = cat.import_external(&id, &folder).await.map_err(|error| {
+        crate::command_error(error.context(
+            "インポートを完了できませんでした。原因を解消してから同じファイルで再試行してください",
+        ))
+    })?;
     let _ = app.emit("external-history-changed", ());
     if let Err(error) = app
         .state::<std::sync::Arc<catalog::jobs::JobManager>>()

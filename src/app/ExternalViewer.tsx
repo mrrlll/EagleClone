@@ -1,7 +1,10 @@
-import { Suspense, useEffect, useRef } from "react";
+import { ContextMenuPortal } from "../ui/ContextMenu";
+import { registerExitReader } from "./exitSave";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
+import { isUnregistered } from "../externalAsset";
 import { invoke } from "../ipc";
 import type { Asset } from "../generated/Asset";
 import type { ReaderHandle } from "../viewer/ReaderHandle";
@@ -31,7 +34,17 @@ export function useExternalOpens(
               enqueue((queue) =>
                 queue.some((item) => item.id === asset.id)
                   ? queue
-                  : [...queue, asset],
+                  : isUnregistered(asset.id) &&
+                      queue.some(
+                        (item) =>
+                          isUnregistered(item.id) && item.path === asset.path,
+                      )
+                    ? queue.map((item) =>
+                        isUnregistered(item.id) && item.path === asset.path
+                          ? asset
+                          : item,
+                      )
+                    : [...queue, asset],
               );
           }
         }
@@ -65,6 +78,8 @@ export function ExternalViewer({
   onImported: (asset: Asset) => void;
 }) {
   const reader = useRef<ReaderHandle>(null);
+  useEffect(() => registerExitReader(reader), []);
+  const [menuHost, setMenuHost] = useState<HTMLDivElement | null>(null);
   async function close() {
     if (!reader.current || (await reader.current.flush())) onClose();
   }
@@ -80,6 +95,19 @@ export function ExternalViewer({
         <Dialog.Content
           className="external-viewer-dialog"
           aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            if (
+              event.isComposing ||
+              menuHost?.querySelector("[data-context-menu-root]") ||
+              (event.target instanceof Element &&
+                event.target
+                  .closest(".external-viewer-dialog")
+                  ?.querySelector(".pdf-reading-bubble")) ||
+              reader.current?.escape?.()
+            ) {
+              event.preventDefault();
+            }
+          }}
         >
           <header className="library-header">
             <Dialog.Title>{asset.name}</Dialog.Title>
@@ -91,14 +119,19 @@ export function ExternalViewer({
               閉じる
             </Dialog.Close>
           </header>
-          <Suspense fallback={<p role="status">プレビューを準備しています…</p>}>
-            <ViewerContent
-              key={asset.id}
-              asset={asset}
-              reader={reader}
-              onClose={() => void close()}
-            />
-          </Suspense>
+          <div ref={setMenuHost} />
+          <ContextMenuPortal.Provider value={menuHost}>
+            <Suspense
+              fallback={<p role="status">プレビューを準備しています…</p>}
+            >
+              <ViewerContent
+                key={asset.id}
+                asset={asset}
+                reader={reader}
+                onClose={() => void close()}
+              />
+            </Suspense>
+          </ContextMenuPortal.Provider>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

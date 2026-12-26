@@ -191,11 +191,13 @@ export default function PdfReader({
     bus: EventBus;
   } | null>(null);
   const passwordCallback = useRef<((value: string) => void) | null>(null);
+  const editDialogOpen = useRef(false);
   const flush = useRef<() => void>(() => {});
   useImperativeHandle(
     ref,
     () => ({
       flush: () => {
+        if (editDialogOpen.current) return false;
         flush.current();
         return true;
       },
@@ -245,6 +247,7 @@ export default function PdfReader({
     bus: engine.current?.bus,
   });
   const panelId = useId();
+  editDialogOpen.current = !!(readingEdit || bookmarkName);
   const readOnly = isUnregistered(asset.id);
   const bookmarks = usePdfBookmarks(asset.id, ready && !readOnly);
   const panelOpen =
@@ -1462,7 +1465,7 @@ export default function PdfReader({
             id={panelId}
             panel={panel}
             onPanelChange={setPanel}
-            tab={panelTab}
+            tab={readOnly && panelTab === "readings" ? "thumbnails" : panelTab}
             resizable={!compact}
             document={pdfDocument}
             outline={outline}
@@ -1470,7 +1473,7 @@ export default function PdfReader({
             labels={labels}
             rotation={viewMode.rotation}
             readings={
-              <PdfReadingPanel
+              !readOnly && <PdfReadingPanel
                 readings={readings}
                 onEdit={setReadingEdit}
                 onPage={(number) => {
@@ -1583,7 +1586,7 @@ export default function PdfReader({
           >
             <div ref={pages} className="pdfViewer" />
           </div>
-          <PdfReadingBubble readings={readings} onEdit={setReadingEdit} />
+          <PdfReadingBubble readings={readings} onEdit={readOnly ? undefined : setReadingEdit} />
           {exportPage !== null && exportPage > 0 && (
             <div className="pdf-export-progress" role="status">
               HTMLを書き出しています　{exportPage} / {count} ページ
@@ -1600,7 +1603,7 @@ export default function PdfReader({
               </button>
             </div>
           )}
-          {readingEdit && (
+          {!readOnly && readingEdit && (
             <PdfReadingEditor
               edit={readingEdit}
               readings={readings}

@@ -1,6 +1,7 @@
 //! Files opened by Windows, and the explicit import of a copy.
 use crate::{documents, storage, Asset, Catalog};
 use anyhow::{ensure, Result};
+use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::{
     io::{BufReader, Read},
@@ -35,6 +36,9 @@ pub(crate) struct ViewSession {
     path: PathBuf,
     identity: Option<String>,
     opened_ms: f64,
+    digest: Option<String>,
+    owners: std::collections::HashSet<String>,
+    idle_since: std::time::Instant,
 }
 
 pub fn is_external_id(id: &str) -> bool {
@@ -42,20 +46,63 @@ pub fn is_external_id(id: &str) -> bool {
 }
 
 pub(crate) async fn initialize(db: &sqlx::SqlitePool) -> Result<()> {
+    let mut tx = db.begin().await?;
+    let prior: Option<String> = sqlx::query_scalar(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='external_recent'",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if prior
+        .as_ref()
+        .is_some_and(|sql| !sql.contains("UNIQUE(path, identity)"))
+    {
+        sqlx::raw_sql(
+            "DROP TRIGGER IF EXISTS external_recent_register;
+            ALTER TABLE external_recent RENAME TO external_recent_before_identity;",
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::raw_sql(
         "CREATE TABLE IF NOT EXISTS external_recent(
-            id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE COLLATE NOCASE,
-            identity TEXT, opened_ms REAL NOT NULL
+            id TEXT PRIMARY KEY, path TEXT NOT NULL COLLATE NOCASE,
+            identity TEXT NOT NULL, opened_ms REAL NOT NULL, UNIQUE(path, identity)
         );
         CREATE TABLE IF NOT EXISTS external_copies(
             original TEXT PRIMARY KEY COLLATE NOCASE, asset_id TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS external_copy_pending(
             original TEXT PRIMARY KEY COLLATE NOCASE, path TEXT NOT NULL, identity TEXT NOT NULL
+        );
+        CREATE TRIGGER IF NOT EXISTS external_recent_register
+        AFTER UPDATE OF identity ON assets
+        WHEN new.identity IS NOT NULL AND new.missing=0 AND new.deleted_ms IS NULL AND new.purged=0
+        BEGIN
+            UPDATE assets SET used_ms=MAX(COALESCE(used_ms,0), (
+                SELECT opened_ms FROM external_recent WHERE path=new.path AND identity=new.identity
+            )) WHERE id=new.id AND EXISTS (
+                SELECT 1 FROM external_recent WHERE path=new.path AND identity=new.identity
+            );
+            DELETE FROM external_recent WHERE path=new.path AND identity=new.identity;
+        END;
+        UPDATE assets SET identity=identity WHERE identity IS NOT NULL AND EXISTS (
+            SELECT 1 FROM external_recent r WHERE r.path=assets.path AND r.identity=assets.identity
         );",
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    if prior
+        .as_ref()
+        .is_some_and(|sql| !sql.contains("UNIQUE(path, identity)"))
+    {
+        sqlx::raw_sql("INSERT INTO external_recent(id,path,identity,opened_ms)
+            SELECT id,path,COALESCE(identity,''),opened_ms FROM external_recent_before_identity;
+            DROP TABLE external_recent_before_identity;
+            UPDATE assets SET identity=identity WHERE identity IS NOT NULL AND EXISTS (
+                SELECT 1 FROM external_recent r WHERE r.path=assets.path AND r.identity=assets.identity
+            );").execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -136,15 +183,26 @@ impl Catalog {
             }
         }
 
-        let identity = storage::identity(&path);
+        let (identity, digest) = {
+            let path = path.clone();
+            tokio::task::spawn_blocking(move || -> Result<_> {
+                let mut file = crate::video::open_source(&path)?;
+                #[cfg(windows)]
+                let identity = storage::identity_file(&file);
+                #[cfg(not(windows))]
+                let identity = storage::identity(&path);
+                Ok((identity, external_digest(&mut file)?))
+            })
+            .await??
+        };
         let opened_ms = crate::inbox::now_ms();
         sqlx::query(
             "INSERT INTO external_recent(id,path,identity,opened_ms) VALUES(?,?,?,?)
-             ON CONFLICT(path) DO UPDATE SET identity=excluded.identity,opened_ms=excluded.opened_ms",
+             ON CONFLICT(path,identity) DO UPDATE SET opened_ms=excluded.opened_ms",
         )
         .bind(format!("recent-{}", uuid::Uuid::new_v4()))
         .bind(raw)
-        .bind(&identity)
+        .bind(identity.as_deref().unwrap_or(""))
         .bind(opened_ms)
         .execute(&self.db)
         .await?;
@@ -152,19 +210,32 @@ impl Catalog {
             path,
             identity,
             opened_ms,
+            digest: Some(digest),
+            owners: Default::default(),
+            idle_since: std::time::Instant::now(),
         };
         let id = {
             let mut sessions = self
                 .external_sessions
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            let existing = sessions
-                .iter()
-                .find(|(_, s)| s.path == session.path && s.identity == session.identity);
+            sessions.retain(|_, session| {
+                !session.owners.is_empty()
+                    || session.idle_since.elapsed() < std::time::Duration::from_secs(30)
+            });
+            let existing = sessions.iter().find(|(_, s)| {
+                s.path == session.path
+                    && s.identity == session.identity
+                    && s.digest == session.digest
+            });
             let id = existing
                 .map(|(id, _)| id.clone())
                 .unwrap_or_else(|| format!("external-{}", uuid::Uuid::new_v4()));
-            sessions.insert(id.clone(), session);
+            if let Some(active) = sessions.get_mut(&id) {
+                active.opened_ms = opened_ms;
+            } else {
+                sessions.insert(id.clone(), session);
+            }
             id
         };
         self.external_viewer_asset(&id).await
@@ -178,8 +249,9 @@ impl Catalog {
             .bind(&asset.id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM external_recent WHERE path=?")
+        sqlx::query("DELETE FROM external_recent WHERE path=? AND identity=?")
             .bind(original)
+            .bind(storage::identity(Path::new(original)).unwrap_or_default())
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -196,11 +268,9 @@ impl Catalog {
     }
 
     pub async fn reopen_external(&self, id: &str) -> Result<Asset> {
-        let path: String = sqlx::query_scalar("SELECT path FROM external_recent WHERE id=?")
-            .bind(id)
-            .fetch_one(&self.db)
-            .await?;
-        self.open_external(Path::new(&path)).await
+        let session = self.recent_session(id).await?;
+        self.check_view_session(&session)?;
+        self.open_external(&session.path).await
     }
 
     pub(crate) async fn external_identity(&self, id: &str) -> Result<(PathBuf, Option<String>)> {
@@ -214,12 +284,16 @@ impl Catalog {
         }
         let session = self.authorized_session(id).await?;
         self.check_view_session(&session)?;
+        self.check_external_path(&session.path)?;
         Ok(session.path)
     }
 
     fn check_view_session(&self, session: &ViewSession) -> Result<()> {
         let path = &session.path;
-        self.check_external_path(path)?;
+        ensure!(
+            !path.starts_with(&self.directory) && !storage::is_recycle_path(path),
+            "この場所のファイルは開けません"
+        );
         ensure!(
             path.canonicalize()? == *path
                 && path.is_file()
@@ -246,11 +320,18 @@ impl Catalog {
             .bind(id)
             .fetch_one(&self.db)
             .await?;
-        Ok(ViewSession {
+        Ok(Self::history_session(&row))
+    }
+
+    fn history_session(row: &sqlx::sqlite::SqliteRow) -> ViewSession {
+        ViewSession {
             path: PathBuf::from(row.get::<String, _>("path")),
-            identity: row.get("identity"),
+            identity: Some(row.get::<String, _>("identity")).filter(|key| !key.is_empty()),
             opened_ms: row.get("opened_ms"),
-        })
+            digest: None,
+            owners: Default::default(),
+            idle_since: std::time::Instant::now(),
+        }
     }
 
     async fn authorized_session(&self, id: &str) -> Result<ViewSession> {
@@ -261,8 +342,56 @@ impl Catalog {
         }
     }
 
-    pub(crate) async fn external_recent_asset(&self, id: &str) -> Result<Asset> {
-        Ok(self.session_asset(id, self.recent_session(id).await?))
+    pub(crate) async fn external_history(&self) -> Result<Vec<Asset>> {
+        let rows = sqlx::query("SELECT id,path,identity,opened_ms FROM external_recent")
+            .fetch_all(&self.db)
+            .await?;
+        let catalog = self.clone();
+        Ok(tokio::task::spawn_blocking(move || {
+            rows.iter()
+                .filter_map(|row| {
+                    let session = Self::history_session(row);
+                    supports(&session.path, catalog.sheets_enabled())
+                        .then(|| catalog.session_asset(row.get("id"), session))
+                })
+                .collect()
+        })
+        .await?)
+    }
+
+    pub fn retain_external_view(&self, id: &str, owner: &str) {
+        let mut sessions = self
+            .external_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(session) = sessions.get_mut(id) {
+            session.owners.insert(owner.into());
+        }
+    }
+
+    pub fn release_external_view(&self, id: &str, owner: &str) {
+        let mut sessions = self
+            .external_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(session) = sessions.get_mut(id) {
+            session.owners.remove(owner);
+            if session.owners.is_empty() {
+                // A related save or repeated open may already be in flight.
+                session.idle_since = std::time::Instant::now();
+            }
+        }
+    }
+
+    pub(crate) fn verify_view_bytes(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        if id.starts_with("external-") {
+            let session = self.view_session(id)?;
+            ensure!(
+                session.digest.as_deref() == Some(&format!("{:x}", Sha256::digest(bytes))),
+                "表示するファイルが変更されました。開き直して内容を確認してください"
+            );
+        }
+        Ok(())
     }
 
     pub async fn external_viewer_asset(&self, id: &str) -> Result<Asset> {
@@ -317,6 +446,16 @@ impl Catalog {
                     |key| storage::identity_file(&original_handle).as_ref() == Some(&key)
                 ),
                 "原本のファイル ID が変わりました"
+            );
+        }
+        let expected = self.authorized_session(id).await?.digest;
+        if let Some(expected) = expected {
+            let mut content = original_handle.try_clone()?;
+            let digest =
+                tokio::task::spawn_blocking(move || external_digest(&mut content)).await??;
+            ensure!(
+                digest == expected,
+                "原本が変更されました。開き直して内容を確認してからインポートしてください"
             );
         }
         let raw = original
@@ -429,8 +568,9 @@ impl Catalog {
             .bind(raw)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM external_recent WHERE path=?")
+        sqlx::query("DELETE FROM external_recent WHERE path=? AND identity=?")
             .bind(raw)
+            .bind(storage::identity(&original).unwrap_or_default())
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -446,6 +586,12 @@ impl Catalog {
         );
         Ok(())
     }
+}
+
+fn external_digest(file: &mut std::fs::File) -> Result<String> {
+    let mut hash = Sha256::new();
+    std::io::copy(file, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 async fn same_contents(a: PathBuf, b: PathBuf) -> Result<bool> {
@@ -518,6 +664,14 @@ mod tests {
             .bind(storage::identity(&target))
             .execute(&catalog.db)
             .await?;
+        catalog.index(target.clone(), false).await?;
+        assert_eq!(
+            catalog
+                .search(crate::search::SearchRequest::default())
+                .await?
+                .total,
+            0
+        );
         drop(catalog);
         let catalog = Catalog::open(&data).await?;
         assert!(catalog.external_viewer_asset(&outside.id).await.is_err());
@@ -551,16 +705,147 @@ mod tests {
         std::fs::write(&sibling, "second")?;
         let single = root.path().join("single.txt");
         std::fs::write(&single, "third")?;
-        catalog.register(vec![single.to_string_lossy().into_owned()]).await?;
-        let before = catalog.registered_at(&single.canonicalize()?).await?.unwrap();
+        catalog
+            .register(vec![single.to_string_lossy().into_owned()])
+            .await?;
+        let before = catalog
+            .registered_at(&single.canonicalize()?)
+            .await?
+            .unwrap();
         assert_eq!(catalog.open_external(&single).await?.id, before.id);
         let added = catalog.open_external(&child).await?;
         assert!(!is_external_id(&added.id));
         assert!(catalog.asset(&added.id).await?.used_ms.is_some());
-        assert!(catalog.registered_at(&sibling.canonicalize()?).await?.is_none());
+        assert!(catalog
+            .registered_at(&sibling.canonicalize()?)
+            .await?
+            .is_none());
         let history: i64 = sqlx::query_scalar("SELECT count(*) FROM external_recent")
-            .fetch_one(&catalog.db).await?;
+            .fetch_one(&catalog.db)
+            .await?;
         assert_eq!(history, 0);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn registration_transfers_only_matching_history_and_filtered_pages_stay_complete(
+    ) -> Result<()> {
+        use crate::search::{Filter, SearchRequest, Sort};
+        let root = tempfile::tempdir()?;
+        let catalog = Catalog::open(&root.path().join("library")).await?;
+        let originals = root.path().join("originals");
+        std::fs::create_dir(&originals)?;
+        let first = originals.join("study-a.txt");
+        let second = originals.join("study-b.txt");
+        let replaced = originals.join("study-replaced.txt");
+        for path in [&first, &second, &replaced] {
+            std::fs::write(path, "old")?;
+        }
+        for path in [&first, &second, &replaced] {
+            catalog.open_external(path).await?;
+        }
+
+        catalog
+            .register(vec![first.to_string_lossy().into_owned()])
+            .await?;
+        // The watcher takes this same index path.
+        catalog.index(second.canonicalize()?, false).await?;
+        assert!(catalog
+            .registered_at(&first.canonicalize()?)
+            .await?
+            .unwrap()
+            .used_ms
+            .is_some());
+        assert!(catalog
+            .registered_at(&second.canonicalize()?)
+            .await?
+            .unwrap()
+            .used_ms
+            .is_some());
+        std::fs::rename(&replaced, originals.join("moved.txt"))?;
+        std::fs::write(&replaced, "new")?;
+        catalog.index(replaced.canonicalize()?, false).await?;
+        assert!(catalog
+            .registered_at(&replaced.canonicalize()?)
+            .await?
+            .unwrap()
+            .used_ms
+            .is_none());
+        let root = originals.canonicalize()?;
+        for i in 0..260 {
+            let path = root.join(format!("study-{i:03}.txt"));
+            std::fs::write(&path, "fixture")?;
+            sqlx::query("INSERT INTO external_recent(id,path,identity,opened_ms) VALUES(?,?,?,?)")
+                .bind(format!("recent-test-{i}"))
+                .bind(path.to_str().unwrap())
+                .bind(storage::identity(&path))
+                .bind(i as f64)
+                .execute(&catalog.db)
+                .await?;
+        }
+        let first_asset = catalog
+            .registered_at(&first.canonicalize()?)
+            .await?
+            .unwrap();
+        let second_asset = catalog
+            .registered_at(&second.canonicalize()?)
+            .await?
+            .unwrap();
+        for (id, used_ms) in [(&first_asset.id, 10000.0), (&second_asset.id, 0.5)] {
+            sqlx::query("UPDATE assets SET used_ms=? WHERE id=?")
+                .bind(used_ms)
+                .bind(id)
+                .execute(&catalog.db)
+                .await?;
+        }
+        let filter = Filter::All {
+            rules: vec![
+                Filter::Used {},
+                Filter::Text {
+                    value: "study".into(),
+                },
+                Filter::Format {
+                    value: "txt".into(),
+                },
+            ],
+        };
+        let mut query = SearchRequest {
+            filter,
+            sort: Sort::Used,
+            descending: true,
+            ..Default::default()
+        };
+        let first = catalog.search(query.clone()).await?;
+        assert_eq!(first.total, 263);
+        assert_eq!(first.items.len(), 256);
+        assert_eq!(first.items[1].id, first_asset.id);
+        assert_eq!(first.items.iter().filter(|asset| asset.missing).count(), 1);
+        query.offset = 256;
+        let last = catalog.search(query.clone()).await?;
+        assert_eq!(last.items.len(), 7);
+        assert!(last
+            .items
+            .iter()
+            .all(|asset| first.items.iter().all(|other| other.id != asset.id)));
+        assert!(last.items.iter().any(|asset| asset.id == second_asset.id));
+        query.offset = 0;
+        let selection = catalog
+            .freeze_range(
+                query.clone(),
+                first_asset.id.clone(),
+                second_asset.id.clone(),
+                None,
+            )
+            .await?;
+        assert_eq!(
+            catalog.resolve_selection(&selection).await?,
+            vec![first_asset.id, second_asset.id]
+        );
+        query.filter = Filter::Text {
+            value: "study".into(),
+        };
+        assert_eq!(catalog.search(query).await?.total, 3);
         Ok(())
     }
 

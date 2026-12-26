@@ -59,6 +59,7 @@ mod plugin_runtime;
 mod screenshot_capture;
 mod sync;
 mod tray;
+mod shutdown;
 mod windows;
 mod commands;
 use commands::capture::*;
@@ -81,7 +82,7 @@ use commands::sources::*;
 /// アプリメニューの「終了」。✕はトレイへ隠すだけなので、こちらで本当に終える。
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
-    app.exit(0);
+    shutdown::request(&app);
 }
 mod collector_setup;
 
@@ -169,6 +170,9 @@ fn main() {
     tauri::Builder::default()
         .manage(Arc::new(HtmlExports::default()))
         .manage(pending)
+        .manage(ExternalWindows::default())
+        .manage(shutdown::Shutdown::default())
+        .manage(tokio::sync::Mutex::new(()))
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             use tauri::Emitter;
             let hidden = args.iter().any(|arg| arg == autostart::HIDDEN_ARG);
@@ -187,8 +191,8 @@ fn main() {
             // Plugin services run in hidden windows: the main window going away ends the app.
             tauri::WindowEvent::Destroyed => {
                 window.state::<Arc<HtmlExports>>().discard_window(window.label());
-                if window.label() == "main" {
-                    window.app_handle().exit(0);
+                if let Some(id) = crate::sync::lock(&window.state::<ExternalWindows>().0).remove(window.label()) {
+                    window.state::<SharedCatalog>().release_external_view(&id, window.label());
                 }
             }
             // ✕ hides the main window to the tray; the tray menu quits.
@@ -419,7 +423,6 @@ fn main() {
             app.manage(Arc::new(catalog::file_clipboard::PdfClipboard::default()));
             app.manage(jobs);
             app.manage(watcher);
-            app.manage(tokio::sync::Mutex::new(()));
             #[cfg(any(debug_assertions, feature = "test-support"))]
             if std::env::var_os("EAGLECLONE_TEST_DATA_DIR").is_some() {
                 for window in app.config().app.windows.clone() {
@@ -448,9 +451,11 @@ fn main() {
         })
         .invoke_handler(guard_plugins(tauri::generate_handler![
             quit_app,
+            shutdown::confirm_exit_save,
             take_external_opens,
             get_viewer_asset,
             reopen_external,
+            release_external_view,
             forget_external,
             import_external,
             external_file_action,
@@ -620,6 +625,14 @@ fn main() {
             serial_relink_preview,
             apply_serial_relinks
         ]))
-        .run(context)
-        .expect("アプリを起動できません");
+        .build(context)
+        .expect("アプリを起動できません")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if !app.state::<shutdown::Shutdown>().allowed.load(std::sync::atomic::Ordering::Acquire) {
+                    api.prevent_exit();
+                    shutdown::request(app);
+                }
+            }
+        });
 }

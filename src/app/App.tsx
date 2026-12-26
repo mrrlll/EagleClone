@@ -1,3 +1,4 @@
+import { registerExitReader } from "./exitSave";
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen } from "../keyboard";
 import { jobsQuery } from "./Jobs";
@@ -124,9 +125,17 @@ export function App() {
   const [externalQueue, setExternalQueue] = useState<Asset[]>([]);
   const [externalMenu, setExternalMenu] = useState<{ asset: Asset; x: number; y: number } | null>(null);
   useExternalOpens(setExternalQueue);
+  const previousExternal = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = externalQueue.filter((asset) => isUnregistered(asset.id)).map((asset) => asset.id);
+    for (const id of previousExternal.current) {
+      if (!ids.includes(id)) void invoke("release_external_view", { id }).catch(() => {});
+    }
+    previousExternal.current = ids;
+  }, [externalQueue]);
   async function openRecent(asset: Asset, separate = false) {
     try {
-      const opened = await invoke("reopen_external", { id: asset.id });
+      const opened = await invoke("reopen_external", { id: asset.id, separate });
       if (separate) await invoke("open_viewer_window", { assetId: opened.id });
       else setExternalQueue((queue) => [...queue, opened]);
       void qc.invalidateQueries();
@@ -264,6 +273,7 @@ export function App() {
     setOverlay(null);
   }, []);
   const readerHandle = useRef<ReaderHandle>(null);
+  useEffect(() => registerExitReader(readerHandle), []);
   const openingViewer = useRef(false);
   const [savingPaneLayout, setSavingPaneLayout] = useState(false);
   const { paneLayout, explorerPosition } = useSettings((state) => state.saved);
@@ -500,6 +510,10 @@ export function App() {
     annotation?: AnnotationTarget,
     pane = explorer,
   ) {
+    if (isUnregistered(asset.id)) {
+      void openRecent(asset);
+      return;
+    }
     setPreviewEdge(null);
     markOpened(asset, pane);
     if (asset.kind === "audio") {
@@ -623,6 +637,10 @@ export function App() {
     }
   }
   function openPreviewAt(pane: ExplorerPaneModel, asset: Asset, index: number) {
+    if (isUnregistered(asset.id)) {
+      void openRecent(asset);
+      return;
+    }
     const multiple =
       pane.id === activePaneId
         ? selectedCount > 1
@@ -718,6 +736,7 @@ export function App() {
     splitView,
     viewerOpen: !!viewer && !overlay,
     selected,
+    previewFocus: explorer.focused,
     showPreview: keyPreview,
     closeReader,
     dragActive,

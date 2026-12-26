@@ -49,6 +49,7 @@ export const ports = Object.freeze({
   "pdf-html": 4693,
   "external-open": 4697,
   "external-media": 4699,
+  "external-review": 4701,
   pdfHtmlEdge: 4695,
   collectorEdge: 9537,
 });

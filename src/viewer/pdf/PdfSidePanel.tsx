@@ -53,7 +53,7 @@ export function PdfSidePanel({
             { id: "thumbnails", label: "サムネイル" },
             { id: "outline", label: "アウトライン" },
             { id: "bookmarks", label: "ブックマーク" },
-            { id: "readings", label: "辞書" },
+            ...(readings ? [{ id: "readings" as const, label: "辞書" }] : []),
           ]}
           buttonType="button"
           idPrefix={id}

@@ -62,6 +62,7 @@ impl Catalog {
             Ok(bytes)
         })
         .await??;
+        self.verify_view_bytes(id, &bytes)?;
         let decoded = documents::decode(&bytes);
         Ok(TextFile {
             text: decoded.text,

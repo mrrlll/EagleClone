@@ -37,7 +37,7 @@ export function PdfReadingBubble({
   onEdit,
 }: {
   readings: PdfReadings;
-  onEdit: (edit: ReadingEdit) => void;
+  onEdit?: (edit: ReadingEdit) => void;
 }) {
   const { anchor, resolution } = readings;
   if (!anchor || !resolution) return null;
@@ -48,7 +48,7 @@ export function PdfReadingBubble({
   const surface = target.row.text.slice(target.start, target.end);
   if (!han.test(surface) && !match) return null;
   const edit = (adjust?: boolean) =>
-    onEdit({
+    onEdit?.({
       target,
       adjust,
       reading: match?.reading,
@@ -107,7 +107,7 @@ export function PdfReadingBubble({
         readings.scannedCount < (readings.totalPages ?? 0) && (
           <small>未調査のページがあります</small>
         )}
-      <div className="pdf-reading-actions">
+      {onEdit && <div className="pdf-reading-actions">
         <button
           type="button"
           disabled={!readings.dictionary.isSuccess}
@@ -122,7 +122,7 @@ export function PdfReadingBubble({
         >
           範囲を調整
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

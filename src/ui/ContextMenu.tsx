@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -24,6 +26,8 @@ export type MenuItem = {
   items?: MenuItem[];
   run?: () => void | Promise<void>;
 };
+export const ContextMenuPortal = createContext<HTMLElement | null>(null);
+
 export function ContextMenu({
   x,
   y,
@@ -39,6 +43,7 @@ export function ContextMenu({
   onClose: () => void;
   onError: (error: string) => void;
 }) {
+  const portal = useContext(ContextMenuPortal);
   const root = useRef<HTMLDivElement>(null),
     search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(""),
@@ -205,6 +210,6 @@ export function ContextMenu({
         )}
       </div>
     </div>,
-    document.body,
+    portal ?? document.body,
   );
 }

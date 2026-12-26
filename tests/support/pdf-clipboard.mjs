@@ -9,7 +9,7 @@ export async function pasteClipboard(browser) {
     const field = document.createElement("textarea");
     field.id = "pdf-test-paste-field";
     const active = document.activeElement;
-    document.body.appendChild(field);
+    (document.querySelector(".external-viewer-dialog") ?? document.body).appendChild(field);
     window.finishPdfTestPaste = () => {
       field.remove();
       active?.focus({ preventScroll: true });

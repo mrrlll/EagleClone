@@ -89,6 +89,7 @@ export type Commands = {
   collections: { args: Record<string, never>; result: Array<Collection>; error: AppError };
   collector_entries: { args: { assetId?: string | null; offset: number }; result: CollectorPage; error: AppError };
   collector_folder: { args: Record<string, never>; result: string | null; error: AppError };
+  confirm_exit_save: { args: { token: number; saved: boolean }; result: void; error: never };
   copy_pdf_image: { args: { request: number; encoded: string }; result: boolean; error: AppError };
   copy_pdf_text_if_current: { args: { request: number; text: string }; result: boolean; error: AppError };
   count_assets: { args: { filter: Filter }; result: number; error: AppError };
@@ -160,6 +161,7 @@ export type Commands = {
   recover_capture_imports: { args: Record<string, never>; result: CaptureRecovery; error: AppError };
   register_sources: { args: { paths: Array<string>; collectionId?: string | null }; result: string; error: AppError };
   related_tags: { args: { tags: Array<string> }; result: Array<string>; error: AppError };
+  release_external_view: { args: { id: string }; result: void; error: never };
   reload_plugins: { args: Record<string, never>; result: PluginList; error: AppError };
   remove_plugin: { args: { id: string }; result: PluginList; error: AppError };
   remove_source: { args: { path: string }; result: number; error: AppError };
@@ -167,7 +169,7 @@ export type Commands = {
   rename_folder: { args: { path: string; name: string }; result: string; error: AppError };
   rename_pdf_bookmark: { args: { assetId: string; id: string; name: string }; result: void; error: AppError };
   rename_tag: { args: { from: string; to: string }; result: number; error: AppError };
-  reopen_external: { args: { id: string }; result: Asset; error: AppError };
+  reopen_external: { args: { id: string; separate?: boolean | null }; result: Asset; error: AppError };
   reorder_tag_groups: { args: { ids: Array<string> }; result: void; error: AppError };
   rescan: { args: Record<string, never>; result: string; error: AppError };
   reserve_pdf_html_page: { args: { id: string; page: number }; result: void; error: AppError };

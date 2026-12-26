@@ -10,9 +10,14 @@ import { withApp } from "./support/app.mjs";
 import { pdfReadingPoint } from "./support/pdf-reading-point.mjs";
 import { readingPdf } from "./support/reading-pdf.mjs";
 
+import { launchExternal } from "./support/external-launch.mjs";
+
+const external = process.argv.includes("--external");
 await withApp(
   "pdf-readings",
   {
+    register: !external,
+    runPrefix: external ? "external-pdf-readings-" : undefined,
     build: (folder) =>
       new Map([[join(folder, "読みの試料.pdf"), readingPdf()]]),
   },
@@ -23,8 +28,11 @@ await withApp(
     const stamp = new Date("2026-12-20T12:00:00Z");
     await utimes(original, stamp, stamp);
     const originalModified = (await stat(original)).mtimeMs;
-    await app.waitTiles(1);
-    await browser.$(".tile").doubleClick();
+    if (external) await launchExternal(app, original);
+    else {
+      await app.waitTiles(1);
+      await browser.$(".tile").doubleClick();
+    }
     let pdf = browser.$(".pdf-reader");
     await pdf.waitForDisplayed();
     await pdf
@@ -63,6 +71,36 @@ await withApp(
       await browser.keys("Backspace");
       await input.addValue(value);
     };
+    async function copyAt(page, search, units, expected) {
+      const target = await point(page, search, units);
+      await browser
+        .action("pointer")
+        .move(target)
+        .down({ button: 2 })
+        .up({ button: 2 })
+        .perform();
+      const menu = browser.$('[aria-label="PDFの操作"]');
+      await menu.waitForDisplayed();
+      const copied = await afterPdfClipboardWrite(app, () =>
+        menu.$("button=ふりがな付きでコピー").click(),
+      );
+      if (expected !== undefined) assert.equal(copied, expected);
+      return copied;
+    }
+    if (external) {
+      await copyAt(1, "深淵アビスを覗く", "深淵アビスを覗く".length, "深淵（アビス）を覗（のぞ）く");
+      await copyAt(1, "深淵", 1, "深");
+      await copyAt(1, "アビス", 3, "アビス");
+      await hover(1, "深淵");
+      assert.match(await bubble().getText(), /アビス/);
+      assert.equal(await bubble().$("button=修正／登録").isExisting(), false);
+      assert.equal(await bubble().$("button=範囲を調整").isExisting(), false);
+      await closeBubble();
+      await browser.$(".external-viewer-dialog").$("button=閉じる").click();
+      await pdf.waitForExist({ reverse: true });
+      app.check("本体でふりがな付きコピー、読み表示、編集非表示と Esc を確認");
+      return;
+    }
     await hover(1, "深淵");
     await bubble().$("button=修正／登録").click();
     await editor().waitForDisplayed();
@@ -208,22 +246,6 @@ await withApp(
     assert.match(await bubble().getText(), /しんえん.*ここだけの修正/s);
     await closeBubble();
 
-    async function copyAt(page, search, units, expected) {
-      const target = await point(page, search, units);
-      await browser
-        .action("pointer")
-        .move(target)
-        .down({ button: 2 })
-        .up({ button: 2 })
-        .perform();
-      const menu = browser.$('[aria-label="PDFの操作"]');
-      await menu.waitForDisplayed();
-      const copied = await afterPdfClipboardWrite(app, () =>
-        menu.$("button=ふりがな付きでコピー").click(),
-      );
-      if (expected !== undefined) assert.equal(copied, expected);
-      return copied;
-    }
     await copyAt(
       1,
       "深淵アビスを覗く",

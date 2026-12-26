@@ -209,7 +209,10 @@ fn scoped(q: &mut QueryBuilder<'_, Sqlite>, f: &Filter, color_exists: bool) -> R
         "a.deleted_ms IS NULL AND "
     });
     // Files of a plugin that is turned off stay registered but out of sight.
-    q.push("a.format NOT IN (SELECT format FROM hidden_formats) AND (");
+    q.push("a.format NOT IN (SELECT format FROM hidden_formats)
+        AND (NOT EXISTS(SELECT 1 FROM external_copy_pending)
+             OR NOT EXISTS(SELECT 1 FROM external_copy_pending p WHERE p.path=a.path AND p.identity=a.identity))
+        AND (");
     predicate_with_color(q, f, 0, color_exists)?;
     q.push(")");
     Ok(())
@@ -742,31 +745,100 @@ pub struct ThumbnailUpdate {
     pub duration_ms: Option<f64>,
 }
 
-impl Catalog {
-    async fn mixed_recent(&self, offset: i64, descending: bool) -> Result<Page> {
-        let mut tx = self.db.begin().await?;
-        let registered = "SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,
-            a.missing,a.thumbnail,a.duration_ms,a.indexed_ms,a.modified_ms,a.used_ms,0 AS external
-            FROM assets a WHERE a.used_ms IS NOT NULL AND a.purged=0 AND a.deleted_ms IS NULL
-            AND a.format NOT IN (SELECT format FROM hidden_formats)";
-        let combined = format!("{registered} UNION ALL
-            SELECT id,path,'','','',0,0,0,0,0,NULL,NULL,0,0,opened_ms,1 FROM external_recent");
-        let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM ({combined})"))
-            .fetch_one(&mut *tx).await?;
-        let direction = if descending { "DESC" } else { "ASC" };
-        let rows = sqlx::query(&format!(
-            "SELECT * FROM ({combined}) ORDER BY used_ms {direction}, id ASC LIMIT 256 OFFSET ?"
-        )).bind(offset.max(0)).fetch_all(&mut *tx).await?;
-        tx.commit().await?;
-        let mut items = Vec::with_capacity(rows.len());
-        for row in rows {
-            if row.get::<i64, _>("external") == 0 {
-                items.push(asset_from_row(&row));
-            } else if let Ok(asset) = self.external_recent_asset(row.get::<&str, _>("id")).await {
-                items.push(asset);
+// Only a mandatory Used condition can opt into history. In particular,
+/// a negated or optional Used condition cannot add records to normal search.
+fn requires_used(filter: &Filter) -> bool {
+    match filter {
+        Filter::Used {} => true,
+        Filter::All { rules } => rules.iter().any(requires_used),
+        Filter::Any { rules } => !rules.is_empty() && rules.iter().all(requires_used),
+        _ => false,
+    }
+}
+
+fn external_matches(filter: &Filter, asset: &Asset) -> Option<bool> {
+    Some(match filter {
+        Filter::All { rules } | Filter::Any { rules } => {
+            let all = matches!(filter, Filter::All { .. });
+            let mut unknown = false;
+            for rule in rules {
+                match external_matches(rule, asset) {
+                    Some(value) if value != all => return Some(value),
+                    None => unknown = true,
+                    _ => {}
+                }
+            }
+            if unknown { return None; }
+            all
+        }
+        Filter::Not { rule } => !external_matches(rule, asset)?,
+        Filter::Used {} => true,
+        Filter::Trash {} | Filter::Inbox {} => false,
+        Filter::Text { value } => normalized(&format!("{} {}", asset.name, asset.path))
+            .contains(&normalized(value)),
+        Filter::Name { op, value } => {
+            let name = asset.name.to_ascii_lowercase();
+            let value = value.to_ascii_lowercase();
+            match op {
+                TextOp::Contains => name.contains(&value),
+                TextOp::NotContains => !name.contains(&value),
+                TextOp::Equals => name == value,
+                TextOp::StartsWith => name.starts_with(&value),
+                TextOp::EndsWith => name.ends_with(&value),
+                TextOp::Empty => name.is_empty(),
+                TextOp::NotEmpty => !name.is_empty(),
             }
         }
-        Ok(Page { items, total })
+        Filter::Format { value } => external_format(asset) == format_name(value),
+        Filter::Formats { op, values } => {
+            let format = external_format(asset);
+            let matches = |value: &String| format == format_name(value);
+            match op {
+                SetOp::Any => values.iter().any(matches),
+                SetOp::None => !values.iter().any(matches),
+                SetOp::All => values.iter().all(matches),
+                SetOp::Empty => format.is_empty(),
+                SetOp::NotEmpty => !format.is_empty(),
+            }
+        }
+        Filter::Kinds { values } => values.contains(&asset.kind),
+        Filter::Missing { value } => asset.missing == *value,
+        Filter::Size { min, max } if !asset.missing => (*min..=*max).contains(&(asset.size as f64)),
+        _ => return None,
+    })
+}
+
+fn external_format(asset: &Asset) -> String {
+    format_name(std::path::Path::new(&asset.path).extension().and_then(|ext| ext.to_str()).unwrap_or(""))
+}
+
+impl Catalog {
+    async fn mixed_recent(&self, request: &SearchRequest) -> Result<Page> {
+        let offset = request.offset.max(0);
+        let mut tx = self.db.begin().await?;
+        let mut count = QueryBuilder::new("SELECT count(*) FROM assets a WHERE ");
+        predicate(&mut count, &request.filter, 0)?;
+        let registered_total: i64 = count.build_query_scalar().fetch_one(&mut *tx).await?;
+        let mut query = QueryBuilder::new(
+            "SELECT a.id,a.path,a.name,a.tags,a.note,a.rating,a.width,a.height,a.size,
+             a.missing,a.thumbnail,a.duration_ms,a.indexed_ms,a.modified_ms,a.used_ms
+             FROM assets a WHERE ",
+        );
+        predicate(&mut query, &request.filter, 0)?;
+        order(&mut query, request);
+        query.push(" LIMIT ").push_bind(offset.saturating_add(256));
+        let rows = query.build().fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        let mut external = self.external_history().await?;
+        external.retain(|asset| external_matches(&request.filter, asset) == Some(true));
+        let total = registered_total + external.len() as i64;
+        external.extend(rows.iter().map(asset_from_row));
+        external.sort_unstable_by(|left, right| {
+            let by_time = left.used_ms.unwrap_or_default().total_cmp(&right.used_ms.unwrap_or_default());
+            let by_time = if request.descending { by_time.reverse() } else { by_time };
+            by_time.then_with(|| left.id.cmp(&right.id))
+        });
+        Ok(Page { items: external.into_iter().skip(offset as usize).take(256).collect(), total })
     }
 
     pub async fn search(&self, request: SearchRequest) -> Result<Page> {
@@ -775,8 +847,8 @@ impl Catalog {
 
     /// Later pages can use the count obtained by the first page of this result.
     pub async fn search_with_total(&self, request: SearchRequest, known_total: Option<i64>) -> Result<Page> {
-        if matches!(&request.filter, Filter::Used {}) && matches!(request.sort, Sort::Used) {
-            return self.mixed_recent(request.offset, request.descending).await;
+        if requires_used(&request.filter) && matches!(request.sort, Sort::Used) {
+            return self.mixed_recent(&request).await;
         }
         let mut tx = self.db.begin().await?;
         let total = if let Some(total) = known_total.filter(|total| request.offset > 0 && *total >= 0) {
@@ -791,7 +863,8 @@ impl Catalog {
             // Count indexed candidates directly only if nothing is hidden.
             let any_trashed: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM asset_search_stats
-                 WHERE trashed>0 OR (total>0 AND format IN (SELECT format FROM hidden_formats)))",
+                 WHERE trashed>0 OR (total>0 AND format IN (SELECT format FROM hidden_formats)))
+                 OR EXISTS(SELECT 1 FROM external_copy_pending)",
             )
             .fetch_one(&mut *tx)
             .await?;

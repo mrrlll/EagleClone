@@ -1,3 +1,4 @@
+import { registerExitReader } from "../app/exitSave";
 import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
 import {
   Suspense,
@@ -8,6 +9,7 @@ import {
   useState,
 } from "react";
 import { subscribeAssetChanges, subscribeJobChanges } from "../jobUpdates";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useQuery } from "@tanstack/react-query";
@@ -32,6 +34,7 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
   const [asset, setAsset] = useState<Asset | null>(null);
   const [error, setError] = useState("");
   const reader = useRef<ReaderHandle>(null);
+  useEffect(() => registerExitReader(reader), []);
   const closing = useRef(false);
   const requestClose = useCallback(() => {
     void getCurrentWindow()
@@ -83,7 +86,8 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
         const next = await invoke("get_viewer_asset", { id: currentId });
         if (!current()) return;
         if (next.missing && !isUnregistered(next.id)) {
-          await appWindow.destroy();
+          if (!reader.current || (await reader.current.flush())) await appWindow.destroy();
+          else setError("参照先を確認できません。編集中の内容を保持しています。");
           return;
         }
         setError("");
@@ -93,10 +97,15 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       } catch (error) {
         if (!current()) return;
         if (error instanceof NativeError && error.code === "not_found") {
-          await appWindow.destroy().catch((error) => setError(String(error)));
+          if (!reader.current || (await reader.current.flush())) {
+            await appWindow.destroy().catch((error) => setError(String(error)));
+          } else setError("参照先を確認できません。編集中の内容を保持しています。");
         } else setError(String(error));
       }
     }
+    const replaced = listen<string>("external-view-asset", ({ payload }) => {
+      if (!disposed) setCurrentId(payload);
+    });
     const listeners = [
       subscribeAssetChanges(({ ids, refresh: needsRefresh }) => {
         if (needsRefresh || ids.includes(currentId)) void refresh();
@@ -104,12 +113,13 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       // Watcher jobs also mark missing files without generating thumbnails.
       subscribeJobChanges(() => void refresh()),
     ];
-    void Promise.allSettled(listeners.map(({ ready }) => ready)).then(() => {
+    void Promise.allSettled([replaced, ...listeners.map(({ ready }) => ready)]).then(() => {
       if (!disposed) void refresh();
     });
     return () => {
       disposed = true;
       for (const { stop } of listeners) stop();
+      void replaced.then((stop) => stop()).catch(() => {});
     };
   }, [currentId]);
 
@@ -167,6 +177,7 @@ export function ImportControl({
   onImported: (asset: Asset) => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ id: string; message: string }>();
   if (!isUnregistered(asset.id)) return null;
   return (
     <>
@@ -176,10 +187,11 @@ export function ImportControl({
         disabled={asset.missing || busy}
         onClick={async () => {
           setBusy(true);
+          setFailure(undefined);
           try {
             await onImported(await invoke("import_external", { id: asset.id }));
           } catch (error) {
-            notifyError(String(error));
+            setFailure({ id: asset.id, message: String(error) });
           } finally {
             setBusy(false);
           }
@@ -187,6 +199,7 @@ export function ImportControl({
       >
         インポート
       </button>
+      {failure?.id === asset.id && <span role="alert">{failure.message}</span>}
     </>
   );
 }

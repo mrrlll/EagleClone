@@ -13,9 +13,12 @@ import { loadSettings } from "./settings/settingsStore";
 import { ViewerWindow } from "./viewer/ViewerWindow";
 import { loadAudioPrefs } from "./audio/audioStore";
 
+import { listenForExitSave } from "./app/exitSave";
+
 const client = new QueryClient();
 
 async function start() {
+  await listenForExitSave();
   const viewer = new URLSearchParams(location.search).get("viewer");
   if (viewer) loadSettings();
   else {

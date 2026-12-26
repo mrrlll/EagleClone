@@ -48,6 +48,7 @@ export function documentFormat(path: string): DocumentFormat {
 /** Wraps the selection in `mark` (or removes it when already wrapped). */
 function wrap(mark: string): Command {
   return (view) => {
+    if (view.state.readOnly) return false;
     view.dispatch(
       view.state.changeByRange((range) => {
         const { from, to } = range;
@@ -112,11 +113,18 @@ export function editorExtensions({
     EditorView.lineWrapping,
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
+    EditorState.transactionFilter.of((transaction) =>
+      transaction.docChanged && transaction.startState.readOnly ? [] : transaction,
+    ),
     keymap.of([...searchKeymap, ...historyKeymap, indentWithTab, ...defaultKeymap]),
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) onChange(update.state.doc.toString());
+      if (!readOnly && update.docChanged) onChange(update.state.doc.toString());
     }),
-    EditorView.contentAttributes.of({ "aria-label": "本文", spellcheck: "false" }),
+    EditorView.contentAttributes.of({
+      "aria-label": "本文",
+      spellcheck: "false",
+      ...(readOnly ? { tabindex: "0", "aria-readonly": "true" } : {}),
+    }),
   ];
   if (format === "markdown")
     return [

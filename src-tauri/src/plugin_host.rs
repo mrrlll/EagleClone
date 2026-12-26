@@ -82,7 +82,11 @@ pub async fn set_plugin_enabled(
     enabled: bool,
 ) -> Result<PluginList, AppError> {
     registry(&plugins).set_enabled(&id, enabled)?;
-    apply(&app, &plugins, &cat, &jobs).await
+    let result = apply(&app, &plugins, &cat, &jobs).await?;
+    if id == "sheets" {
+        crate::associations::apply("refresh", &cat).await?;
+    }
+    Ok(result)
 }
 
 #[tauri::command]

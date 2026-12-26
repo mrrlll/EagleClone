@@ -341,7 +341,7 @@ impl Catalog {
     /// cache beside the thumbnails until the file changes.
     pub async fn audio_waveform(&self, id: &str) -> Result<Vec<u8>> {
         let _guard = self.mutation_gate.read().await;
-        let path = self.validated_source(id).await?;
+        let path = self.validated_view_source(id).await?;
         ensure!(supported(&path), "音声ではありません");
         let meta = tokio::fs::metadata(&path).await?;
         let version = format!(
@@ -380,7 +380,7 @@ impl Catalog {
     }
     pub async fn audio_info(&self, id: &str) -> Result<AudioInfo> {
         let _guard = self.mutation_gate.read().await;
-        let path = self.validated_source(id).await?;
+        let path = self.validated_view_source(id).await?;
         ensure!(supported(&path), "音声ではありません");
         let held = video::open_source(&path)?;
         tokio::task::spawn_blocking(move || {

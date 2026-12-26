@@ -122,6 +122,8 @@ pub struct GeneralSettings {
     pub autostart: bool,
     /// ✕ hides the window to the tray instead of quitting.
     pub close_to_tray: bool,
+    pub external_separate_window: bool,
+    pub external_import_directory: String,
 }
 impl Default for GeneralSettings {
     fn default() -> Self {
@@ -130,6 +132,8 @@ impl Default for GeneralSettings {
             show_counts: true,
             autostart: false,
             close_to_tray: true,
+            external_separate_window: false,
+            external_import_directory: String::new(),
         }
     }
 }

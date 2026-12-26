@@ -124,13 +124,14 @@ export const AssetTile = memo(function AssetTile({
       : null,
   );
   const format = extension(fileName(asset.path))?.toUpperCase();
+  const unregistered = asset.id.startsWith("recent-");
   return (
     <>
       <DraggableTile
         asset={asset}
         paneId={paneId}
         index={index}
-        disabled={disabled}
+        disabled={disabled || unregistered}
         className={`tile ${view === "list" ? `asset-list ${index % 2 ? "list-stripe" : ""} ` : view === "masonry" ? "aspect-tile " : ""}${selected ? "selected" : ""}`}
         role={view === "masonry" ? "option" : "gridcell"}
         aria-selected={selected}
@@ -150,12 +151,19 @@ export const AssetTile = memo(function AssetTile({
         onDoubleClick={() => {
           // 環境設定 → コントロール → ダブルクリック.
           if (
-            useSettings.getState().saved.controls.doubleClick === "default_app"
+            !unregistered && useSettings.getState().saved.controls.doubleClick === "default_app"
           )
             void invoke("open_asset", { id: asset.id, reveal: false }).catch(
               () => onPreview(asset),
             );
           else onPreview(asset);
+        }}
+        onKeyDown={(event) => {
+          if (unregistered && event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            onPreview(asset);
+          }
         }}
         onContextMenu={(event) => onContextMenu?.(event, asset, index)}
       >
@@ -202,7 +210,9 @@ export const AssetTile = memo(function AssetTile({
               aria-label={
                 asset.missing
                   ? "元ファイルが見つかりません"
-                  : failed
+                  : unregistered
+                    ? "未登録ファイル"
+                    : failed
                     ? "サムネイル生成に失敗"
                     : "サムネイル生成待ち"
               }
@@ -255,6 +265,7 @@ export const AssetTile = memo(function AssetTile({
               </small>
             ))}
           <span className="filename">{asset.name}</span>
+          {unregistered && <small className="external-status">未登録{asset.missing ? "・リンク切れ" : ""}</small>}
         </span>
         {view === "list" ? (
           listColumns.map((column) => (
@@ -269,7 +280,7 @@ export const AssetTile = memo(function AssetTile({
           <small className="asset-dimensions">{dimensionsText(asset)}</small>
         )}
       </DraggableTile>
-      {failed && !disabled && (
+      {failed && !disabled && !unregistered && (
         <button
           className="thumbnail-retry"
           onClick={() => void retryThumbnail()}

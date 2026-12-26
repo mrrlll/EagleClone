@@ -18,7 +18,7 @@ pub fn setup<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show(app),
-            "quit" => app.exit(0),
+            "quit" => crate::shutdown::request(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -57,8 +57,10 @@ pub fn set_close_to_tray(value: bool) {
 /// bring it back (the tray could not be made), or when turned off in the
 /// settings, the window closes and the app ends as before.
 pub fn on_close<R: Runtime>(window: &tauri::Window<R>, api: &tauri::CloseRequestApi) {
+    api.prevent_close();
     if CLOSE_TO_TRAY.load(Ordering::Relaxed) && window.app_handle().tray_by_id(ID).is_some() {
-        api.prevent_close();
         let _ = window.hide();
+    } else {
+        crate::shutdown::request(window.app_handle());
     }
 }

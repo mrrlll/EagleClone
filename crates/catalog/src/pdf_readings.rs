@@ -164,7 +164,7 @@ fn source_stamp(file: &std::fs::File) -> Result<String> {
 
 impl Catalog {
     pub async fn pdf_reading_source(&self, id: &str) -> Result<String> {
-        let path = self.validated_source(id).await?;
+        let path = self.validated_view_source(id).await?;
         ensure!(
             path.extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")),
@@ -174,7 +174,7 @@ impl Catalog {
     }
 
     async fn pdf_reading_digest(&self, id: &str, source: &str) -> Result<(String, std::fs::File)> {
-        let path = self.validated_source(id).await?;
+        let path = self.validated_view_source(id).await?;
         let source = source.to_owned();
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut options = std::fs::OpenOptions::new();
@@ -257,6 +257,7 @@ impl Catalog {
         revision: u32,
         mut entries: Vec<PdfReadingEntry>,
     ) -> Result<()> {
+        ensure!(!crate::external::is_external_id(id), "読み取り専用です");
         let _guard = self.mutation_gate.read().await;
         let (digest, _file) = self.pdf_reading_digest(id, source).await?;
         ensure!(version == digest, conflict());

@@ -12,6 +12,8 @@ export const defaultSettings: AppSettings = {
     showCounts: true,
     autostart: false,
     closeToTray: true,
+    externalSeparateWindow: false,
+    externalImportDirectory: "",
   },
   sidebar: { hidden: [], folderDoubleClick: "toggle" },
   controls: {

@@ -71,10 +71,12 @@ class Checkbox extends WidgetType {
     box.type = "checkbox";
     box.className = "cm-md-task";
     box.checked = this.checked;
+    box.disabled = view.state.readOnly;
     box.setAttribute("aria-label", this.checked ? "完了" : "未完了");
     box.addEventListener("mousedown", (e) => e.preventDefault());
     box.addEventListener("click", (e) => {
       e.preventDefault();
+      if (view.state.readOnly) return;
       // "[ ]" <-> "[x]": only the middle character changes.
       view.dispatch({
         changes: {

@@ -12,6 +12,9 @@ import { join } from "node:path";
 import { studies, withApp } from "./support/app.mjs";
 import { paragraphPages, paragraphPdf } from "./support/paragraph-pdf.mjs";
 
+import { launchExternal } from "./support/external-launch.mjs";
+
+const external = process.argv.includes("--external");
 const pages = paragraphPages();
 const labels = [
   "見出しと字下げ",
@@ -25,6 +28,8 @@ const labels = [
 await withApp(
   "pdf-paragraph-copy",
   {
+    register: !external,
+    runPrefix: external ? "external-pdf-paragraph-" : undefined,
     build: (folder) =>
       new Map([
         ...studies(folder, 1),
@@ -33,12 +38,16 @@ await withApp(
   },
   async (app) => {
     const { browser, run } = app;
-    await app.waitTiles(2);
-    await app.search("段落");
-    await browser.waitUntil(
-      async () => (await browser.$$(".tile")).length === 1,
-    );
-    await browser.$(".tile").doubleClick();
+    if (external) {
+      await launchExternal(app, [...app.files.keys()].at(-1));
+    } else {
+      await app.waitTiles(2);
+      await app.search("段落");
+      await browser.waitUntil(
+        async () => (await browser.$$(".tile")).length === 1,
+      );
+      await browser.$(".tile").doubleClick();
+    }
     await browser.$(".pdf-reader").waitForDisplayed();
     await browser
       .$('[aria-label="PDFの次のページ"]')

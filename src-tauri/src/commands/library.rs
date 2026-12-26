@@ -47,6 +47,9 @@ pub(crate) async fn open_asset(
     let path = cat.validated_source(&id).await?;
     if reveal {
         app.opener().reveal_item_in_dir(path).map_err(command_error)
+    } else if crate::associations::is_our_default(&path) {
+        crate::commands::assets::open_viewer(&app, &cat, cat.asset(&id).await?).await?;
+        Ok(cat.mark_used(&id).await?)
     } else {
         app.opener()
             .open_path(path.to_string_lossy().to_string(), None::<&str>)

@@ -23,6 +23,7 @@ import type { OutlineEntry } from "./PdfOutline";
 import { ContextMenu } from "../../ui/ContextMenu";
 import { readPdfPanel, savePdfPanel } from "../pdfPanel";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import { isUnregistered } from "../../externalAsset";
 import { exportPdfHtml } from "./pdfHtml";
 import {
   defaultPdfHtmlMode,
@@ -190,11 +191,13 @@ export default function PdfReader({
     bus: EventBus;
   } | null>(null);
   const passwordCallback = useRef<((value: string) => void) | null>(null);
+  const editDialogOpen = useRef(false);
   const flush = useRef<() => void>(() => {});
   useImperativeHandle(
     ref,
     () => ({
       flush: () => {
+        if (editDialogOpen.current) return false;
         flush.current();
         return true;
       },
@@ -244,7 +247,9 @@ export default function PdfReader({
     bus: engine.current?.bus,
   });
   const panelId = useId();
-  const bookmarks = usePdfBookmarks(asset.id, ready);
+  editDialogOpen.current = !!(readingEdit || bookmarkName);
+  const readOnly = isUnregistered(asset.id);
+  const bookmarks = usePdfBookmarks(asset.id, ready && !readOnly);
   const panelOpen =
     ready &&
     !!pdfDocument &&
@@ -732,6 +737,7 @@ export default function PdfReader({
     refit(viewer, n);
   }
   function addBookmark(number: number, anchors: PdfTextAnchor[] = []) {
+    if (readOnly) return;
     setBookmarkName({
       title: "ブックマークに追加",
       description: `${number} ページのブックマーク名を入力してください。`,
@@ -973,6 +979,7 @@ export default function PdfReader({
     hit: { page: PDFPageProxy; item: PdfImage },
     action: "save" | "copy" | "import",
   ) {
+    if (readOnly && action !== "copy") return;
     const request = action === "copy" ? beginClipboardWrite() : undefined;
     const nativeRequest = request ? await invoke("begin_pdf_copy") : undefined;
     if (request?.signal.aborted) return;
@@ -1025,7 +1032,7 @@ export default function PdfReader({
   }
 
   async function exportHtml() {
-    if (!pdfDocument || !canExport || exportJob.current) return;
+    if (readOnly || !pdfDocument || !canExport || exportJob.current) return;
     const job = new AbortController();
     exportJob.current = job;
     setExportPage(0);
@@ -1064,6 +1071,7 @@ export default function PdfReader({
         imageActions: image && [
           {
             id: "save-image",
+            disabled: readOnly,
             label: "画像を保存",
             icon: "download",
             run: () => performImageAction(image, "save"),
@@ -1076,6 +1084,7 @@ export default function PdfReader({
           },
           {
             id: "import-image",
+            disabled: readOnly,
             label: "ライブラリに取り込む",
             icon: "library",
             run: () => performImageAction(image, "import"),
@@ -1086,7 +1095,7 @@ export default function PdfReader({
           ? () => readings.copy(context.spans)
           : undefined,
         registerReading:
-          readings.allowed && readings.dictionary.data
+          !readOnly && readings.allowed && readings.dictionary.data
             ? async () => {
                 const target = await readings.fromSelection(context.spans);
                 if (target) setReadingEdit({ target });
@@ -1097,12 +1106,12 @@ export default function PdfReader({
           updateQuery(text);
           focusSearch();
         },
-        openFile: () => openFile(false),
+        openFile: readOnly ? undefined : () => openFile(false),
         rotate,
-        bookmarkText: context.anchors.length
+        bookmarkText: !readOnly && context.anchors.length
           ? () => addBookmark(context.anchors[0].page, context.anchors)
           : undefined,
-        bookmarkPage: () => addBookmark(context.page),
+        bookmarkPage: readOnly ? undefined : () => addBookmark(context.page),
       })
     : [];
   return (
@@ -1175,7 +1184,7 @@ export default function PdfReader({
             label="このページをブックマーク"
             title="このページをブックマーク (Ctrl+D)"
             aria-keyshortcuts="Control+D"
-            disabled={!ready}
+            disabled={!ready || readOnly}
             onClick={() =>
               addBookmark(engine.current?.viewer.currentPageNumber ?? page)
             }
@@ -1414,6 +1423,7 @@ export default function PdfReader({
                 <button
                   type="button"
                   disabled={
+                    readOnly ||
                     !ready ||
                     !canExport ||
                     exportPage !== null ||
@@ -1434,6 +1444,7 @@ export default function PdfReader({
                 </button>
               </div>
               <button
+                disabled={readOnly}
                 onClick={() => {
                   openFile(false);
                   finishViewMenu();
@@ -1454,7 +1465,7 @@ export default function PdfReader({
             id={panelId}
             panel={panel}
             onPanelChange={setPanel}
-            tab={panelTab}
+            tab={readOnly && panelTab === "readings" ? "thumbnails" : panelTab}
             resizable={!compact}
             document={pdfDocument}
             outline={outline}
@@ -1462,7 +1473,7 @@ export default function PdfReader({
             labels={labels}
             rotation={viewMode.rotation}
             readings={
-              <PdfReadingPanel
+              !readOnly && <PdfReadingPanel
                 readings={readings}
                 onEdit={setReadingEdit}
                 onPage={(number) => {
@@ -1575,7 +1586,7 @@ export default function PdfReader({
           >
             <div ref={pages} className="pdfViewer" />
           </div>
-          <PdfReadingBubble readings={readings} onEdit={setReadingEdit} />
+          <PdfReadingBubble readings={readings} onEdit={readOnly ? undefined : setReadingEdit} />
           {exportPage !== null && exportPage > 0 && (
             <div className="pdf-export-progress" role="status">
               HTMLを書き出しています　{exportPage} / {count} ページ
@@ -1592,7 +1603,7 @@ export default function PdfReader({
               </button>
             </div>
           )}
-          {readingEdit && (
+          {!readOnly && readingEdit && (
             <PdfReadingEditor
               edit={readingEdit}
               readings={readings}

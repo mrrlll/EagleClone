@@ -67,16 +67,24 @@ pub(crate) async fn get_asset(
 pub(crate) async fn open_viewer_window(
     app: tauri::AppHandle,
     cat: State<'_, SharedCatalog>,
-    opening: State<'_, tokio::sync::Mutex<()>>,
     asset_id: String,
 ) -> Result<(), AppError> {
-    // On Windows a webview must be built from an async command. Serialize
-    // requests so repeated opens cannot race to create the same label.
+    let asset = cat.external_viewer_asset(&asset_id).await?;
+    open_viewer(&app, &cat, asset).await
+}
+
+pub(crate) async fn open_viewer(
+    app: &tauri::AppHandle,
+    cat: &Catalog,
+    asset: catalog::Asset,
+) -> Result<(), AppError> {
+    let opening = app.state::<tokio::sync::Mutex<()>>();
     let _guard = opening.lock().await;
-    let asset = cat.asset(&asset_id).await?;
-    if asset.missing
-        || !catalog::documents::opens_in_viewer_window(std::path::Path::new(&asset.path))
-    {
+    if app.state::<crate::shutdown::Shutdown>().running.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(command_error(anyhow::anyhow!("終了のために保存を確認しています")));
+    }
+    let asset_id = asset.id.clone();
+    if asset.missing {
         return Err(command_error(anyhow::anyhow!(
             "このファイルは別ウィンドウで開けません。"
         )));
@@ -85,8 +93,26 @@ pub(crate) async fn open_viewer_window(
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect::<String>();
-    let label = format!("viewer-{safe_id}");
+    let external = asset_id.starts_with("external-");
+    let label = if external {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        asset.path.to_lowercase().hash(&mut hash);
+        format!("viewer-external-{:x}", hash.finish())
+    } else {
+        format!("viewer-{safe_id}")
+    };
     if let Some(window) = app.get_webview_window(&label) {
+        if external {
+            use tauri::Emitter;
+            let windows = app.state::<crate::external_open::ExternalWindows>();
+            let previous = crate::sync::lock(&windows.0).insert(label.clone(), asset_id.clone());
+            cat.retain_external_view(&asset_id, &label);
+            if previous.as_deref() != Some(&asset_id) {
+                if let Some(previous) = previous { cat.release_external_view(&previous, &label); }
+                app.emit_to(label.as_str(), "external-view-asset", &asset_id).map_err(command_error)?;
+            }
+        }
         window.show().map_err(command_error)?;
         window.unminimize().map_err(command_error)?;
         return window.set_focus().map_err(command_error);
@@ -95,7 +121,7 @@ pub(crate) async fn open_viewer_window(
         .map_err(command_error)?;
     let page = format!("index.html?{}", query.query().unwrap_or_default());
     let mut builder =
-        tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
+        tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App(page.into()))
             .title(&asset.name)
             .inner_size(960.0, 800.0)
             .decorations(false)
@@ -104,7 +130,16 @@ pub(crate) async fn open_viewer_window(
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     let runtime = app.state::<plugin_runtime::SharedRuntime>();
     builder = crate::windows::with_shared_webview_data(builder, &runtime);
-    let window = builder.build().map_err(command_error)?;
+    if external {
+        crate::sync::lock(&app.state::<crate::external_open::ExternalWindows>().0)
+            .insert(label.clone(), asset_id.clone());
+        cat.retain_external_view(&asset_id, &label);
+    }
+    let window = builder.build().map_err(|error| {
+        crate::sync::lock(&app.state::<crate::external_open::ExternalWindows>().0).remove(&label);
+        cat.release_external_view(&asset_id, &label);
+        command_error(error)
+    })?;
     if let Ok(settings) = cat.settings().await {
         let _ = window.set_zoom(f64::from(settings.general.zoom) / 100.0);
     }

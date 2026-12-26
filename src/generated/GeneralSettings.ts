@@ -12,4 +12,4 @@ autostart: boolean,
 /**
  * ✕ hides the window to the tray instead of quitting.
  */
-closeToTray: boolean, };
+closeToTray: boolean, externalSeparateWindow: boolean, externalImportDirectory: string, };

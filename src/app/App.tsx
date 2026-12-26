@@ -1,3 +1,4 @@
+import { registerExitReader } from "./exitSave";
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen } from "../keyboard";
 import { jobsQuery } from "./Jobs";
@@ -51,6 +52,9 @@ import { SmartFolderDialog } from "../smart/SmartFolderDialog";
 import { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog";
 import { notify, notifyError as setError } from "./useNotifications";
 import { ToastStack } from "./Toast";
+import { ContextMenu } from "../ui/ContextMenu";
+import { ExternalViewer, useExternalOpens } from "./ExternalViewer";
+import { isUnregistered } from "../externalAsset";
 import { TrashMenu } from "./TrashMenu";
 import { ReaderPane } from "./ReaderPane";
 import { fileTarget, menuPoint } from "./contextTargets";
@@ -118,6 +122,27 @@ export function App() {
   }, []);
   const preferenceError = usePreferenceStatus((state) => state.error);
   const qc = useQueryClient();
+  const [externalQueue, setExternalQueue] = useState<Asset[]>([]);
+  const [externalMenu, setExternalMenu] = useState<{ asset: Asset; x: number; y: number } | null>(null);
+  useExternalOpens(setExternalQueue);
+  const previousExternal = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = externalQueue.filter((asset) => isUnregistered(asset.id)).map((asset) => asset.id);
+    for (const id of previousExternal.current) {
+      if (!ids.includes(id)) void invoke("release_external_view", { id }).catch(() => {});
+    }
+    previousExternal.current = ids;
+  }, [externalQueue]);
+  async function openRecent(asset: Asset, separate = false) {
+    try {
+      const opened = await invoke("reopen_external", { id: asset.id, separate });
+      if (separate) await invoke("open_viewer_window", { assetId: opened.id });
+      else setExternalQueue((queue) => [...queue, opened]);
+      void qc.invalidateQueries();
+    } catch (error) {
+      setError(String(error));
+    }
+  }
   useTauriEvent<number | null>(
     tauriEvents.collectorUpdated,
     ({ payload }) => {
@@ -248,6 +273,7 @@ export function App() {
     setOverlay(null);
   }, []);
   const readerHandle = useRef<ReaderHandle>(null);
+  useEffect(() => registerExitReader(readerHandle), []);
   const openingViewer = useRef(false);
   const [savingPaneLayout, setSavingPaneLayout] = useState(false);
   const { paneLayout, explorerPosition } = useSettings((state) => state.saved);
@@ -455,6 +481,11 @@ export function App() {
     index: number,
     pane: ExplorerPaneModel,
   ) {
+    if (isUnregistered(asset.id)) {
+      setContext(null);
+      setExternalMenu({ asset, ...menuPoint(event) });
+      return;
+    }
     const target = fileTarget(event, asset, index, pane, selectedCount);
     if (target) setContext(target);
   }
@@ -467,6 +498,10 @@ export function App() {
   }
 
   function previewAsset(asset: Asset, pane = explorer) {
+    if (isUnregistered(asset.id)) {
+      void openRecent(asset);
+      return;
+    }
     pane.setSelected(asset);
     showPreview(asset, undefined, pane);
   }
@@ -475,6 +510,10 @@ export function App() {
     annotation?: AnnotationTarget,
     pane = explorer,
   ) {
+    if (isUnregistered(asset.id)) {
+      void openRecent(asset);
+      return;
+    }
     setPreviewEdge(null);
     markOpened(asset, pane);
     if (asset.kind === "audio") {
@@ -598,6 +637,10 @@ export function App() {
     }
   }
   function openPreviewAt(pane: ExplorerPaneModel, asset: Asset, index: number) {
+    if (isUnregistered(asset.id)) {
+      void openRecent(asset);
+      return;
+    }
     const multiple =
       pane.id === activePaneId
         ? selectedCount > 1
@@ -693,6 +736,7 @@ export function App() {
     splitView,
     viewerOpen: !!viewer && !overlay,
     selected,
+    previewFocus: explorer.focused,
     showPreview: keyPreview,
     closeReader,
     dragActive,
@@ -1185,6 +1229,41 @@ export function App() {
         }}
         onFolderRenamed={followFolderRename}
       />
+      {externalQueue[0] && <ExternalViewer
+        key={externalQueue[0].id}
+        asset={externalQueue[0]}
+        onClose={(id) => setExternalQueue((queue) =>
+          queue[0]?.id === id ? queue.slice(1) : queue
+        )}
+        onImported={(asset) => {
+          const importedId = externalQueue[0].id;
+          setExternalQueue((queue) => queue.map((item) => item.id === importedId ? asset : item));
+        }}
+      />}
+      {externalMenu && <ContextMenu
+        x={externalMenu.x} y={externalMenu.y} title={externalMenu.asset.name}
+        onClose={() => setExternalMenu(null)} onError={setError}
+        groups={[[
+          { id: "open", label: "開く", disabled: externalMenu.asset.missing,
+            run: () => openRecent(externalMenu.asset) },
+          { id: "window", label: "別ウインドウで開く", disabled: externalMenu.asset.missing,
+            run: () => openRecent(externalMenu.asset, true) },
+          { id: "copy", label: "コピー", disabled: externalMenu.asset.missing,
+            run: () => invoke("external_file_action", { id: externalMenu.asset.id, reveal: false }) },
+          { id: "reveal", label: "エクスプローラーで表示", disabled: externalMenu.asset.missing,
+            run: () => invoke("external_file_action", { id: externalMenu.asset.id, reveal: true }) },
+          { id: "import", label: "インポート", disabled: externalMenu.asset.missing,
+            run: async () => {
+              const asset = await invoke("import_external", { id: externalMenu.asset.id });
+              setExternalQueue((queue) => [...queue, asset]);
+            } },
+          { id: "forget", label: "最近使用から削除",
+            run: async () => {
+              await invoke("forget_external", { id: externalMenu.asset.id });
+              await qc.invalidateQueries();
+            } },
+        ]]}
+      />}
       <ToastStack />
       {trashMenu && (
         <TrashMenu

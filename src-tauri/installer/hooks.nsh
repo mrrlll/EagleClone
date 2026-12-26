@@ -1,6 +1,20 @@
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !define EAGLECLONE_COLLECTOR_SCRIPT "${__FILEDIR__}\..\..\scripts\install-collector.ps1"
 
+!define EAGLECLONE_ASSOCIATIONS_SCRIPT "${__FILEDIR__}\..\..\scripts\file-associations.ps1"
+
+!macro EAGLECLONE_ASSOCIATIONS ACTION OUTDIR
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File /oname=file-associations.ps1 "${EAGLECLONE_ASSOCIATIONS_SCRIPT}"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\file-associations.ps1" -Executable "$INSTDIR\${MAINBINARYNAME}.exe" -Action ${ACTION}'
+  Pop $0
+  SetOutPath "${OUTDIR}"
+  ${If} $0 != 0
+    DetailPrint "EagleClone file association update failed ($0)"
+  ${EndIf}
+!macroend
+
 Var EagleCloneHadDesktopShortcut
 
 ; Tauri closes only the main exe. The browser starts the collector host for
@@ -18,6 +32,7 @@ Var EagleCloneHadDesktopShortcut
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro EAGLECLONE_ASSOCIATIONS install "$INSTDIR"
   ; Tauri creates a desktop shortcut when the finish page is skipped.
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
@@ -50,5 +65,11 @@ Var EagleCloneHadDesktopShortcut
       Delete "$INSTDIR\collector\registration\install.ps1"
       RMDir "$INSTDIR\collector\registration"
     ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    !insertmacro EAGLECLONE_ASSOCIATIONS remove "$TEMP"
   ${EndIf}
 !macroend

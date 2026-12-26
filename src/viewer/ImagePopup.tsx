@@ -1,3 +1,4 @@
+import { isUnregistered } from "../externalAsset";
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
 import { useEffect, useRef, useState } from "react";
@@ -532,6 +533,7 @@ export function ImagePopup({
               </>
             )}
             <hr />
+            {!isUnregistered(asset.id) && <>
             <button
               role="menuitem"
               disabled={!info || !!error || !!query.error}
@@ -551,6 +553,7 @@ export function ImagePopup({
             >
               保存場所を開く
             </button>
+            </>}
             {(error || query.error) && (
               <button
                 role="menuitem"

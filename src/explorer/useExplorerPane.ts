@@ -143,6 +143,7 @@ export function useExplorerPane(
   const inTrash = libraryView === "trash";
   const tagManager = libraryView === "tags";
   const reshuffle = () => update({ seed: newSeed() });
+  const [focusedRecent, setFocusedRecent] = useState<{ scope: string; id: string }>();
   const [gridTarget, setGridTarget] = useState<{
     scope: string;
     index: number;
@@ -157,7 +158,9 @@ export function useExplorerPane(
   }, [text, pane.selection]);
   const terms = useMemo(() => searchTerms(search), [search]);
   const textFilter = useMemo(() => searchTextFilter(terms), [terms]);
-  const filter: Filter = {
+  const filter: Filter = recent && !terms.length && !activeFilterRows.length && !tag && !source && !collection
+    ? { kind: "used" }
+    : {
     kind: "all",
     rules: [
       textFilter,
@@ -192,7 +195,7 @@ export function useExplorerPane(
     [selection],
   );
   const selectedAt = (id: string, index: number) =>
-    selectedSet ? selectedSet.has(id) : isSelected(selection, id, index);
+    !id.startsWith("recent-") && (selectedSet ? selectedSet.has(id) : isSelected(selection, id, index));
   useEffect(() => {
     const current = useSelectionStore.getState();
     if (current.scope === scope) current.clear();
@@ -242,6 +245,15 @@ export function useExplorerPane(
     index: number,
     modifiers: { toggle?: boolean; range?: boolean } = {},
   ) {
+    if (a.id.startsWith("recent-")) {
+      setFocusedRecent({ scope, id: a.id });
+      if (!modifiers.toggle && !modifiers.range) {
+        useSelectionStore.getState().clear();
+        setSelected(null);
+      }
+      return;
+    }
+    setFocusedRecent(undefined);
     setSelected(a);
     if (modifiers.range)
       void useSelectionStore
@@ -355,7 +367,7 @@ export function useExplorerPane(
     [assets.data],
   );
   const total = assets.data?.pages[0]?.total ?? 0;
-  const recursiveFilter: Filter = {
+  const recursiveFilter: Filter = filter.kind === "used" ? filter : {
     kind: "all",
     rules: filter.rules.map((rule) =>
       rule.kind === "directory" ? { kind: "source", path: rule.path } : rule,
@@ -522,7 +534,10 @@ export function useExplorerPane(
     if (fresh && JSON.stringify(fresh) !== JSON.stringify(selected))
       setSelected(fresh);
   }, [items, selected]);
-  const selectedIndex = items.findIndex((a) => a.id === selected?.id);
+  const focused = focusedRecent?.scope === scope
+    ? items.find((item) => item.id === focusedRecent.id) ?? selected
+    : selected;
+  const selectedIndex = items.findIndex((a) => a.id === focused?.id);
   function focusGrid(
     index: number,
     modifiers: { toggle: boolean; range: boolean; focusOnly: boolean },
@@ -535,8 +550,10 @@ export function useExplorerPane(
       loadMore();
       return;
     }
-    if (modifiers.focusOnly) setSelected(asset);
-    else selectAsset(asset, index, modifiers);
+    if (modifiers.focusOnly && !asset.id.startsWith("recent-")) {
+      setFocusedRecent(undefined);
+      setSelected(asset);
+    } else selectAsset(asset, index, modifiers);
     canvas.current?.focusItem(index, asset.id);
   }
   useEffect(() => {
@@ -566,7 +583,7 @@ export function useExplorerPane(
       useSelectionStore.getState().clear();
       return;
     }
-    if (toggle && !e.shiftKey && e.code === "Space" && selected) {
+    if (toggle && !e.shiftKey && e.code === "Space" && selected && focused?.id === selected.id) {
       e.preventDefault();
       e.stopPropagation();
       selectAsset(selected, selectedIndex, { toggle: true });
@@ -650,6 +667,7 @@ export function useExplorerPane(
     searchSubfolders,
     loadMore,
     selected,
+    focused,
     setSelected,
     selectedIndex,
     selectionState,

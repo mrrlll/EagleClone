@@ -1,3 +1,4 @@
+import { isUnregistered } from "../externalAsset";
 import { copyText } from "../clipboard";
 import {
   useCallback,
@@ -74,9 +75,12 @@ export default function SheetView({
   const undo = useRef<Undo[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const pending = useRef(new Set<Promise<boolean>>());
+  const cellCommit = useRef<Promise<boolean> | null>(null);
   const [viewport, setViewport] = useState({ top: 0, left: 0, width: 800, height: 600 });
   const session = book?.session ?? null;
   const editable = !!book?.editable;
+  const readOnly = isUnregistered(asset.id);
   const info = sheets[sheet];
 
   const save = useCallback(
@@ -86,7 +90,38 @@ export default function SheetView({
     [session],
   );
   const autosave = useAutosave(save);
-  useImperativeHandle(ref, () => ({ flush: autosave.flush }), [autosave.flush]);
+  const readerActions = useRef<ReaderHandle>({ flush });
+  readerActions.current = {
+    flush,
+    escape: () => {
+      if (!editing && formula === null) return false;
+      cancel();
+      setFormula(null);
+      input.current?.focus();
+      return true;
+    },
+  };
+  useImperativeHandle(ref, () => ({
+    flush: () => readerActions.current.flush(),
+    escape: () => readerActions.current.escape?.() ?? false,
+  }), []);
+  async function flush() {
+    if (editable && (editing || formula !== null || cellCommit.current)) {
+      const value = formula ?? input.current?.value ?? editing?.value ?? "";
+      if (!(await commit(value))) return false;
+    }
+    if (!(await Promise.all([...pending.current])).every(Boolean)) return false;
+    return autosave.flush();
+  }
+
+  async function trackEdit(edit: Promise<boolean>) {
+    pending.current.add(edit);
+    try {
+      return await edit;
+    } finally {
+      pending.current.delete(edit);
+    }
+  }
 
   // Open the workbook; close the session when leaving.
   useEffect(() => {
@@ -217,7 +252,8 @@ export default function SheetView({
 
   const apply = useCallback(
     async (edits: { row: number; column: number; input: string }[], record = true) => {
-      if (!session || !edits.length) return;
+      if (!session || !edits.length) return true;
+      if (readOnly) return false;
       if (record)
         undo.current.push({
           sheet,
@@ -228,27 +264,35 @@ export default function SheetView({
           })),
         });
       if (undo.current.length > 100) undo.current.shift();
-      try {
-        const next = await invoke("sheet_set", { session, sheet, edits });
-        refresh(next);
-        if (editable) autosave.changed();
-      } catch (e) {
-        setError(message(e));
-      }
+      return trackEdit((async () => {
+        try {
+          const next = await invoke("sheet_set", { session, sheet, edits });
+          refresh(next);
+          if (editable) autosave.changed();
+          return true;
+        } catch (e) {
+          setError(message(e));
+          return false;
+        }
+      })());
     },
-    [session, sheet, editable, autosave, refresh],
+    [session, sheet, editable, readOnly, autosave, refresh],
   );
   const restructure = useCallback(
     async (change: Structure) => {
       if (!session) return;
-      try {
-        const next = await invoke("sheet_restructure", { session, change });
-        undo.current = [];
-        refresh(next);
-        autosave.changed();
-      } catch (e) {
-        setError(message(e));
-      }
+      return trackEdit((async () => {
+        try {
+          const next = await invoke("sheet_restructure", { session, change });
+          undo.current = [];
+          refresh(next);
+          autosave.changed();
+          return true;
+        } catch (e) {
+          setError(message(e));
+          return false;
+        }
+      })());
     },
     [session, autosave, refresh],
   );
@@ -317,6 +361,7 @@ export default function SheetView({
   }, [session, sheet, selection.top, selection.left, selection.bottom, selection.right, version]);
 
   function startEditing(value: string, arrows: boolean) {
+    if (readOnly) return;
     setEditing({ value, arrows });
     requestAnimationFrame(() => {
       const element = input.current;
@@ -327,11 +372,23 @@ export default function SheetView({
     });
   }
   async function commit(value: string, then?: Cell) {
-    setEditing(null);
-    if (input.current) input.current.value = "";
+    if (cellCommit.current) return cellCommit.current;
     const current = cellAt(focus.row, focus.column)?.input ?? "";
-    if (value !== current) await apply([{ row: focus.row, column: focus.column, input: value }]);
-    if (then) move(then);
+    const saving = (async () => {
+      if (!readOnly && value !== current &&
+          !(await apply([{ row: focus.row, column: focus.column, input: value }]))) return false;
+      setEditing(null);
+      setFormula(null);
+      if (input.current) input.current.value = "";
+      if (then) move(then);
+      return true;
+    })();
+    cellCommit.current = saving;
+    try {
+      return await saving;
+    } finally {
+      cellCommit.current = null;
+    }
   }
   function cancel() {
     setEditing(null);
@@ -352,6 +409,7 @@ export default function SheetView({
     await copyText(toTsv(rows));
   }
   async function paste() {
+    if (readOnly) return;
     const text = await navigator.clipboard.readText();
     if (!text) return;
     const rows = fromTsv(text);
@@ -366,6 +424,7 @@ export default function SheetView({
     });
   }
   async function clearSelection() {
+    if (readOnly) return;
     const edits: { row: number; column: number; input: string }[] = [];
     for (let r = selection.top; r <= selection.bottom && edits.length < 20000; r++)
       for (let c = selection.left; c <= selection.right && edits.length < 20000; c++)
@@ -380,7 +439,12 @@ export default function SheetView({
 
   function keydown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     const native = event.nativeEvent;
-    if (native.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented || native.isComposing || event.keyCode === 229)
+      return;
+    if (event.key === "Escape" && native.repeat) {
+      event.preventDefault();
+      return;
+    }
     const value = event.currentTarget.value;
     const mod = event.ctrlKey || event.metaKey;
     if (editing) {
@@ -442,7 +506,10 @@ export default function SheetView({
         return void clearSelection();
       case "Escape":
         event.preventDefault();
-        return void autosave.flush().then((ok) => { if (ok) onClose(); });
+        event.stopPropagation();
+        return void flush().then((ok) => {
+          if (ok) onClose();
+        });
     }
     if (mod) {
       const k = event.key.toLowerCase();
@@ -542,7 +609,9 @@ export default function SheetView({
     copy,
     paste,
     clear: clearSelection,
-    restructure,
+    restructure: async (change) => {
+      await restructure(change);
+    },
   });
 
   if (error && !book)
@@ -674,13 +743,13 @@ export default function SheetView({
           className="sheet-formula"
           aria-label="数式バー"
           value={shownFormula}
+          readOnly={readOnly}
           onChange={(e) => setFormula(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") {
               e.preventDefault();
               const value = e.currentTarget.value;
-              setFormula(null);
               void commit(value, { row: focus.row + 1, column: focus.column });
             } else if (e.key === "Escape") {
               e.preventDefault();
@@ -698,7 +767,7 @@ export default function SheetView({
           {editable ? saveStateLabels[autosave.state] : "保存されません"}
         </span>
       </div>
-      {!editable && (
+      {!editable && !readOnly && (
         <p className="document-notice">
           Excel ファイルは閲覧モードです。セルを編集して再計算を試せますが、元のファイルには保存されません。
         </p>
@@ -913,13 +982,15 @@ export default function SheetView({
                 minHeight: h(focus.row),
               }}
               onKeyDown={keydown}
+              readOnly={readOnly}
               onInput={(event) => {
+                if (readOnly) return;
                 const value = event.currentTarget.value;
                 if (!editing) setEditing({ value, arrows: true });
                 else setEditing({ ...editing, value });
               }}
               onCompositionStart={() => {
-                if (!editing) setEditing({ value: "", arrows: true });
+                if (!readOnly && !editing) setEditing({ value: "", arrows: true });
               }}
               onBlur={(event) => {
                 if (editing && !scroller.current?.contains(event.relatedTarget as Node))

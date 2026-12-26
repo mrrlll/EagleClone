@@ -167,28 +167,35 @@ fn sniff_delimiter(path: &Path, text: &str) -> u8 {
 }
 
 impl Workbook {
-    pub fn read(path: &Path, mut file: File) -> Result<Self> {
+    pub fn read(path: &Path, file: File) -> Result<Self> {
+        Self::from_bytes(path, &Self::read_bytes(file)?)
+    }
+
+    fn read_bytes(mut file: File) -> Result<Vec<u8>> {
         ensure!(
             file.metadata()?.len() <= MAX_BYTES,
             "シートは100MBまで開けます"
         );
         let mut bytes = vec![];
         file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+    fn from_bytes(path: &Path, bytes: &[u8]) -> Result<Self> {
         if documents::is_csv(path) {
-            Self::from_csv(path, &bytes)
+            Self::from_csv(path, bytes)
         } else {
             let name = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
             let workbook =
-                ironcalc::import::load_from_xlsx_bytes(&bytes, &name, LOCALE, TIMEZONE)
+                ironcalc::import::load_from_xlsx_bytes(bytes, &name, LOCALE, TIMEZONE)
                     .map_err(|e| anyhow::anyhow!("Excel ファイルを読み込めません: {e}"))?;
             let mut model = Model::from_workbook(workbook, LOCALE)
                 .map_err(|e| anyhow::anyhow!("Excel ファイルを読み込めません: {e}"))?;
             // IronCalc reads only state="frozen"; Excel also writes
             // "frozenSplit" (freeze after a split), which looks the same.
-            for (sheet, rows, columns) in frozen_split_panes(&bytes) {
+            for (sheet, rows, columns) in frozen_split_panes(bytes) {
                 if rows > 0 {
                     let _ = model.set_frozen_rows(sheet, rows);
                 }
@@ -690,18 +697,22 @@ impl Catalog {
     pub async fn sheet_open(&self, id: &str) -> Result<SheetBook> {
         let path = {
             let _guard = self.mutation_gate.read().await;
-            self.validated_source(id).await?
+            self.validated_view_source(id).await?
         };
         ensure!(documents::is_sheet(&path), "シートではありません");
         ensure!(self.sheets_enabled(), "CSV・Excel プラグインが無効です");
         let file = std::fs::File::open(&path)?;
-        let revision = documents::revision(&file.metadata()?);
         let reading = path.clone();
-        let book = tokio::task::spawn_blocking(move || Workbook::read(&reading, file)).await??;
+        let (book, revision) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let bytes = Workbook::read_bytes(file)?;
+            let book = Workbook::from_bytes(&reading, &bytes)?;
+            Ok((book, documents::edit_revision(&bytes)))
+        })
+        .await??;
         let session = uuid::Uuid::new_v4().to_string();
         let result = SheetBook {
             session: session.clone(),
-            editable: book.editable(),
+            editable: book.editable() && !crate::external::is_external_id(id),
             sheets: book.info(),
             revision: revision.clone(),
         };
@@ -728,6 +739,7 @@ impl Catalog {
         edits: Vec<CellEdit>,
     ) -> Result<Vec<SheetInfo>> {
         blocking(self.sheet_sessions.get(session)?, move |s| {
+            ensure!(!crate::external::is_external_id(&s.asset_id), "読み取り専用です");
             for edit in &edits {
                 s.book.set(sheet, edit.row, edit.column, &edit.input)?;
             }
@@ -741,6 +753,7 @@ impl Catalog {
         change: Structure,
     ) -> Result<Vec<SheetInfo>> {
         blocking(self.sheet_sessions.get(session)?, move |s| {
+            ensure!(!crate::external::is_external_id(&s.asset_id), "読み取り専用です");
             s.book.restructure(&change)?;
             Ok(s.book.info())
         })
@@ -759,7 +772,7 @@ impl Catalog {
         })
         .await?;
         let saved = self
-            .write_original(&id, &path, bytes, if force { None } else { Some(&revision) })
+            .write_original(&id, &path, (!force).then_some(revision.as_str()), |_| Ok(bytes))
             .await?;
         entry.lock().unwrap_or_else(|e| e.into_inner()).revision = saved.clone();
         Ok(saved)

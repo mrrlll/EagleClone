@@ -1,3 +1,5 @@
+import { open } from "@tauri-apps/plugin-dialog";
+import { invoke } from "../ipc";
 import { shortcutGroups } from "../actions";
 import type { ReactNode } from "react";
 import type { Icon } from "../ui/Icon";
@@ -59,7 +61,7 @@ export const categories: Category[] = [
       "ウインドウ",
       "タスクトレイ",
     ],
-    render: ({ draft, edit, editLayout }) => (
+    render: ({ draft, edit, editLayout, onError }) => (
       <>
         <Group title="外観">
           <Select
@@ -96,6 +98,25 @@ export const categories: Category[] = [
             ]}
             onChange={(explorerPosition) => editLayout({ explorerPosition })}
           />
+        </Group>
+        <Group title="Windows から開く">
+          <Select
+            label="外部ファイルの表示先"
+            value={draft.general.externalSeparateWindow ? "window" : "main"}
+            options={[
+              { value: "main", label: "本体" },
+              { value: "window", label: "別ウインドウ" },
+            ]}
+            onChange={(value) => edit("general", "externalSeparateWindow", value === "window")}
+          />
+          <p>{draft.general.externalImportDirectory || "ドキュメント\\EagleClone\\インポート"}</p>
+          <button onClick={() => void open({ directory: true }).then((folder) => {
+            if (typeof folder === "string") edit("general", "externalImportDirectory", folder);
+          }).catch((error) => onError(String(error)))}>インポート先を選ぶ</button>
+          <button onClick={() => edit("general", "externalImportDirectory", "")}>既定の場所に戻す</button>
+          <button onClick={() => void invoke("set_file_associations", { enabled: true }).catch((error) => onError(String(error)))}>候補を登録・更新</button>
+          <button onClick={() => void invoke("set_file_associations", { enabled: false }).catch((error) => onError(String(error)))}>候補登録を解除</button>
+          <button onClick={() => void invoke("open_default_apps").catch((error) => onError(String(error)))}>Windows の既定のアプリを開く</button>
         </Group>
         <Group title="起動とウインドウ">
           <Check

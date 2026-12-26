@@ -1,3 +1,5 @@
+import { closeSearchPanel, searchPanelOpen } from "@codemirror/search";
+import { isUnregistered } from "../externalAsset";
 import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
 import { DocumentHistory } from "./DocumentHistory";
 import { notifyError, notifySuccess } from "../app/useNotifications";
@@ -47,6 +49,7 @@ export default function DocumentReader({
   const [historyLock] = useState(() => new Compartment());
   const restoring = useRef(false);
   const text = useRef("");
+  const sourceReadOnly = useRef(true);
   const revision = useRef<string | null>(null);
   const [info, setInfo] = useState<{
     encoding: keyof typeof encodingLabels;
@@ -59,6 +62,7 @@ export default function DocumentReader({
 
   const save = useCallback(
     async (force: boolean) => {
+      if (isUnregistered(asset.id) || sourceReadOnly.current) return;
       revision.current = await invoke("write_text_file", {
         id: asset.id,
         text: text.current,
@@ -68,7 +72,13 @@ export default function DocumentReader({
     [asset.id],
   );
   const autosave = useAutosave(save);
-  useImperativeHandle(ref, () => ({ flush: autosave.flush }), [autosave.flush]);
+  useImperativeHandle(ref, () => ({
+    flush: () => !restoring.current && autosave.flush(),
+    escape: () => {
+      const editor = view.current;
+      return !!editor && searchPanelOpen(editor.state) && closeSearchPanel(editor);
+    },
+  }), [autosave.flush]);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const openAssetRef = useRef(onOpenAsset);
@@ -86,6 +96,7 @@ export default function DocumentReader({
       .then((file) => {
         if (disposed || !host.current) return;
         text.current = file.text;
+        sourceReadOnly.current = file.read_only;
         revision.current = file.revision;
         setInfo({
           encoding: file.encoding,
@@ -257,15 +268,17 @@ export default function DocumentReader({
         {format === "json" && !info?.readOnly && (
           <button onClick={formatJson}>整形</button>
         )}
-        <button
-          onClick={() =>
-            void invoke("open_asset", { id: asset.id, reveal: false }).catch(
-              (e) => setError(String(e instanceof Error ? e.message : e)),
-            )
-          }
-        >
-          外部アプリで開く
-        </button>
+        {!isUnregistered(asset.id) && (
+          <button
+            onClick={() =>
+              void invoke("open_asset", { id: asset.id, reveal: false }).catch(
+                (e) => setError(String(e instanceof Error ? e.message : e)),
+              )
+            }
+          >
+            外部アプリで開く
+          </button>
+        )}
         <span
           className="document-save-state"
           data-state={info?.readOnly ? "read-only" : autosave.state}
@@ -274,7 +287,7 @@ export default function DocumentReader({
           {info?.readOnly ? "読み取り専用" : saveStateLabels[autosave.state]}
         </span>
       </div>
-      {info?.readOnly && (
+      {info?.readOnly && !isUnregistered(asset.id) && (
         <p className="document-notice">
           文字コードを判定できなかったため、内容を壊さないよう読み取り専用で開いています。
         </p>

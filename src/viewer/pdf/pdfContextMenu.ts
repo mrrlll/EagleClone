@@ -24,10 +24,10 @@ export function pdfContextActions(
     pageLabel: (page: number) => string;
     /** Searches the document for the text. */
     find: (text: string) => void;
-    openFile: () => void;
+    openFile?: () => void;
     rotate: (by: number) => void;
     bookmarkText?: () => void;
-    bookmarkPage: () => void;
+    bookmarkPage?: () => void;
   },
 ): MenuItem[][] {
   return [
@@ -84,25 +84,25 @@ export function pdfContextActions(
       : [],
     imageActions ?? [],
     [
-      {
+      ...(bookmarkPage ? [{
         id: "bookmark-page",
         label: "このページをブックマーク",
-        icon: "bookmark",
+        icon: "bookmark" as const,
         shortcut: "Ctrl+D",
         run: bookmarkPage,
-      },
+      }] : []),
       {
         id: "copy-page",
         label: "このページ番号をコピー",
         icon: "copy",
         run: () => copyText(pageLabel(context.page)),
       },
-      {
+      ...(openFile ? [{
         id: "open-pdf",
         label: "外部アプリで開く",
-        icon: "popout",
+        icon: "popout" as const,
         run: openFile,
-      },
+      }] : []),
       {
         id: "rotate-left",
         label: "左に回転",

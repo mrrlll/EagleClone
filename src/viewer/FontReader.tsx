@@ -1,3 +1,4 @@
+import { isUnregistered } from "../externalAsset";
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen } from "../keyboard";
 import { useEffect, useRef, useState } from "react";
@@ -87,15 +88,17 @@ export default function FontReader({
             {query.data?.family} {query.data?.style}
           </p>
         </div>
-        <button
-          onClick={() =>
-            void invoke("open_asset", { id: asset.id, reveal: false }).catch(
-              (e) => setError(String(e)),
-            )
-          }
-        >
-          外部アプリで開く
-        </button>
+        {!isUnregistered(asset.id) && (
+          <button
+            onClick={() =>
+              void invoke("open_asset", { id: asset.id, reveal: false }).catch(
+                (e) => setError(String(e)),
+              )
+            }
+          >
+            外部アプリで開く
+          </button>
+        )}
       </div>
       <Tabs
         className="font-tabs"

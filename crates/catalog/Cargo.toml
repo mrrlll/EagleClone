@@ -24,6 +24,7 @@ csv = "1.4"
 encoding_rs = "0.8"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 roxmltree = "0.20"
+tempfile = "3"
 vibrato = { version = "=0.5.3", default-features = false }
 ruzstd = { version = "=0.8.3", default-features = false, features = ["std"] }
 [target.'cfg(windows)'.dependencies]
@@ -31,7 +32,6 @@ windows = { version = "=0.62.2", features = ["Data_Pdf", "Storage", "Storage_Str
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_WindowsProgramming", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi"] }
 [dev-dependencies]
 syn = { version = "2", features = ["full", "visit"] }
-tempfile = "3"
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
 

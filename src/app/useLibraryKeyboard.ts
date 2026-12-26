@@ -22,6 +22,7 @@ export function useLibraryKeyboard({
   splitView,
   viewerOpen,
   selected,
+  previewFocus,
   showPreview,
   closeReader,
   dragActive,
@@ -59,6 +60,7 @@ export function useLibraryKeyboard({
   splitView: boolean;
   viewerOpen: boolean;
   selected: Asset | null;
+  previewFocus: Asset | null;
   showPreview: (asset: Asset) => void;
   closeReader: () => void;
   dragActive: RefObject<boolean>;
@@ -295,11 +297,11 @@ export function useLibraryKeyboard({
       else setSelected(hovered.asset);
       showPreview(hovered.asset);
     } else if (
-      selected &&
+      previewFocus &&
       (matchesShortcut("preview", e) || matchesShortcut("open", e))
     ) {
       e.preventDefault();
-      showPreview(selected);
+      showPreview(previewFocus);
     }
   });
   useEffect(() => {

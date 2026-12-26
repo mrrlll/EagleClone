@@ -1,8 +1,14 @@
-export async function pdfReadingPoint(browser, page, search, select = 0) {
+export async function pdfReadingPoint(
+  browser,
+  page,
+  search,
+  select = 0,
+  { drag = false } = {},
+) {
   let result;
   await browser.waitUntil(async () => {
     result = await browser.execute(
-      (page, search, select) => {
+      (page, search, select, drag) => {
         const layer = document.querySelector(
           `.pdfViewer [data-page-number="${page}"] .textLayer`,
         );
@@ -26,7 +32,7 @@ export async function pdfReadingPoint(browser, page, search, select = 0) {
         const range = document.createRange();
         range.setStart(...pos(start));
         range.setEnd(...pos(start + (select || 1)));
-        if (select) {
+        if (select && !drag) {
           window.getSelection().removeAllRanges();
           window.getSelection().addRange(range);
         }
@@ -35,12 +41,17 @@ export async function pdfReadingPoint(browser, page, search, select = 0) {
           ? {
               x: Math.round((rect.left + rect.right) / 2),
               y: Math.round((rect.top + rect.bottom) / 2),
+              ...(drag && {
+                left: Math.round(rect.left) + 2,
+                right: Math.round(rect.right) - 2,
+              }),
             }
           : null;
       },
       page,
       search,
       select,
+      drag,
     );
     return !!result;
   });

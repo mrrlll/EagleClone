@@ -72,23 +72,104 @@ await withApp(
       await input.addValue(value);
     };
     async function copyAt(page, search, units, expected) {
-      const target = await point(page, search, units);
-      await browser
-        .action("pointer")
-        .move(target)
-        .down({ button: 2 })
-        .up({ button: 2 })
-        .perform();
-      const menu = browser.$('[aria-label="PDFの操作"]');
-      await menu.waitForDisplayed();
-      const copied = await afterPdfClipboardWrite(app, () =>
-        menu.$("button=ふりがな付きでコピー").click(),
-      );
-      if (expected !== undefined) assert.equal(copied, expected);
-      return copied;
+      const drag = units === 1;
+      const selectedText = search.slice(0, units);
+      if (drag) {
+        // Start a new selection instead of dragging the previous highlighted text.
+        await browser.execute(() => {
+          document.querySelector(".pdf-scroll")?.focus({ preventScroll: true });
+          window.getSelection()?.removeAllRanges();
+        });
+      }
+      const target = await pdfReadingPoint(browser, page, search, units, {
+        drag,
+      });
+      const menuSelector = '[aria-label="PDFの操作"]';
+      await browser.execute(() => {
+        window.pdfTestContext = null;
+        document.addEventListener(
+          "contextmenu",
+          (event) => {
+            const selection = window.getSelection();
+            const range = selection?.rangeCount && selection.getRangeAt(0);
+            window.pdfTestContext = {
+              text: selection?.toString(),
+              offsets: range && [range.startOffset, range.endOffset],
+              point: [event.clientX, event.clientY],
+              target: event.target?.className,
+              focus: document.activeElement?.className,
+              scrollTop: document.querySelector(".pdf-scroll")?.scrollTop,
+            };
+          },
+          { capture: true, once: true },
+        );
+      });
+      try {
+        if (drag) {
+          const { left, right, y } = target;
+          await browser
+            .action("pointer")
+            .move({ x: left, y })
+            .down()
+            .move({ x: right, y, duration: 260 })
+            .up()
+            .perform();
+          assert.equal(
+            await browser.execute(() => window.getSelection()?.toString()),
+            selectedText,
+          );
+        }
+        await browser
+          .action("pointer")
+          .move({ x: target.x, y: target.y })
+          .down({ button: 2 })
+          .up({ button: 2 })
+          .perform();
+        if (drag) {
+          assert.equal(
+            await browser.execute(() => window.pdfTestContext?.text),
+            selectedText,
+          );
+        }
+        const menu = browser.$(menuSelector);
+        await menu.waitForDisplayed();
+        const readingCopy = menu.$("button=ふりがな付きでコピー");
+        await readingCopy.waitForDisplayed();
+        const copied = await afterPdfClipboardWrite(app, () =>
+          readingCopy.click(),
+        );
+        if (expected !== undefined) assert.equal(copied, expected);
+        if (drag)
+          app.check("1字を実ドラッグし、右クリックからOSにコピーして実貼付");
+        return copied;
+      } catch (error) {
+        const observed = await browser
+          .execute(
+            (selector, point) => ({
+              context: window.pdfTestContext,
+              hit: document.elementFromPoint(point.x, point.y)?.className,
+              selection: window.getSelection()?.toString(),
+              focus: document.activeElement?.className,
+              menu: document.querySelector(selector)?.innerText ?? null,
+            }),
+            menuSelector,
+            target,
+          )
+          .catch((failure) => String(failure));
+        console.error(
+          "PDF copy state",
+          JSON.stringify({ page, search, units, target, observed }),
+        );
+        throw error;
+      }
     }
     if (external) {
-      await copyAt(1, "深淵アビスを覗く", "深淵アビスを覗く".length, "深淵（アビス）を覗（のぞ）く");
+      await copyAt(
+        1,
+        "深淵アビスを覗く",
+        "深淵アビスを覗く".length,
+        "深淵（アビス）を覗（のぞ）く",
+      );
       await copyAt(1, "深淵", 1, "深");
       await copyAt(1, "アビス", 3, "アビス");
       await hover(1, "深淵");

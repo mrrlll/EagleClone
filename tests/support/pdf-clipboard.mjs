@@ -8,8 +8,12 @@ export async function pasteClipboard(browser) {
       ranges.push(selection.getRangeAt(i).cloneRange());
     const field = document.createElement("textarea");
     field.id = "pdf-test-paste-field";
+    // Keep the real paste target outside normal flow and inside the active modal.
+    Object.assign(field.style, { position: "fixed", top: "0", left: "0" });
     const active = document.activeElement;
-    (document.querySelector(".external-viewer-dialog") ?? document.body).appendChild(field);
+    (
+      document.querySelector(".external-viewer-dialog") ?? document.body
+    ).appendChild(field);
     window.finishPdfTestPaste = () => {
       field.remove();
       active?.focus({ preventScroll: true });
@@ -19,7 +23,7 @@ export async function pasteClipboard(browser) {
           selection?.addRange(range);
       }
     };
-    field.focus();
+    field.focus({ preventScroll: true });
   });
   try {
     const field = browser.$("#pdf-test-paste-field");

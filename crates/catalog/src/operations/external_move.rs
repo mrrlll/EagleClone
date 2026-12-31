@@ -138,6 +138,7 @@ impl Catalog {
                 source_snapshot: Some(snapshot),
                 target_snapshot: None,
                 copied_hash: None,
+                verified_source_removed: false,
                 staging: None,
                 staging_identity: None,
                 trash_confirmed: false,
@@ -224,7 +225,7 @@ impl Catalog {
             })
             .await??;
             if item.copied_hash.is_some() && target.try_exists()? {
-                self.finish_verified_copy(item, &source, &target, &expected)
+                self.finish_verified_copy(id, ordinal, item, &source, &target, &expected)
                     .await?;
             } else {
                 ensure_target_absent(&target)?;
@@ -258,7 +259,7 @@ impl Catalog {
             self.save_item(id, ordinal, item).await?;
         }
         if external.catalogued {
-            self.set_asset_path(&item.public.asset_id, &target).await?;
+            self.set_asset_path_after_move(item, &target).await?;
         }
         item.public.state = OperationState::Completed;
         item.public.message = None;

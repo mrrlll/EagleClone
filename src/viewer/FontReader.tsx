@@ -1,3 +1,5 @@
+import { useReaderLoad } from "./readerLoad";
+import { useReaderActivity } from "./readerActivity";
 import { isUnregistered } from "../externalAsset";
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen } from "../keyboard";
@@ -15,6 +17,7 @@ export default function FontReader({
   asset: Asset;
   onClose?: () => void;
 }) {
+  const { active, autoFocus } = useReaderActivity();
   const root = useRef<HTMLElement>(null);
   const [tab, setTab] = useState("preview"),
     [text, setText] = useState<string | null>(null),
@@ -27,9 +30,10 @@ export default function FontReader({
     queryFn: () => invoke("font_info", { id: asset.id }),
     retry: false,
   });
+  useReaderLoad(loaded && !!query.data, !!error || !!query.error);
   const family = `eagle-font-${asset.id}`;
   useEffect(() => {
-    if (!onClose) return;
+    if (!active || !onClose) return;
     const escape = (event: KeyboardEvent) => {
       if (
         !event.isComposing &&
@@ -42,12 +46,12 @@ export default function FontReader({
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [onClose]);
+  }, [active, onClose]);
   useEffect(() => {
     let disposed = false;
     let loadedFace: FontFace | undefined;
     const controller = new AbortController();
-    root.current?.focus();
+
     void (async () => {
       const response = await fetch(convertFileSrc(asset.id, "media"), {
         signal: controller.signal,
@@ -68,6 +72,9 @@ export default function FontReader({
       if (loadedFace) document.fonts.delete(loadedFace);
     };
   }, [asset.id]);
+  useEffect(() => {
+    if (active && autoFocus) root.current?.focus();
+  }, [active, autoFocus, asset.id]);
   const sample =
     text ??
     (query.data?.glyphs.includes("永")

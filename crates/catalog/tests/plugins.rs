@@ -397,7 +397,7 @@ async fn plugin_formats_are_registered_and_hidden_with_their_switch() -> Result<
     // The formats among selected files (for plugin menu items).
     let ids = page.items.iter().map(|a| a.id.clone()).collect();
     assert_eq!(
-        cat.selection_formats(&Selection::Ids { ids }).await?,
+        cat.selection_formats(&Selection::Ids { ids, filter: None }).await?,
         ["cr3", "png", "scn"]
     );
     // Select all but one: the formats and the first files come from SQL,
@@ -424,7 +424,7 @@ async fn plugin_formats_are_registered_and_hidden_with_their_switch() -> Result<
     assert_eq!(cat.selection_head(&selection, 10).await?, whole);
     let ids: Vec<String> = page.items.iter().rev().map(|a| a.id.clone()).collect();
     assert_eq!(
-        cat.selection_head(&Selection::Ids { ids: ids.clone() }, 2)
+        cat.selection_head(&Selection::Ids { filter: None, ids: ids.clone() }, 2)
             .await?,
         ids[..2]
     );

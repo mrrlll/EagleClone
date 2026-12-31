@@ -63,6 +63,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     catalog::sheets::CellEdit::export_all(&cfg)?;
     catalog::sheets::Structure::export_all(&cfg)?;
     catalog::external::OpenResult::export_all(&cfg)?;
+    catalog::tabs::TabScope::export_all(&cfg)?;
+    catalog::tabs::TabFileLocation::export_all(&cfg)?;
+    catalog::tabs::ReaderCandidate::export_all(&cfg)?;
     let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // Commands live in main.rs and the modules beside it (and commands/);
     // read them as one.

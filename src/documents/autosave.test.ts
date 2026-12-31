@@ -82,3 +82,23 @@ it("reports a conflict after the editor is gone", async () => {
   expect(onError).toHaveBeenCalledWith("external change");
   expect(onState).toHaveBeenCalledOnce();
 });
+
+it("exposes an editor as clean only after its save has settled", async () => {
+  let finish!: () => void;
+  const save = () => new Promise<void>((resolve) => { finish = resolve; });
+  const autosave = createAutosave({
+    save,
+    delay: () => 1000,
+    onState: vi.fn(),
+    onError: vi.fn(),
+  });
+  expect(autosave.isClean()).toBe(true);
+  autosave.changed();
+  expect(autosave.isClean()).toBe(false);
+  const job = autosave.flush();
+  await Promise.resolve();
+  expect(autosave.isClean()).toBe(false);
+  finish();
+  await job;
+  expect(autosave.isClean()).toBe(true);
+});

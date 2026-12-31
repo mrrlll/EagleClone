@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
+import { nativeConfirm } from "./support/native-confirm.mjs";
 
 // Text documents (Markdown live preview, autosave, conflicts, JSON) and the
 // CSV・Excel plugin (sheet view, formulas, CSV saving) in the real app.
@@ -387,7 +388,44 @@ await withApp(
     await browser.$(".sheet-view").saveScreenshot(join(run, "sheet-xlsx.png"));
     await new Promise((done) => setTimeout(done, 1500));
     assert.deepEqual(await readFile(book), bookBytes, "xlsx unchanged");
-    await backToList();
+    const trialConfirmation = {
+      title: "Excel の試算を破棄",
+      message: /1\s*冊の Excel ファイルに試算結果があります。試算を破棄しますか/,
+    };
+    await browser.keys("Escape");
+    await nativeConfirm({
+      ...trialConfirmation,
+      button: /^キャンセル$/,
+    });
+    await waitCell("A1", "14900");
+    assert.deepEqual(
+      await readFile(book),
+      bookBytes,
+      "xlsx unchanged after cancellation",
+    );
+    check("xlsx trial cancellation keeps the calculated value and original bytes");
+    await browser.keys("Escape");
+    const acceptedTrial = await nativeConfirm({
+      ...trialConfirmation,
+      button: /^破棄$/,
+    });
+    try {
+      await browser.$(".folder-view").waitForDisplayed();
+    } catch (error) {
+      const secondDialog = await nativeConfirm(trialConfirmation);
+      if (secondDialog)
+        throw Error(
+          `試算を破棄すると同じ確認が再表示された: 一度目 ${acceptedTrial}、二度目 ${secondDialog}`,
+          { cause: error },
+        );
+      throw error;
+    }
+    assert.deepEqual(
+      await readFile(book),
+      bookBytes,
+      "xlsx unchanged after discarding the trial",
+    );
+    check("one native confirmation discards the xlsx trial and returns to the list");
     check(
       "xlsx: values match Excel, sheet tabs, edits recalculate but the file is untouched",
     );

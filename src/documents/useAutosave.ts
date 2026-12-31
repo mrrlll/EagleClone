@@ -24,8 +24,8 @@ export function useAutosave(
     controller.mount();
     return () => void controller.unmount();
   }, [controller]);
-  const { changed, flush, overwrite, reset } = controller;
-  return { ...status, changed, flush, overwrite, reset };
+  const { changed, flush, overwrite, reset, isClean } = controller;
+  return { ...status, changed, flush, overwrite, reset, isClean };
 }
 
 export const saveStateLabels: Record<SaveState, string> = {

@@ -23,22 +23,18 @@ export function fileTarget(
   asset: Asset,
   index: number,
   pane: ExplorerPaneModel,
-  /** The size of a query selection. */
-  selectedCount: number,
 ): ContextTarget | null {
-  if (pane.pendingSelection) return null;
   const point = menuPoint(event);
+  if (pane.pendingSelection) return null;
   const keep = pane.selectedAt(asset.id, index);
+  const count = keep ? pane.selectionSummary.data?.count : 1;
+  if (!count || (keep && pane.selectionSummary.isFetching)) return null;
   if (!keep) pane.selectAsset(asset, index);
   return {
     kind: "file",
     asset,
     selection: keep ? pane.selection : { kind: "ids", ids: [asset.id] },
-    count: keep
-      ? pane.selection.kind === "ids"
-        ? pane.selection.ids.length
-        : selectedCount
-      : 1,
+    count,
     ...point,
   };
 }

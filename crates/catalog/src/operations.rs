@@ -96,6 +96,8 @@ struct JournalItem {
     source_snapshot: Option<Fingerprint>,
     target_snapshot: Option<Fingerprint>,
     copied_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    verified_source_removed: bool,
     staging: Option<String>,
     #[serde(default)]
     staging_identity: Option<String>,
@@ -415,6 +417,64 @@ mod tests {
         );
         assert_eq!(reopened.asset(&id).await?.note, "メモ");
         assert_eq!(PathBuf::from(reopened.asset(&id).await?.path), target);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn open_csv_survives_verified_copy_on_another_volume() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("source");
+        let destination = dir.path().join("destination");
+        std::fs::create_dir(&root)?;
+        std::fs::create_dir(&destination)?;
+        std::fs::write(root.join("table.csv"), "original\n")?;
+        let library = dir.path().join("library");
+        let cat = Catalog::open(&library).await?;
+        let mut formats = cat.plugin_formats().clone();
+        formats.hidden.remove("csv");
+        cat.apply_plugin_formats(formats).await?;
+        cat.register(vec![root.to_string_lossy().into(), destination.to_string_lossy().into()]).await?;
+        let id = cat.search(crate::search::SearchRequest::default()).await?.items[0].id.clone();
+        let old = cat.reader_file_identity(&id).await?.unwrap();
+        let session = cat.sheet_open_for_window(&id, Some("viewer-test".into())).await?.session;
+        cat.sheet_set(&session, 0, vec![crate::sheets::CellEdit {
+            row: 1, column: 1, input: "unsaved edit".into(),
+        }]).await?;
+
+        let plan = cat.plan_operation(OperationRequest::Move {
+            asset_ids: vec![id.clone()], directory: destination.to_string_lossy().into(),
+        }).await?;
+        cat.operation_state(&plan.id, OperationState::Executing).await?;
+        let payload: String = sqlx::query_scalar("SELECT payload FROM operation_items WHERE operation_id=?")
+            .bind(&plan.id).fetch_one(&cat.db).await?;
+        let mut item: JournalItem = serde_json::from_str(&payload)?;
+        let source = PathBuf::from(&item.public.source);
+        let target = PathBuf::from(item.public.target.as_ref().unwrap());
+        let snapshot = item.source_snapshot.clone().unwrap();
+        // Exercise the same copy/verify/delete branch without a second physical drive.
+        cat.copy_across_volume(&plan.id, 0, &mut item, &source, &target, &snapshot).await?;
+        assert!(item.verified_source_removed);
+        assert_eq!(cat.execute_operation(&plan.id).await?.state, OperationState::Completed);
+        std::fs::write(&source, "unrelated file\n")?;
+        cat.sheet_save(&session, false).await?;
+        assert!(std::fs::read_to_string(&target)?.contains("unsaved edit"));
+        assert_eq!(std::fs::read_to_string(&source)?, "unrelated file\n");
+        cat.sheet_close_window("viewer-test");
+        cat.db.close().await;
+
+        let reopened = Catalog::open(&library).await?;
+        let current = reopened.reader_file_identity(&id).await?.unwrap();
+        assert_ne!(current, old);
+        assert!(reopened.reader_identity_matches(&id, Some(&old), Some(&current)).await?);
+        assert_eq!(reopened.restore_reader_file(&id, "tab", Some(&old)).await?.path, target.to_string_lossy());
+        let selection = crate::selection::Selection::Ids { ids: vec![id.clone()], filter: None };
+        let existing = serde_json::to_string(&(&id, &old))?;
+        assert_eq!(reopened.count_new_reader_selection(selection, vec![existing.clone()]).await?, 0);
+        assert_eq!(reopened.count_new_dropped_reader_files(
+            vec![target.to_string_lossy().into_owned()], vec![existing],
+        ).await?, 0);
+        assert!(!reopened.reader_identity_matches(&id, Some(&old), Some("unverified")).await?);
         Ok(())
     }
     #[tokio::test]

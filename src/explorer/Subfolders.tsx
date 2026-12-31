@@ -1,5 +1,5 @@
 import { queryKeys } from "../queryKeys";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FolderSymbol } from "./folderAppearance";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "../ipc";
@@ -11,7 +11,8 @@ import { renameFolder, type createFolderPick } from "../rename/renameStore";
 import { InlineFolderName } from "../rename/InlineFolderName";
 import { renameDiskFolder } from "../useOperationPlanner";
 import { SubfolderGrid } from "./SubfolderGrid";
-import { subfolderQuery } from "./folderSubfolders";
+import { home } from "../app/useLibraryLocation";
+import { showsSubfolders, subfolderQuery } from "./folderSubfolders";
 import type { FolderEntry } from "../generated/FolderEntry";
 export function Subfolders({
   path,
@@ -19,8 +20,10 @@ export function Subfolders({
   useFolderPick,
   onRecursiveChange,
   onOpen,
+  onOpenInTab,
   onPick,
   onContextMenu,
+  onToggle,
   onRenamed,
 }: {
   path: string;
@@ -29,6 +32,8 @@ export function Subfolders({
   useFolderPick: ReturnType<typeof createFolderPick>;
   onRecursiveChange: (recursive: boolean) => void;
   onOpen: (path: string) => void;
+  onToggle?: () => void;
+  onOpenInTab?: (path: string) => void;
   /** A card was picked with a click: the file selection is cleared. */
   onPick?: () => void;
   onContextMenu?: (event: React.MouseEvent, path: string) => void;
@@ -39,11 +44,6 @@ export function Subfolders({
   const query = useQuery(subfolderQuery(path));
   const picked = useFolderPick((s) => s.path);
   const editing = useFolderPick((s) => s.editing);
-  // A pick belongs to the folder being shown.
-  useEffect(
-    () => () => useFolderPick.setState({ path: null, editing: null }),
-    [path, useFolderPick],
-  );
   const pick = (folder: string) => {
     useFolderPick.setState({ path: folder });
     onPick?.();
@@ -75,6 +75,8 @@ export function Subfolders({
         </label>
       }
       target={(folder) => ({ kind: "folder", value: folder.path })}
+      location={(folder) => ({ ...home, source: folder.path, includeSubfolders: showsSubfolders(folder.path) })}
+      onOpenInTab={onOpenInTab ? (folder) => onOpenInTab(folder.path) : undefined}
       art={(folder) => (
         <FolderCover path={folder.path} previews={folder.previews} />
       )}
@@ -121,6 +123,7 @@ export function Subfolders({
       )}
       onOpen={(folder) => onOpen(folder.path)}
       onPick={(folder) => pick(folder.path)}
+      onToggle={onToggle}
       onContextMenu={(event, folder) => onContextMenu?.(event, folder.path)}
     />
   );

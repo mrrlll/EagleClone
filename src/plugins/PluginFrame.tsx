@@ -23,6 +23,7 @@ import {
  */
 export function PluginFrame({
   plugin,
+  active = true,
   entry,
   query,
   title,
@@ -31,6 +32,7 @@ export function PluginFrame({
   onPanelHeight,
 }: {
   plugin: PluginInfo;
+  active?: boolean;
   entry: string;
   query?: Record<string, string>;
   title: string;
@@ -39,6 +41,8 @@ export function PluginFrame({
   onPanelHeight?: (height: number) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const id = plugin.manifest.id;
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -53,6 +57,10 @@ export function PluginFrame({
           { eagleclone: "result", id: data.id, ...message },
           "*",
         );
+      if (!activeRef.current) {
+        reply({ error: "ビューアーが非表示です" });
+        return;
+      }
       if (data.call === "ui.setPanelHeight") {
         const px = data.args?.px;
         if (!onPanelHeight || typeof px !== "number" || !Number.isFinite(px)) {
@@ -64,23 +72,27 @@ export function PluginFrame({
         return;
       }
       selectionReady()
-        .then(() =>
-          invoke("plugin_call", {
+        .then(() => {
+          if (!activeRef.current || frame.current?.contentWindow !== target)
+            throw Error("ビューアーが非表示です");
+          return invoke("plugin_call", {
             plugin: id,
             call: data.call,
             args: data.args,
-          }),
-        )
+          });
+        })
         .then(
           (value) => reply({ value }),
           (error) => reply({ error: String(error?.message ?? error) }),
         );
     };
-    const send = (type: string) => () =>
+    const send = (type: string) => () => {
+      if (!activeRef.current) return;
       frame.current?.contentWindow?.postMessage(
         { eagleclone: "event", event: { type } },
         "*",
       );
+    };
     const selectionChanged = send("selectionChanged");
     const libraryChanged = send("libraryChanged");
     const locationChanged = send("locationChanged");
@@ -114,6 +126,7 @@ export function PluginFrame({
       // An opaque origin: no storage or files of the plugin's own origin
       // either, and nothing of the main window's.
       sandbox="allow-scripts"
+      allow={active ? undefined : "autoplay 'none'"}
     />
   );
 }

@@ -14,17 +14,19 @@ import {
 } from "@dnd-kit/react";
 import type { Asset } from "../generated/Asset";
 import type { LibraryLocation } from "../app/useLibraryLocation";
-import type { ExplorerEdge, ExplorerPaneId } from "./explorerStore";
+import { useExplorerStore, type ExplorerEdge, type ExplorerPaneId } from "./explorerStore";
 
 export type DropTarget = {
   kind: "folder" | "collection" | "tag";
   value: string;
-  /** A whole-pane target only accepts files from another pane. */
+  /** A whole-list target only accepts files from another tab or pane. */
   paneId?: ExplorerPaneId;
+  tabId?: string;
 };
 export type DragSource =
-  | { kind: "asset"; asset: Asset; index: number; paneId: ExplorerPaneId }
-  | { kind: "location"; location: LibraryLocation };
+  | { kind: "asset"; asset: Asset; index: number; paneId: ExplorerPaneId; tabId?: string }
+  | { kind: "location"; location: LibraryLocation }
+  | { kind: "explorer-tab"; paneId: ExplorerPaneId; tabId: string };
 export type LocationDropTarget = {
   paneId: ExplorerPaneId;
   edge: ExplorerEdge;
@@ -38,7 +40,7 @@ export const organizerCollision: CollisionDetector = (input) =>
 export const organizerSensors = [
   PointerSensor.configure({
     activationConstraints: (event, source) => {
-      if (source.type === "location")
+      if (source.type === "location" || source.type === "explorer-tab")
         return [new PointerActivationConstraints.Distance({ value: 8 })];
       const defaults = PointerSensor.defaults.activationConstraints;
       return typeof defaults === "function"
@@ -64,9 +66,10 @@ export function DraggableTile({
   paneId: ExplorerPaneId;
 }) {
   const instance = useId();
+  const tabId = useExplorerStore.getState().panes.find((pane) => pane.id === paneId)?.activeTabId;
   const data = useMemo(
-    () => ({ kind: "asset" as const, asset, index, paneId }),
-    [asset, index, paneId],
+    () => ({ kind: "asset" as const, asset, index, paneId, tabId }),
+    [asset, index, paneId, tabId],
   );
   const drag = useDraggable({
     id: `asset:${paneId}:${asset.id}:${instance}`,
@@ -79,6 +82,7 @@ export function DraggableTile({
       {...props}
       ref={drag.ref}
       data-dragging={drag.isDragging || undefined}
+      data-asset-index={index}
       aria-keyshortcuts="Control+Shift+Space"
       title="ドラッグして分類・移動。Ctrl+Shift+Spaceでキーボード操作を開始し、矢印で移動、Enterで確定、Escで中止。"
     />
@@ -88,12 +92,16 @@ export function DropButton({
   target,
   location,
   dropDisabled = false,
+  onOpenInTab,
+  onMouseDown,
+  onAuxClick,
   ...props
-}: ComponentProps<"button"> &
-  (
-    | { target: DropTarget; location?: LibraryLocation; dropDisabled?: boolean }
-    | { target?: undefined; location: LibraryLocation; dropDisabled?: boolean }
-  )) {
+}: ComponentProps<"button"> & {
+  target?: DropTarget;
+  location?: LibraryLocation;
+  dropDisabled?: boolean;
+  onOpenInTab?: (location: LibraryLocation) => void;
+}) {
   const instance = useId();
   const drop = useDroppable({
     id: `organize:${instance}`,
@@ -120,6 +128,8 @@ export function DropButton({
       <button
         {...props}
         ref={drop.ref}
+        onMouseDown={onMouseDown}
+        onAuxClick={onAuxClick}
         data-drop-target={drop.isDropTarget || undefined}
       />
     );
@@ -127,6 +137,17 @@ export function DropButton({
     <button
       {...props}
       ref={ref}
+      onMouseDown={(event) => {
+        if (onOpenInTab && event.button === 1) event.preventDefault();
+        onMouseDown?.(event);
+      }}
+      onAuxClick={(event) => {
+        if (onOpenInTab && event.button === 1) {
+          event.preventDefault();
+          onOpenInTab(location);
+        }
+        onAuxClick?.(event);
+      }}
       data-drop-target={drop.isDropTarget || undefined}
       data-dragging={drag.isDragging || undefined}
       aria-keyshortcuts="Control+Shift+Space"

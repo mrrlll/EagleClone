@@ -1,14 +1,15 @@
 import { queryKeys } from "../queryKeys";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DragDropProvider, type DragEndEvent } from "@dnd-kit/react";
+import { useDragDropMonitor, type DragEndEvent } from "@dnd-kit/react";
 import { invoke } from "../ipc";
 import { Icon } from "../ui/Icon";
 import { ContextMenu, type MenuItem } from "../ui/ContextMenu";
-import { organizerSensors } from "../explorer/Dragging";
+
 import type { ConfirmRequest } from "../app/ConfirmDialog";
 import type { TagGroup } from "../generated/TagGroup";
 import "./tags.css";
+import type { createTagManagerView, TagManagerView } from "./tagManagerView";
 import { compare, initial, type Sort, type Tag } from "./tagSort";
 import { GroupRow, InlineEdit, TagRow } from "./TagRows";
 import { TagGroupPicker } from "./TagGroupPicker";
@@ -26,9 +27,6 @@ const groupColors: [string, string][] = [
   ["#6e56cf", "パープル"],
   ["#d6409f", "ピンク"],
 ];
-type Grouping = "alphabet" | "group";
-/** "all", "ungrouped", "favorites", or a group id. */
-type Scope = string;
 type Section = {
   key: string;
   title: string;
@@ -45,15 +43,26 @@ type Menu =
  * everything else through right-click menus and drag and drop.
  */
 export function TagManager({
+  useView,
+  onViewChange,
+  panelId,
+  tabLabelledBy,
   onOpenTag,
+  onOpenTagInTab,
   onConfirm,
   onError,
 }: {
+  useView: ReturnType<typeof createTagManagerView>;
+  onViewChange: () => void;
+  panelId?: string;
+  tabLabelledBy?: string;
   onOpenTag: (tag: string) => void;
+  onOpenTagInTab?: (tag: string) => void;
   onConfirm: (request: ConfirmRequest) => void;
   onError: (message: string) => void;
 }) {
   const qc = useQueryClient();
+  const owner = useId();
   const tags = useQuery({
     queryKey: queryKeys.tags(),
     queryFn: () => invoke("list_tags"),
@@ -66,12 +75,28 @@ export function TagManager({
     queryKey: queryKeys.tagFavorites(),
     queryFn: () => invoke("tag_favorites"),
   });
-  const [text, setText] = useState("");
-  const [scope, setScope] = useState<Scope>("all");
-  const [sort, setSort] = useState<Sort>("az");
-  const [grouping, setGrouping] = useState<Grouping>("alphabet");
-  const [picked, setPicked] = useState<string[]>([]);
-  const anchor = useRef<string | null>(null);
+  const { text, scope, sort, grouping, picked, anchor } = useView();
+  function updateView(patch: Partial<TagManagerView>) {
+    useView.setState(patch);
+    onViewChange();
+  }
+  const setPicked = (change: React.SetStateAction<string[]>) => {
+    const previous = useView.getState().picked;
+    const next = typeof change === "function" ? change(previous) : change;
+    if (next !== previous) updateView({ picked: next });
+  };
+  const setText = (text: string) => updateView({ text });
+  const setScope = (scope: string) => updateView({ scope });
+  const setSort = (sort: Sort) => updateView({ sort });
+  const setGrouping = (grouping: TagManagerView["grouping"]) => updateView({ grouping });
+  const body = useRef<HTMLDivElement>(null);
+  const tagsRestored = useRef(false);
+  useLayoutEffect(() => {
+    if (body.current && tags.isSuccess && !tagsRestored.current) {
+      body.current.scrollTop = useView.getState().scrollTop;
+      tagsRestored.current = true;
+    }
+  }, [tags.isSuccess, useView]);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [merging, setMerging] = useState<string[] | null>(null);
@@ -164,21 +189,22 @@ export function TagManager({
     [sections],
   );
   useEffect(() => {
+    if (!tags.isSuccess) return;
     setPicked((old) => {
       const kept = old.filter((name) => order.includes(name));
       return kept.length === old.length ? old : kept;
     });
-  }, [order]);
+  }, [order, tags.isSuccess]);
   function pick(event: React.MouseEvent, name: string) {
-    if (event.shiftKey && anchor.current && order.includes(anchor.current)) {
+    if (event.shiftKey && anchor && order.includes(anchor)) {
       const [from, to] = [
-        order.indexOf(anchor.current),
+        order.indexOf(anchor),
         order.indexOf(name),
       ].sort((a, b) => a - b);
       setPicked(order.slice(from, to + 1));
       return;
     }
-    anchor.current = name;
+    updateView({ anchor: name });
     if (event.ctrlKey || event.metaKey)
       setPicked((old) =>
         old.includes(name) ? old.filter((n) => n !== name) : [...old, name],
@@ -296,6 +322,13 @@ export function TagManager({
           disabled: !single,
           run: () => onOpenTag(names[0]),
         },
+        ...(onOpenTagInTab ? [{
+          id: "open-tag-in-tab",
+          label: "新しい一覧タブで開く",
+          icon: "plus" as const,
+          disabled: !single,
+          run: () => onOpenTagInTab(names[0]),
+        }] : []),
       ],
       [
         {
@@ -449,16 +482,16 @@ export function TagManager({
 
   function dragEnd(event: DragEndEvent) {
     const source = event.operation.source?.data as
-      | { kind: "tags"; names: string[] }
-      | { kind: "group"; id: string }
+      | { kind: "tags" | "location"; names?: string[]; owner?: string }
+      | { kind: "group"; id: string; owner: string }
       | undefined;
     const target = event.operation.target?.data as
-      { groupId?: string } | undefined;
-    if (event.canceled || !source || !target?.groupId) return;
+      { groupId?: string; owner?: string } | undefined;
+    if (event.canceled || source?.owner !== owner || target?.owner !== owner || !target.groupId) return;
     const targetGroup = groups.find((g) => g.id === target.groupId);
     if (!targetGroup) return;
-    if (source.kind === "tags") {
-      void assign(targetGroup, source.names);
+    if (source.kind !== "group") {
+      if (source.names) void assign(targetGroup, source.names);
       return;
     }
     if (source.id === targetGroup.id) return;
@@ -470,6 +503,8 @@ export function TagManager({
     ids.splice(to, 0, source.id);
     void attempt(() => invoke("reorder_tag_groups", { ids }));
   }
+
+  useDragDropMonitor({ onDragEnd: dragEnd });
 
   const heading =
     effectiveScope === "all"
@@ -486,8 +521,14 @@ export function TagManager({
     ["favorites", "star", "よく使うタグ", favoriteSet.size],
   ] as const;
   return (
-    <DragDropProvider sensors={organizerSensors} onDragEnd={dragEnd}>
-      <section className="tag-manager" aria-label="すべてのタグ">
+    <>
+      <section
+        className="tag-manager"
+        id={panelId}
+        role={panelId ? "tabpanel" : undefined}
+        aria-label="すべてのタグ"
+        aria-labelledby={tabLabelledBy}
+      >
         <nav className="tag-groups" aria-label="タググループ">
           {fixedRows.map(([value, icon, label, count]) => (
             <button
@@ -516,6 +557,7 @@ export function TagManager({
             <GroupRow
               key={group.id}
               group={group}
+              owner={owner}
               active={effectiveScope === group.id}
               onSelect={() => setScope(group.id)}
               onMenu={(x, y) => setMenu({ kind: "group", group, x, y })}
@@ -615,6 +657,8 @@ export function TagManager({
           )}
           <div
             className="tag-manager-body"
+            ref={body}
+            onScroll={(event) => updateView({ scrollTop: event.currentTarget.scrollTop })}
             onClick={(e) => {
               if (e.target === e.currentTarget) setPicked([]);
             }}
@@ -657,6 +701,7 @@ export function TagManager({
                     <TagRow
                       key={tag.name}
                       tag={tag}
+                      owner={owner}
                       color={colorOf.get(tag.name)}
                       selected={picked.includes(tag.name)}
                       dragNames={
@@ -664,6 +709,7 @@ export function TagManager({
                       }
                       onClick={(e) => pick(e, tag.name)}
                       onOpen={() => onOpenTag(tag.name)}
+                      onOpenInTab={onOpenTagInTab ? () => onOpenTagInTab(tag.name) : undefined}
                       onRename={() => setRenaming(tag.name)}
                       onMenu={(x, y) => {
                         const names = picked.includes(tag.name)
@@ -671,7 +717,7 @@ export function TagManager({
                           : [tag.name];
                         if (!picked.includes(tag.name)) {
                           setPicked([tag.name]);
-                          anchor.current = tag.name;
+                          updateView({ anchor: tag.name });
                         }
                         setMenu({ kind: "tags", names, x, y });
                       }}
@@ -739,6 +785,6 @@ export function TagManager({
           />
         )}
       </section>
-    </DragDropProvider>
+    </>
   );
 }

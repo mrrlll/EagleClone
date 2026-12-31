@@ -43,6 +43,52 @@ fn write(dir: &Path, name: &str, bytes: impl AsRef<[u8]>) {
     std::fs::write(dir.join(name), bytes).unwrap();
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn tracked_document_rejects_replacement_even_with_identical_bytes() -> Result<()> {
+    use catalog::operations::OperationRequest;
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("source");
+    std::fs::create_dir(&source)?;
+    write(&source, "note.txt", "original");
+    let cat = Catalog::open(&dir.path().join("catalog")).await?;
+    cat.register(vec![source.to_string_lossy().into()]).await?;
+    let id = id(&cat, "note.txt").await?;
+    let opened = cat.read_tracked_text(&id, None).await?;
+    let identity = opened.identity.as_deref().unwrap();
+    let saved = cat.write_tracked_text(&id, "saved".into(), Some(opened.revision), Some(identity)).await?;
+    let rename = cat.plan_operation(OperationRequest::Rename { asset_id: id.clone(), filename: "renamed.txt".into() }).await?;
+    cat.execute_operation(&rename.id).await?;
+    assert_eq!(cat.read_tracked_text(&id, Some(identity)).await?.revision, saved);
+    let version = cat.document_backups(&id).await?[0].version.clone();
+    let path = source.join("renamed.txt");
+    let replacement = dir.path().join("replacement.tmp");
+    std::fs::write(&replacement, "saved")?;
+    std::fs::remove_file(&path)?;
+    std::fs::rename(replacement, &path)?;
+    cat.rescan().await?;
+
+    assert_eq!(cat.read_text(&id).await?.revision, saved);
+    let new_identity = cat.reader_file_identity(&id).await?.unwrap();
+    assert!(!cat.reader_identity_matches(&id, Some(identity), Some(&new_identity)).await?);
+    let selection = catalog::selection::Selection::Ids { ids: vec![id.clone()], filter: None };
+    let existing = serde_json::to_string(&(&id, identity))?;
+    assert_eq!(cat.count_new_reader_selection(selection, vec![existing.clone()]).await?, 1);
+    assert_eq!(cat.count_new_dropped_reader_files(vec![path.to_string_lossy().into_owned()], vec![existing]).await?, 1);
+    for error in [
+        cat.read_tracked_text(&id, Some(identity)).await.unwrap_err(),
+        cat.write_tracked_text(&id, "unsaved".into(), Some(saved.clone()), Some(identity)).await.unwrap_err(),
+        cat.write_tracked_text(&id, "force".into(), None, Some(identity)).await.unwrap_err(),
+        cat.restore_tracked_document_backup(&id, &version, &saved, Some(identity)).await.unwrap_err(),
+    ] {
+        assert_eq!(AppError::from(error).code, ErrorCode::SourceReplaced);
+        assert_eq!(std::fs::read_to_string(&path)?, "saved");
+    }
+    std::fs::write(&path, "replacement bytes")?;
+    assert_eq!(AppError::from(cat.read_tracked_text(&id, Some(identity)).await.unwrap_err()).code, ErrorCode::SourceReplaced);
+    Ok(())
+}
+
 #[tokio::test]
 async fn documents_register_and_sheets_follow_the_plugin_switch() -> Result<()> {
     let dir = tempfile::tempdir()?;

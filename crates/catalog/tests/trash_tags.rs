@@ -8,6 +8,7 @@ use catalog::{
 
 fn ids(ids: &[&str]) -> Selection {
     Selection::Ids {
+        filter: None,
         ids: ids.iter().map(|s| s.to_string()).collect(),
     }
 }

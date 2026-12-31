@@ -4,6 +4,8 @@ import { formatClock, formatSpokenDuration } from "../format";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { isUnregistered } from "../externalAsset";
+import { openReaderDefault } from "../tabApi";
 import { invoke } from "../ipc";
 import { Icon } from "../ui/Icon";
 import type { Asset } from "../generated/Asset";
@@ -357,11 +359,12 @@ export function AudioPlayer({
             icon="popout"
             label="音声を外部アプリで開く"
             title="外部アプリで開く"
-            onClick={() =>
-              void invoke("open_asset", { id: asset.id, reveal: false }).catch(
-                (e) => setError(String(e)),
-              )
-            }
+            onClick={() => {
+              const opened = isUnregistered(asset.id)
+                ? openReaderDefault(asset.id)
+                : invoke("open_asset", { id: asset.id, reveal: false });
+              void opened.catch((error) => setError(String(error)));
+            }}
           />
           <IconButton
             icon="close"

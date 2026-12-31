@@ -36,20 +36,64 @@ pub struct TextFile {
     pub revision: String,
     /// Some bytes could not be decoded, so the file is shown read-only.
     pub read_only: bool,
+    // File ID read from the same handle as the document bytes.
+    #[ts(optional = nullable)]
+    pub identity: Option<String>,
 }
 
 impl Catalog {
+    pub(crate) async fn verify_tracked_identity(
+        &self,
+        id: &str,
+        expected: Option<&str>,
+        actual: Option<&str>,
+    ) -> Result<()> {
+        let Some(expected) = expected else { return Ok(()) };
+        ensure!(self.reader_identity_matches(id, Some(expected), actual).await?, AppError::source_replaced());
+        Ok(())
+    }
+
+    pub async fn reader_identity_matches(&self, id: &str, original: Option<&str>, current: Option<&str>) -> Result<bool> {
+        if original == current {
+            return Ok(true);
+        }
+        let (Some(original), Some(current)) = (original, current) else { return Ok(false) };
+        Ok(sqlx::query_scalar(
+            "WITH RECURSIVE original(identity) AS (
+                SELECT ? UNION
+                SELECT m.new_identity FROM verified_file_moves m
+                JOIN original o ON m.old_identity=o.identity WHERE m.asset_id=?
+             ) SELECT EXISTS(SELECT 1 FROM original WHERE identity=?)",
+        )
+        .bind(original).bind(id).bind(current)
+        .fetch_one(&self.db).await?)
+    }
+
     pub async fn read_text(&self, id: &str) -> Result<TextFile> {
-        let path = {
-            let _guard = self.mutation_gate.read().await;
-            self.validated_view_source(id).await?
-        };
+        self.read_tracked_text(id, None).await
+    }
+
+    pub async fn read_tracked_text(&self, id: &str, expected: Option<&str>) -> Result<TextFile> {
+        let guard = self.mutation_gate.read().await;
+        let path = self.validated_view_source(id).await?;
         ensure!(
             documents::is_text(&path) || is_svg(&path),
             "テキストファイルではありません"
         );
         // Shared for writing, so an editor elsewhere can keep saving.
         let mut file = std::fs::File::open(&path)?;
+        let external = crate::external::is_external_id(id);
+        let identity = if external {
+            None
+        } else {
+            let actual = crate::storage::identity_file(&file);
+            let registered: Option<String> = sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
+                .bind(id).fetch_one(&self.db).await?;
+            ensure!(registered.is_none() || registered == actual, AppError::source_replaced());
+            self.verify_tracked_identity(id, expected, actual.as_deref()).await?;
+            actual
+        };
+        drop(guard);
         let metadata = file.metadata()?;
         ensure!(
             metadata.len() <= MAX_TEXT,
@@ -69,12 +113,17 @@ impl Catalog {
             encoding: decoded.layout.encoding,
             crlf: decoded.layout.crlf,
             revision,
-            read_only: decoded.lossy || crate::external::is_external_id(id),
+            identity,
+            read_only: decoded.lossy || external,
         })
     }
     /// Saves `text` over the file. `base` is the revision the editor loaded;
     /// `None` overwrites whatever is on disk (after the user chose to).
     pub async fn write_text(&self, id: &str, text: String, base: Option<String>) -> Result<String> {
+        self.write_tracked_text(id, text, base, None).await
+    }
+
+    pub async fn write_tracked_text(&self, id: &str, text: String, base: Option<String>, identity: Option<&str>) -> Result<String> {
         let path = {
             let _guard = self.mutation_gate.read().await;
             self.validated_source(id).await?
@@ -83,7 +132,7 @@ impl Catalog {
             documents::is_text(&path) || is_svg(&path),
             "テキストファイルではありません"
         );
-        self.write_original(id, &path, base.as_deref(), move |current| {
+        self.write_tracked_original(id, &path, identity, base.as_deref(), move |current| {
             let decoded = documents::decode(current);
             ensure!(!decoded.lossy, "文字コードを判定できないため保存できません");
             documents::encode(&text, decoded.layout)
@@ -103,6 +152,16 @@ impl Catalog {
         version: &str,
         base: &str,
     ) -> Result<String> {
+        self.restore_tracked_document_backup(id, version, base, None).await
+    }
+
+    pub async fn restore_tracked_document_backup(
+        &self,
+        id: &str,
+        version: &str,
+        base: &str,
+        identity: Option<&str>,
+    ) -> Result<String> {
         let path = {
             let _guard = self.mutation_gate.read().await;
             self.validated_source(id).await?
@@ -119,37 +178,37 @@ impl Catalog {
             tokio::task::spawn_blocking(move || text_backups::read(&folder, &id, &version))
                 .await??
         };
-        self.write_original(id, &path, Some(base), |_| Ok(bytes))
+        self.write_tracked_original(id, &path, identity, Some(base), |_| Ok(bytes))
             .await
     }
 
-    pub(crate) async fn write_original(
+    pub(crate) async fn write_tracked_original(
         &self,
         id: &str,
         path: &Path,
+        original_identity: Option<&str>,
         base: Option<&str>,
         encode: impl FnOnce(&[u8]) -> Result<Vec<u8>> + Send + 'static,
     ) -> Result<String> {
         // The revision of our own write, taken before anything else can touch
         // the file: another app saving during the reindex below must still be
         // seen as a change by the next save.
-        let revision = {
+        let (revision, indexed_path) = {
             let _guard = self.mutation_gate.read().await;
             let _backup_guard = text_backups::GATE.lock().await;
-            ensure!(
-                self.validated_source(id).await? == path,
-                "登録先の場所が変更されています"
-            );
+            let current_path = self.validated_source(id).await?;
+            ensure!(original_identity.is_some() || current_path == path, "登録先の場所が変更されています");
             let identity: Option<String> =
                 sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
                     .bind(id)
                     .fetch_one(&self.db)
                     .await?;
+            self.verify_tracked_identity(id, original_identity, identity.as_deref()).await?;
             let backups = self.directory.join("backups").join("documents");
             let id = id.to_owned();
-            let target = path.to_path_buf();
+            let target = current_path.clone();
             let expected = base.map(str::to_string);
-            tokio::task::spawn_blocking(move || -> Result<String> {
+            let revision = tokio::task::spawn_blocking(move || -> Result<String> {
                 let mut options = std::fs::OpenOptions::new();
                 options.read(true).write(true);
                 #[cfg(windows)]
@@ -165,7 +224,7 @@ impl Catalog {
                     identity.is_none_or(
                         |key| crate::storage::identity_file(&file).as_deref() == Some(&key)
                     ),
-                    "登録したファイルとFile IDが異なります。再走査してください"
+                    AppError::source_replaced()
                 );
                 let mut previous = vec![];
                 file.read_to_end(&mut previous)?;
@@ -197,13 +256,14 @@ impl Catalog {
                 }
                 Ok(documents::edit_revision(&bytes))
             })
-            .await??
+            .await??;
+            (revision, current_path)
         };
         // Size, thumbnail and modified time follow the new content. The file is
         // saved either way: when the next save lands while the thumbnail is
         // drawn, that render gives up and the next index (or the watcher)
         // draws it again.
-        let _ = self.index(path.to_path_buf(), true).await;
+        let _ = self.index(indexed_path, true).await;
         Ok(revision)
     }
 }

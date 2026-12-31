@@ -18,6 +18,7 @@ const codes = new Set<ErrorCode>([
   "corrupt_data",
   "cancelled",
   "conflict",
+  "source_replaced",
   "operation_failed",
 ]);
 

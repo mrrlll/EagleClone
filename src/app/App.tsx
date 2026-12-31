@@ -1,21 +1,24 @@
 import { registerExitReader } from "./exitSave";
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen } from "../keyboard";
+import { copyText } from "../clipboard";
 import { jobsQuery } from "./Jobs";
 import {
   Fragment,
   useState,
   useRef,
   useEffect,
+  useLayoutEffect,
   useEffectEvent,
   useMemo,
   useCallback,
+  type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { tauriEvents } from "../events";
 import { useTauriEvent } from "../useTauriEvent";
 import { useOperationPlanner } from "../useOperationPlanner";
-import { open } from "@tauri-apps/plugin-dialog";
+import { ask, open } from "@tauri-apps/plugin-dialog";
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { invoke } from "../ipc";
 import {
@@ -57,13 +60,33 @@ import { ExternalViewer, useExternalOpens } from "./ExternalViewer";
 import { isUnregistered } from "../externalAsset";
 import { TrashMenu } from "./TrashMenu";
 import { ReaderPane } from "./ReaderPane";
+import { useReaderFocusRestore } from "./readerFocus";
+import { ReaderTabBar } from "./ReaderTabBar";
+import {
+  readerMenuOpen,
+  readerTabShortcut,
+  type ReaderOrigin,
+  type ReaderTab,
+} from "./readerTabs";
+import { hasReaderTabs } from "./readerSettingsTransition";
+import { useReaderTabs } from "./useReaderTabs";
+import {
+  countNewReaderSelection, moveReaderToWindow,
+  openReaderDefault,
+  releaseReaderFile,
+  resolveReaderSelectionPage,
+  restoreReaderFile,
+  tabAssetIndex,
+  tabFileLocation,
+} from "../tabApi";
+import { plainPath } from "../paths";
 import { fileTarget, menuPoint } from "./contextTargets";
 import { paletteActions } from "./paletteActions";
 import { followFolderRename } from "../explorer/followFolderRename";
 import { useSmartFolderDialog } from "../smart/dialogStore";
 import { supportedExtensions } from "./supportedExtensions";
 import { readerKind } from "./readers";
-import type { ReaderHandle } from "../viewer/ReaderHandle";
+import { prepareReaderClose, type ReaderHandle } from "../viewer/ReaderHandle";
 import {
   pluginExtensions,
   pluginViewer,
@@ -75,12 +98,15 @@ import { loadSettings, useSettings } from "../settings/settingsStore";
 import { PluginToolbar } from "../plugins/PluginPanel";
 import { usePluginBridge } from "./usePluginBridge";
 import { useDismissMenus } from "./useDismissMenus";
-import { locationTitle } from "./useLibraryLocation";
+import { home, locationTitle, type LibraryLocation } from "./useLibraryLocation";
 import { ExplorerPane } from "../explorer/ExplorerPane";
 import { useCreateExplorerFolder } from "../explorer/useCreateExplorerFolder";
 import { useExternalFileDrop } from "../explorer/useExternalFileDrop";
 import { useFileClipboard, type ClipboardSource } from "../explorer/useFileClipboard";
 import {
+  flushExplorerTabs,
+  getExplorerInteraction,
+  noteExplorerInteraction,
   useExplorerStore,
   type ExplorerPaneId,
 } from "../explorer/explorerStore";
@@ -89,6 +115,7 @@ import {
   type ExplorerPaneModel,
 } from "../explorer/useExplorerPane";
 import type { Asset } from "../generated/Asset";
+import type { Selection } from "../generated/Selection";
 import type { OperationPlan } from "../generated/OperationPlan";
 import { RenameHost } from "../rename/RenameHost";
 import "./paneLayout.css";
@@ -104,6 +131,49 @@ const selectJobDisplay = (
     failure_count,
   }));
 const emptyAssets: Asset[] = [];
+const recentReaderOrders = new WeakMap<ReaderOrigin, Promise<ReaderOrigin>>();
+
+function snapshotReaderOrigin(origin: ReaderOrigin): Promise<ReaderOrigin> {
+  if (origin.request.sort !== "used" || origin.order) return Promise.resolve(origin);
+  let pending = recentReaderOrders.get(origin);
+  if (!pending) {
+    pending = (async () => {
+      const order: string[] = [];
+      let offset = 0;
+      for (;;) {
+        const page = await invoke("search_assets", { request: { ...origin.request, offset } });
+        order.push(...page.items.filter((asset) =>
+          !asset.missing && asset.kind !== "audio" && !isUnregistered(asset.id)).map((asset) => asset.id));
+        offset += page.items.length;
+        if (offset >= page.total || !page.items.length) return { ...origin, order };
+      }
+    })().catch((error) => {
+      recentReaderOrders.delete(origin);
+      throw error;
+    });
+    recentReaderOrders.set(origin, pending);
+  }
+  return pending;
+}
+
+async function withReaderFile<T>(tab: ReaderTab, action: (asset: Asset) => Promise<T>) {
+  const owner = "tab-menu-" + crypto.randomUUID();
+  const asset = await restoreReaderFile(tab.fileId, owner, tab.identity);
+  try {
+    return await action(asset);
+  } finally {
+    if (isUnregistered(asset.id))
+      await releaseReaderFile(asset.id, owner).catch(() => {});
+  }
+}
+
+function ReaderTabPanel({ active, children }: { active: boolean; children: ReactNode }) {
+  const displayed = useRef(false);
+  useLayoutEffect(() => {
+    if (active) displayed.current = true;
+  }, [active]);
+  return active || displayed.current ? children : null;
+}
 
 export function App() {
   useDismissMenus();
@@ -133,11 +203,18 @@ export function App() {
     }
     previousExternal.current = ids;
   }, [externalQueue]);
-  async function openRecent(asset: Asset, separate = false) {
+  async function openRecent(asset: Asset, separate = false, newTab = false) {
     try {
       const opened = await invoke("reopen_external", { id: asset.id, separate });
       if (separate) await invoke("open_viewer_window", { assetId: opened.id });
-      else setExternalQueue((queue) => [...queue, opened]);
+      else if (newTab && hasReaderTabs(useSettings.getState().saved)) {
+        try {
+          await reader.add(async () => [{ asset: opened }]);
+        } finally {
+          if (isUnregistered(opened.id))
+            void invoke("release_external_view", { id: opened.id }).catch(() => {});
+        }
+      } else setExternalQueue((queue) => [...queue, opened]);
       void qc.invalidateQueries();
     } catch (error) {
       setError(String(error));
@@ -223,7 +300,6 @@ export function App() {
     filterBarOpen,
     setFilterBarOpen,
     scope,
-    request,
     preferences,
     random,
     imports,
@@ -248,8 +324,7 @@ export function App() {
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
   function showView(view: typeof libraryView) {
-    closePreviewForNavigation();
-    library.showView(view);
+    closePreviewForNavigation(() => library.showView(view));
   }
   // Moving selection within the explorer leaves the open reader in place.
   const [preview, setPreview] = useState<Asset | null>(null);
@@ -273,13 +348,48 @@ export function App() {
     setOverlay(null);
   }, []);
   const readerHandle = useRef<ReaderHandle>(null);
+  const legacyBusy = useRef(false);
+  const [legacySaving, setLegacySaving] = useState(false);
+  const { capture: captureReaderFocus, discard: discardReaderFocus, restoreAfterRender } = useReaderFocusRestore();
   useEffect(() => registerExitReader(readerHandle), []);
+  useEffect(() => registerExitReader({ current: { flush: flushExplorerTabs } }), []);
   const openingViewer = useRef(false);
   const [savingPaneLayout, setSavingPaneLayout] = useState(false);
-  const { paneLayout, explorerPosition } = useSettings((state) => state.saved);
+  const settings = useSettings((state) => state.saved);
+  const { paneLayout, explorerPosition } = settings;
+  const tabsEnabled = hasReaderTabs(settings);
+  const reader = useReaderTabs(tabsEnabled, {
+    file: preview ? { asset: preview, origin: previewPane ? originFor(previewPane) : undefined } : null,
+    handle: readerHandle,
+    busy: legacyBusy,
+    clear: closePreview,
+  }, snapshotReaderOrigin, captureReaderFocus);
+  useLayoutEffect(() => {
+    if (!legacySaving && !reader.busy) restoreAfterRender();
+  }, [legacySaving, reader.busy, restoreAfterRender]);
+  const [readerMenu, setReaderMenu] = useState<{ tab: ReaderTab; x: number; y: number } | null>(null);
+  const closeReaderMenu = useCallback(() => setReaderMenu(null), []);
+  const [readerLocation, setReaderLocation] = useState<{ key: string; allowed: boolean } | null>(null);
+  const lastTabSide = useRef<"reader" | ExplorerPaneId>(activePaneId);
+  const tabVisible = !preview && reader.expanded && !!reader.active && (tabsEnabled || reader.retained);
+  const readerPanels = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panels = readerPanels.current;
+    if (!panels || !tabVisible) return;
+    const measure = () => {
+      const { width, height } = panels.getBoundingClientRect();
+      if (!width || !height) return;
+      panels.style.setProperty("--reader-panel-width", `${width}px`);
+      panels.style.setProperty("--reader-panel-height", `${height}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panels);
+    return () => observer.disconnect();
+  }, [tabVisible]);
   const [annotationTarget, setAnnotationTarget] =
     useState<AnnotationTarget | null>(null);
-  const activePreview = overlay ?? preview;
+  const activePreview = overlay ?? (tabVisible ? reader.active?.asset : preview);
   const annotationJump =
     activePreview?.id === annotationTarget?.assetId ? annotationTarget : null;
   const audio = useAudioQueue(explorers, items);
@@ -289,17 +399,50 @@ export function App() {
     preview && annotationTarget?.assetId !== preview.id
       ? pluginViewer(plugins, preview)
       : null;
-  const inlinePreview = preview;
-  const splitView = !!inlinePreview && paneLayout === "four";
+  const inlinePreview = tabVisible ? reader.active?.asset ?? null : preview;
+  const splitView = (!!inlinePreview || tabVisible) && paneLayout === "four";
   const newFolderAction = useCreateExplorerFolder(!!inlinePreview && !splitView);
-  function closePreviewForNavigation() {
+  async function withLegacySave(action: () => void | Promise<void>) {
+    if (legacyBusy.current || reader.busy) return;
+    captureReaderFocus();
+    legacyBusy.current = true;
+    setLegacySaving(true);
+    try {
+      if (await prepareReaderClose([readerHandle.current])) {
+        await action();
+        discardReaderFocus();
+      }
+    } catch (error) {
+      setError(String(error));
+    } finally {
+      legacyBusy.current = false;
+      setLegacySaving(false);
+    }
+  }
+  function closePreviewForNavigation(after?: () => void) {
+    if (tabVisible && !tabsEnabled && !splitView) {
+      if (reader.active) void reader.close([reader.active.key], async () => {
+        closeOverlay();
+        after?.();
+      });
+      return;
+    }
+    if (!splitView && preview) {
+      void withLegacySave(() => {
+        closeOverlay();
+        closePreview();
+        after?.();
+      });
+      return;
+    }
     closeOverlay();
-    if (!splitView) closePreview();
+    after?.();
   }
   const focusList = () =>
     explorers[useExplorerStore.getState().activePaneId].focusList();
-  function focusPane(id: ExplorerPaneId) {
+  function focusPane(id: ExplorerPaneId, interaction?: number) {
     requestAnimationFrame(() => {
+      if (interaction !== undefined && interaction !== getExplorerInteraction()) return;
       const pane = explorers[id];
       const canvas = pane.canvas.current?.element();
       const element = canvas?.getClientRects().length
@@ -309,7 +452,7 @@ export function App() {
     });
   }
   const lastScope = useRef({ id: activePaneId, scope });
-  const resetPreviewForScope = useEffectEvent(closePreviewForNavigation);
+  const resetPreviewForScope = useEffectEvent(() => closePreviewForNavigation());
   useEffect(() => {
     setContext(null);
     if (
@@ -334,35 +477,37 @@ export function App() {
     }
   }
   function closeReader() {
-    const close = () => {
-      closePreview();
-      if (splitView) focusList();
-    };
-    const handle = readerHandle.current;
-    if (!handle) {
-      close();
+    if (tabVisible && reader.active) {
+      if (reader.busy) return;
+      const focusExplorer = () => {
+        focusList();
+        lastTabSide.current = useExplorerStore.getState().activePaneId;
+      };
+      if (tabsEnabled) {
+        reader.collapse();
+        focusExplorer();
+      } else void reader.close([reader.active.key]).then((closed) => {
+        if (closed && document.activeElement === document.body) focusExplorer();
+      });
       return;
     }
-    void Promise.resolve(handle.flush())
-      .then((ok) => {
-        if (ok && readerHandle.current === handle) close();
-      })
-      .catch((error) => setError(String(error)));
+    void withLegacySave(() => {
+      closePreview();
+      const focused = document.activeElement;
+      if (splitView && (focused === document.body || focused?.closest(".legacy-reader-dock"))) focusList();
+    });
+  }
+  async function moveTab(tab: ReaderTab) {
+    await reader.close([tab.key], () => withReaderFile(tab, (asset) => moveReaderToWindow(asset.id)));
   }
   async function popoutReader(asset: Asset) {
-    if (openingViewer.current) return;
+    if (openingViewer.current || legacyBusy.current || reader.busy) return;
     openingViewer.current = true;
-    const handle = readerHandle.current;
     try {
-      if (handle && !(await handle.flush())) return;
-      await invoke("open_viewer_window", { assetId: asset.id });
-      setPreview((current) =>
-        current?.id === asset.id && readerHandle.current === handle
-          ? null
-          : current,
-      );
-    } catch (error) {
-      setError(String(error));
+      await withLegacySave(async () => {
+        await invoke("open_viewer_window", { assetId: asset.id });
+        closePreview();
+      });
     } finally {
       openingViewer.current = false;
     }
@@ -370,14 +515,91 @@ export function App() {
   const readerActions = {
     onTogglePaneLayout: () => void togglePaneLayout(),
     savingPaneLayout,
+    keepTab: tabVisible && tabsEnabled,
+    moveToWindow: tabVisible,
     onPopoutReader:
-      inlinePreview && !viewer && readerKind(inlinePreview)
+      tabVisible && reader.active && readerKind(inlinePreview)
+        ? () => void moveTab(reader.active!)
+        : inlinePreview && !viewer && readerKind(inlinePreview)
         ? () => void popoutReader(inlinePreview)
         : undefined,
   };
+  const menuTab = readerMenu?.tab;
+  useEffect(() => {
+    if (!menuTab) return;
+    let current = true;
+    const update = (allowed: boolean) => {
+      if (current) setReaderLocation({ key: menuTab.key, allowed });
+    };
+    void withReaderFile(menuTab, (asset) => tabFileLocation(asset.id))
+      .then((location) => update(!!location), () => update(false));
+    return () => { current = false; };
+  }, [menuTab]);
+  function openReaderMenu(event: React.MouseEvent | React.KeyboardEvent, tab: ReaderTab) {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setReaderLocation(null);
+    setContext(null);
+    setExternalMenu(null);
+    setReaderMenu({
+      tab,
+      x: "clientX" in event ? event.clientX : rect.left,
+      y: "clientY" in event ? event.clientY : rect.bottom,
+    });
+  }
+  const lastReaderFocus = useRef<Element | null>(null);
+  function rememberTabSide(target: EventTarget | null, focus = false) {
+    if (!(target instanceof Element)) return;
+    if (target.closest(".reader-tab-dock, .inline-reader-pane")) {
+      if (!focus || lastReaderFocus.current !== target) noteExplorerInteraction();
+      if (focus) lastReaderFocus.current = target;
+      lastTabSide.current = "reader";
+      return;
+    }
+    if (focus) lastReaderFocus.current = null;
+    for (const { id } of useExplorerStore.getState().panes) {
+      if (explorers[id].root.current?.contains(target)) {
+        lastTabSide.current = id;
+        return;
+      }
+    }
+    if (target.closest(".sidebar, .filter-bar, .library-header"))
+      lastTabSide.current = useExplorerStore.getState().activePaneId;
+  }
+  const handleTabKey = useEffectEvent((event: KeyboardEvent) => {
+    if (dragActive.current || reader.busy || isDialogOpen() || readerMenuOpen(document)) return;
+    if (tabsEnabled && tabVisible && event.key === "Escape" && !event.defaultPrevented &&
+      !event.isComposing && event.keyCode !== 229 && !event.repeat &&
+      event.target instanceof Element && event.target.closest(".reader-tab-bar")) {
+      event.preventDefault();
+      closeReader();
+      return;
+    }
+    const action = readerTabShortcut(event);
+    if (!action) return;
+    const side = lastTabSide.current;
+    if (side === "reader" && tabsEnabled) {
+      if (!reader.active) return;
+      noteExplorerInteraction();
+      event.preventDefault();
+      if (action === "close") void reader.close([reader.active.key]);
+      else reader.cycle(action);
+      return;
+    }
+    if (side === "reader" || !settings.general.explorerTabs) return;
+    const store = useExplorerStore.getState();
+    const pane = store.panes.some(({ id }) => id === side) ? side : store.activePaneId;
+    event.preventDefault();
+    if (action === "close") void explorers[pane].closeActiveTab();
+    else explorers[pane].cycleTab(action);
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", handleTabKey);
+    return () => window.removeEventListener("keydown", handleTabKey);
+  }, []);
   function openFolder(path: string, recursive?: boolean) {
-    closePreviewForNavigation();
-    explorer.openFolder(path, recursive);
+    closePreviewForNavigation(() => explorer.openFolder(path, recursive));
   }
   const [busy, setBusy] = useState(false);
   const [dropMessage, setDropMessage] = useState("");
@@ -403,6 +625,62 @@ export function App() {
       })
       .catch(() => {});
   }
+  function originFor(pane: ExplorerPaneModel): ReaderOrigin {
+    return { paneId: pane.id, request: { ...pane.request, offset: 0 } };
+  }
+  const recordReaderDisplay = useEffectEvent((asset: Asset, origin?: ReaderOrigin) => {
+    if (!isUnregistered(asset.id)) markOpened(asset, origin ? explorers[origin.paneId] : explorer);
+  });
+  const displayedReaderTab = tabVisible ? reader.active : undefined;
+  const displayedReaderId = displayedReaderTab?.asset?.id;
+  useEffect(() => {
+    if (displayedReaderTab?.asset) recordReaderDisplay(displayedReaderTab.asset, displayedReaderTab.origin);
+  }, [displayedReaderTab?.key, displayedReaderId]);
+  function confirmReaderBatch(count: number) {
+    return ask(`${count.toLocaleString()} 件のファイルを新しいタブで開きます。`, {
+      title: "新しいファイルタブを開く",
+      kind: "warning",
+      okLabel: "開く",
+      cancelLabel: "キャンセル",
+    });
+  }
+  function openInReaderTab(asset: Asset, pane = explorer) {
+    if (asset.missing) return;
+    if (isUnregistered(asset.id)) {
+      void openRecent(asset, false, true);
+      return;
+    }
+    return reader.add(async () => [{ asset, origin: originFor(pane) }]);
+  }
+  async function openSelectionInTabs(target: Selection, origin = originFor(explorer)) {
+    await reader.add(
+      async () => {
+        const files = [];
+        const limit = 256;
+        for (let offset = 0; ; offset += limit) {
+          const page = await resolveReaderSelectionPage(target, offset, limit);
+          files.push(...page.map((asset) => ({ asset, origin, identity: asset.identity })));
+          if (page.length < limit) return files;
+        }
+      },
+      { confirm: confirmReaderBatch, countNew: (ids) => countNewReaderSelection(target, ids) },
+    );
+  }
+  function openLocationInTab(location: LibraryLocation) {
+    const pane = explorers[useExplorerStore.getState().activePaneId];
+    closePreviewForNavigation(() => pane.openTab(location));
+  }
+  const receiveExternalTab = useEffectEvent(async (asset: Asset) => {
+    await reader.add(async () => [{ asset }], { replace: true });
+    setExternalQueue((queue) => queue.filter((item) => item !== asset));
+  });
+  const attemptedExternal = useRef<Asset | null>(null);
+  const nextExternal = externalQueue[0];
+  useEffect(() => {
+    if (!tabsEnabled || reader.busy || !nextExternal || nextExternal === attemptedExternal.current) return;
+    attemptedExternal.current = nextExternal;
+    void receiveExternalTab(nextExternal);
+  }, [tabsEnabled, reader.busy, nextExternal]);
   // Status messages ("3 件をゴミ箱に移動しました") clear themselves.
   useEffect(() => {
     if (!dropMessage) return;
@@ -417,11 +695,7 @@ export function App() {
     if (folder) return { folder };
     return pane.hasSelection && !pane.pendingSelection ? { selection: pane.selection } : null;
   }
-  const summary = useQuery({
-    queryKey: queryKeys.selectionSummary(selection),
-    queryFn: () => invoke("selection_summary", { selection }),
-    enabled: hasSelection && !pendingSelection,
-  });
+  const summary = explorer.selectionSummary;
   useEffect(() => {
     if (preferenceError) setError(preferenceError);
     if (summary.error) setError(String(summary.error));
@@ -436,18 +710,18 @@ export function App() {
     notify,
     previewAsset,
     setError,
-    closeViewer: () => setPreview(null),
+    closeViewer: closeReader,
   });
-  const selectedCount =
-    hasSelection && !pendingSelection ? (summary.data?.count ?? 0) : 0;
+  const selectedCount = summary.data?.count ?? 0;
+  const operationCount = hasSelection && !pendingSelection ? selectedCount : 0;
   const drag = useLibraryDrag({
     explorers,
-    selectedCount,
     dragActive,
     prepareDrop,
     setDropMessage,
     closePreviewForNavigation,
     focusPane,
+    onReaderTabDrop: tabsEnabled ? openSelectionInTabs : undefined,
   });
   const single = useQuery({
     queryKey: queryKeys.singleAsset(summary.data?.first_id),
@@ -486,8 +760,8 @@ export function App() {
       setExternalMenu({ asset, ...menuPoint(event) });
       return;
     }
-    const target = fileTarget(event, asset, index, pane, selectedCount);
-    if (target) setContext(target);
+    const target = fileTarget(event, asset, index, pane);
+    setContext(target?.kind === "file" ? { ...target, readerOrigin: originFor(pane) } : null);
   }
   function folderContext(
     event: React.MouseEvent,
@@ -514,23 +788,48 @@ export function App() {
       void openRecent(asset);
       return;
     }
-    setPreviewEdge(null);
-    markOpened(asset, pane);
     if (asset.kind === "audio") {
+      markOpened(asset, pane);
       closeOverlay();
       audio.play(asset, pane);
       return;
     }
-    setPreviewOwner({ id: pane.id, selectionStore: pane.selectionStore });
-    setAnnotationTarget(annotation ?? null);
+    const owner = { id: pane.id, selectionStore: pane.selectionStore };
+    const showLegacy = () => {
+      setPreviewEdge(null);
+      markOpened(asset, pane);
+      setAnnotationTarget(annotation ?? null);
+      setOverlay(null);
+      setPreviewOwner(owner);
+      setPreview(asset);
+    };
     if (
       readerKind(asset) ||
       (!annotation && pluginViewer(plugins, asset)) ||
       useSettings.getState().saved.preview.mediaDisplay === "viewer"
     ) {
-      setOverlay(null);
-      setPreview(asset);
-    } else setOverlay(asset);
+      if (tabsEnabled) {
+        void reader.add(async () => [{ asset, origin: originFor(pane) }], { replace: true })
+          .then((accepted) => {
+            if (!accepted) return;
+            setPreviewEdge(null);
+            setOverlay(null);
+            setAnnotationTarget(annotation ?? null);
+          });
+      } else if (reader.retained && reader.active) {
+        void reader.close([reader.active.key], async () => showLegacy());
+      } else if (preview && preview.id !== asset.id) {
+        void withLegacySave(showLegacy);
+      } else {
+        if (!legacyBusy.current && !reader.busy) showLegacy();
+      }
+    } else {
+      setPreviewEdge(null);
+      markOpened(asset, pane);
+      setAnnotationTarget(annotation ?? null);
+      setPreviewOwner(owner);
+      setOverlay(asset);
+    }
   }
   const jobData = useQuery({
     ...jobsQuery,
@@ -587,6 +886,7 @@ export function App() {
         planningExternalDrop.current = false;
       }
     },
+    tabsEnabled ? (paths: string[]) => reader.add(async () => [], { paths, confirm: confirmReaderBatch }) : undefined,
   );
   const previewItems = previewPane?.items ?? emptyAssets;
   useEffect(() => {
@@ -642,9 +942,7 @@ export function App() {
       return;
     }
     const multiple =
-      pane.id === activePaneId
-        ? selectedCount > 1
-        : pane.selection.kind === "query" || pane.selection.ids.length > 1;
+      (pane.selectionSummary.data?.count ?? 0) > 1;
     if (multiple) pane.setSelected(asset);
     else pane.selectAsset(asset, index);
     showPreview(asset, undefined, pane);
@@ -688,6 +986,58 @@ export function App() {
       previewEdge === null &&
       previewIndex >= 0 &&
       nextPreviewIndex(previewIndex, 1) < previewTotal,
+  };
+  const activeTabFile = reader.active?.asset;
+  const tabOrigin = reader.active?.origin;
+  const tabPosition = useQuery({
+    queryKey: ["readerTabPosition", tabOrigin?.request, activeTabFile?.id],
+    queryFn: async () => {
+      if (!tabOrigin || !activeTabFile) return null;
+      const [index, page] = await Promise.all([
+        tabAssetIndex(tabOrigin.request, activeTabFile.id),
+        invoke("search_assets", { request: tabOrigin.request }),
+      ]);
+      return index === null ? null : { index, total: page.total };
+    },
+    enabled: tabVisible && !!tabOrigin && !tabOrigin.order && !!activeTabFile && !isUnregistered(activeTabFile.id),
+  });
+  const stableIndex = activeTabFile && tabOrigin?.order?.indexOf(activeTabFile.id);
+  const navigationPosition = tabOrigin?.order && typeof stableIndex === "number"
+    ? { index: stableIndex, total: tabOrigin.order.length }
+    : tabPosition.data;
+  const tabNavigation = {
+    onNavigate: (delta: number) => {
+      if (!tabOrigin || !navigationPosition || navigationPosition.index < 0) return;
+      const { index, total } = navigationPosition;
+      void reader.add(async () => {
+        let offset = index + delta;
+        while (offset >= 0 && offset < total) {
+          if (tabOrigin.order) {
+            const id = tabOrigin.order[offset];
+            const asset = await invoke("get_asset", { id }).catch(() => null);
+            if (asset && !asset.missing) return [{ asset, origin: tabOrigin }];
+            offset += delta;
+            continue;
+          }
+          const start = delta > 0 ? offset : Math.max(0, offset - 63);
+          const { items } = await invoke("search_assets", {
+            request: { ...tabOrigin.request, offset: start },
+            knownTotal: total,
+          });
+          const candidates = delta > 0 ? items : items.slice(0, offset - start + 1).reverse();
+          const asset = candidates.find((item) => item.kind !== "audio" && !item.missing);
+          if (asset) return [{ asset, origin: tabOrigin }];
+          if (delta > 0 && items.length === 0) break;
+          offset = delta > 0 ? start + items.length : start - 1;
+        }
+        return [];
+      }, { replace: true, followOrigin: true }).then((accepted) => {
+        if (accepted) setAnnotationTarget(null);
+      });
+    },
+    canPrevious: !!navigationPosition && navigationPosition.index > 0,
+    canNext: !!navigationPosition && navigationPosition.index >= 0 &&
+      navigationPosition.index + 1 < navigationPosition.total,
   };
   const trashAction = useTrashActions({
     qc,
@@ -744,7 +1094,7 @@ export function App() {
     focusSearch,
     undo: () => undoLibrary(),
     rate,
-    onSelectAll: () => selectionStore.getState().all(scope, request),
+    onSelectAll: explorer.selectAll,
     getPickedFolder: () => useFolderPick.getState().path,
     createFolder: () => runMenuAction(newFolderAction(explorer), setError),
     fileClipboard: (action) =>
@@ -755,7 +1105,7 @@ export function App() {
     canvasElement: () => explorer.canvas.current?.element() ?? null,
     random,
     reshuffle,
-    selectedCount,
+    selectedCount: operationCount,
     hasSelection,
     pendingSelection,
     inTrash,
@@ -817,6 +1167,13 @@ export function App() {
     >
       <div
         className="app"
+        onPointerDownCapture={(event) => rememberTabSide(event.target)}
+        onFocusCapture={(event) => rememberTabSide(event.target, true)}
+        onKeyDownCapture={(event) => {
+          if (event.target instanceof Element &&
+            event.target.closest(".reader-tab-dock, .inline-reader-pane"))
+            noteExplorerInteraction();
+        }}
         data-inspector={inspectorVisible ? "open" : "closed"}
         data-inspector-drawer={compactInspector || undefined}
         style={
@@ -826,7 +1183,7 @@ export function App() {
           } as React.CSSProperties
         }
       >
-        <Sidebar
+          <Sidebar
           clipboardCapture={clipboardCapture}
           screenshotCapture={screenshotCapture}
           onOpenPalette={openPalette}
@@ -834,14 +1191,14 @@ export function App() {
           roots={sources.data ?? []}
           busy={busy}
           selection={selection}
-          selectedCount={selectedCount}
+          selectedCount={operationCount}
           onShowView={showView}
           onTrashContextMenu={(event) => {
             event.preventDefault();
             setTrashMenu({ x: event.clientX, y: event.clientY });
           }}
           onOpenFolder={openFolder}
-          onOpenCollection={library.openCollection}
+          onOpenCollection={(value) => closePreviewForNavigation(() => library.openCollection(value))}
           onAddFolder={() => void choose(true)}
           onRescan={() => void rescan()}
           onFolderContext={folderContext}
@@ -853,7 +1210,8 @@ export function App() {
             })
           }
           onDuplicates={setDuplicates}
-          onInteract={closePreviewForNavigation}
+          onInteract={closeOverlay}
+          openLocationInTab={settings.general.explorerTabs ? openLocationInTab : undefined}
           onFocusList={() =>
             explorers[useExplorerStore.getState().activePaneId].focusList({
               preventScroll: true,
@@ -919,7 +1277,7 @@ export function App() {
             }
             onSearchText={setText}
             onRegisterFiles={() => void choose(false)}
-            onSelectAll={() => selectionStore.getState().all(scope, request)}
+            onSelectAll={explorer.selectAll}
             onFindDuplicates={() =>
               void whileBusy(() => invoke("find_duplicates"))
             }
@@ -935,6 +1293,68 @@ export function App() {
                 useSmartFolderDialog.getState().open({ initial: advanced })
               }
             />
+          )}
+          {(tabsEnabled || reader.retained) && (
+            <div className="reader-tab-dock" data-expanded={tabVisible || undefined}>
+              {tabsEnabled && (
+                <ReaderTabBar
+                  state={reader.state}
+                  expanded={tabVisible}
+                  busy={reader.busy}
+                  onActivate={reader.activate}
+                  onClose={(key) => void reader.close([key])}
+                  onReorder={reader.reorder}
+                  onMenu={openReaderMenu}
+                />
+              )}
+              {tabsEnabled && reader.loadError && (
+                <div className="reader-tab-status" role="alert">
+                  {reader.loadError} <button onClick={reader.retryLoad}>再読み込み</button>
+                </div>
+              )}
+              <div className="reader-tab-panels" ref={readerPanels} data-collapsed={!tabVisible || undefined}>
+                {reader.state.tabs.map((tab) => {
+                  const active = tabVisible && tab.key === reader.state.active;
+                  if (!tab.asset) return active && (
+                    <div className="reader-tab-status" role={tab.error ? "alert" : "status"} key={tab.key}>
+                      {tab.error ?? "ファイルを開いています…"}
+                    </div>
+                  );
+                  const pane = tab.origin ? explorers[tab.origin.paneId] : explorer;
+                  const tabViewer = annotationTarget?.assetId === tab.asset.id ? null : pluginViewer(plugins, tab.asset);
+                  return (
+                    <ReaderTabPanel key={tab.key} active={active}>
+                    <div
+                      data-inactive={!active || undefined}
+                      id={`reader-tab-panel-${tab.key}`}
+                      role={tabsEnabled ? "tabpanel" : undefined}
+                      aria-labelledby={tabsEnabled ? `reader-tab-${tab.key}` : undefined}
+                      data-reader-panel
+                      inert={!active || reader.busy}
+                    >
+                      <ReaderPane
+                        asset={tab.asset}
+                        expectedIdentity={tab.identity}
+                        active={active && !overlay}
+                        tabbed
+                        splitView={splitView}
+                        overlayOpen={!!overlay}
+                        viewer={tabViewer}
+                        readerHandle={reader.handle(tab.key)}
+                        readerActions={readerActions}
+                        annotationTarget={active ? annotationJump : null}
+                        mediaNavigation={tabNavigation}
+                        onPlayAudio={(asset) => audio.play(asset, pane)}
+                        onCloseReader={closeReader}
+                        onClosePreview={closeReader}
+                        onOpenAsset={(asset) => previewAsset(asset, pane)}
+                      />
+                    </div>
+                    </ReaderTabPanel>
+                  );
+                })}
+              </div>
+            </div>
           )}
           <div
             className="explorer-group"
@@ -994,12 +1414,10 @@ export function App() {
                     }}
                     onChooseFolder={() => void choose(true)}
                     onOpenFolder={(path, recursive) => {
-                      closePreviewForNavigation();
-                      pane.openFolder(path, recursive);
+                      closePreviewForNavigation(() => pane.openFolder(path, recursive));
                     }}
                     onOpenCollection={(collection) => {
-                      closePreviewForNavigation();
-                      pane.library.openCollection(collection);
+                      closePreviewForNavigation(() => pane.library.openCollection(collection));
                     }}
                     onCollectionContext={(event, collection) =>
                       setContext({
@@ -1022,6 +1440,7 @@ export function App() {
                       fileContext(event, asset, index, pane)
                     }
                     onPreview={(asset) => previewAsset(asset, pane)}
+                    onOpenInReaderTab={tabsEnabled && !pane.inTrash ? (asset) => openInReaderTab(asset, pane) : undefined}
                     jobs={jobData}
                     thumbnailFailures={thumbnailFailures}
                     onRetryThumbnail={retryThumbnail}
@@ -1033,20 +1452,22 @@ export function App() {
           {splitView && (
             <ColumnResizer side="explorer" position={explorerPosition} />
           )}
-          {inlinePreview && (
-            <ReaderPane
-              asset={inlinePreview}
-              splitView={splitView}
-              overlayOpen={!!overlay}
-              viewer={viewer}
-              readerHandle={readerHandle}
-              readerActions={readerActions}
-              annotationTarget={annotationJump}
-              mediaNavigation={mediaNavigation}
-              onCloseReader={closeReader}
-              onClosePreview={closePreview}
-              onOpenAsset={previewAsset}
-            />
+          {preview && !tabVisible && (
+            <div className="legacy-reader-dock" inert={legacySaving || reader.busy}>
+              <ReaderPane
+                asset={preview}
+                splitView={splitView}
+                overlayOpen={!!overlay}
+                viewer={viewer}
+                readerHandle={readerHandle}
+                readerActions={readerActions}
+                annotationTarget={annotationJump}
+                mediaNavigation={mediaNavigation}
+                onCloseReader={closeReader}
+                onClosePreview={closeReader}
+                onOpenAsset={previewAsset}
+              />
+            </div>
           )}
           {audio.playing && (
             <AudioPlayer
@@ -1084,6 +1505,7 @@ export function App() {
           asset={singleAsset}
           selection={selection}
           selectedCount={selectedCount}
+          selectionPending={pendingSelection}
           contentKey={inspectorContentKey}
           focusRequest={inspectorFocus}
           onFocusList={focusList}
@@ -1157,11 +1579,11 @@ export function App() {
           paletteOpen
             ? {
                 file:
-                  selectedCount > 0 && paletteAsset
+                  operationCount > 0 && paletteAsset
                     ? {
                         kind: "file",
                         asset: paletteAsset,
-                        count: selectedCount,
+                        count: operationCount,
                         selection,
                       }
                     : null,
@@ -1171,7 +1593,7 @@ export function App() {
                   hasUndo,
                   toggleInspector,
                   focusInspector,
-                  selectedCount,
+                  selectedCount: operationCount,
                   singleAsset,
                   canRate: hasSelection && !pendingSelection && !inTrash,
                   rate,
@@ -1185,8 +1607,7 @@ export function App() {
                   showView,
                 }),
                 onTag: (name) => {
-                  closePreviewForNavigation();
-                  library.setTag(name);
+                  closePreviewForNavigation(() => library.setTag(name));
                 },
                 onClose: closePalette,
               }
@@ -1194,10 +1615,11 @@ export function App() {
         }
         onClose={closeContext}
         onPreview={previewAsset}
+        onReaderTab={tabsEnabled ? openSelectionInTabs : undefined}
+        onLocationTab={settings.general.explorerTabs ? openLocationInTab : undefined}
         onFolder={openFolder}
         onCollection={(c) => {
-          library.openCollection(c);
-          closePreviewForNavigation();
+          closePreviewForNavigation(() => library.openCollection(c));
         }}
         onError={setError}
         activeCollection={collection}
@@ -1226,10 +1648,11 @@ export function App() {
             );
           if (preview?.id === asset.id) setPreview(asset);
           if (overlay?.id === asset.id) setOverlay(asset);
+          reader.updateAsset(asset);
         }}
         onFolderRenamed={followFolderRename}
       />
-      {externalQueue[0] && <ExternalViewer
+      {!tabsEnabled && externalQueue[0] && <ExternalViewer
         key={externalQueue[0].id}
         asset={externalQueue[0]}
         onClose={(id) => setExternalQueue((queue) =>
@@ -1246,6 +1669,10 @@ export function App() {
         groups={[[
           { id: "open", label: "開く", disabled: externalMenu.asset.missing,
             run: () => openRecent(externalMenu.asset) },
+          ...(tabsEnabled ? [{
+            id: "open-reader-tab", label: "新しいタブで開く",
+            disabled: externalMenu.asset.missing, run: () => openRecent(externalMenu.asset, false, true),
+          }] : []),
           { id: "window", label: "別ウインドウで開く", disabled: externalMenu.asset.missing,
             run: () => openRecent(externalMenu.asset, true) },
           { id: "copy", label: "コピー", disabled: externalMenu.asset.missing,
@@ -1264,6 +1691,70 @@ export function App() {
             } },
         ]]}
       />}
+      {readerMenu && (() => {
+        const { tab, x, y } = readerMenu;
+        const allowed = readerLocation?.key === tab.key && readerLocation.allowed;
+        const locationDetail = readerLocation?.key !== tab.key
+          ? "ファイルの場所を確認しています"
+          : allowed ? undefined : "参照元の中にファイルの場所がありません";
+        const reveal = async (newTab: boolean) => {
+          const pane = explorers[useExplorerStore.getState().activePaneId];
+          const interaction = noteExplorerInteraction();
+          const open = pane.prepareRevealFile(newTab);
+          await withReaderFile(tab, async (asset) => {
+            const result = await open(asset);
+            if (result === "unavailable")
+              throw Error("参照元の中にファイルの場所がありません。");
+            if (result !== "opened") return;
+            lastTabSide.current = pane.id;
+            focusPane(pane.id, getExplorerInteraction());
+          }).catch((error) => {
+            if (interaction !== getExplorerInteraction()) return "cancelled" as const;
+            throw error;
+          });
+        };
+        const all = reader.state.tabs.map(({ key }) => key);
+        const others = all.filter((key) => key !== tab.key);
+        const right = all.slice(all.indexOf(tab.key) + 1);
+        return (
+          <ContextMenu
+            x={x}
+            y={y}
+            title={tab.name}
+            onClose={closeReaderMenu}
+            onError={setError}
+            groups={[
+              [
+                { id: "reader-reveal-list", label: "ファイルの場所を一覧で開く",
+                  disabled: !allowed, detail: locationDetail, run: () => reveal(false) },
+                ...(settings.general.explorerTabs ? [{
+                  id: "reader-reveal-new-list", label: "ファイルの場所を新しい一覧タブで開く",
+                  disabled: !allowed, detail: locationDetail, run: () => reveal(true),
+                }] : []),
+                { id: "reader-reveal-explorer", label: "エクスプローラーで表示",
+                  disabled: !!tab.error,
+                  run: () => withReaderFile(tab, ({ id }) => isUnregistered(id)
+                    ? invoke("external_file_action", { id, reveal: true })
+                    : invoke("open_asset", { id, reveal: true })) },
+                { id: "reader-copy-path", label: "パスをコピー",
+                  run: () => withReaderFile(tab, (asset) => copyText(plainPath(asset.path))) },
+                { id: "reader-move-window", label: "別ウインドウに移す",
+                  disabled: !!tab.error || !readerKind(tab.asset ?? tab), run: () => moveTab(tab) },
+                { id: "reader-default-app", label: "既定のアプリで開く",
+                  disabled: !!tab.error, run: async () => { await withReaderFile(tab, ({ id }) => openReaderDefault(id)); } },
+              ],
+              [
+                { id: "reader-close", label: "タブを閉じる", run: () => void reader.close([tab.key]) },
+                { id: "reader-close-others", label: "他のタブを閉じる",
+                  disabled: !others.length, run: () => void reader.close(others) },
+                { id: "reader-close-right", label: "右側のタブを閉じる",
+                  disabled: !right.length, run: () => void reader.close(right) },
+                { id: "reader-close-all", label: "すべてのタブを閉じる", run: () => void reader.close(all) },
+              ],
+            ]}
+          />
+        );
+      })()}
       <ToastStack />
       {trashMenu && (
         <TrashMenu
@@ -1272,6 +1763,7 @@ export function App() {
           onClose={() => setTrashMenu(null)}
           onConfirm={setConfirm}
           clearSelection={() => selectionStore.getState().clear()}
+          onOpenInTab={settings.general.explorerTabs ? () => openLocationInTab({ ...home, libraryView: "trash" }) : undefined}
         />
       )}
       {smartFolder.request && (
@@ -1280,7 +1772,9 @@ export function App() {
           collection={smartFolder.request.collection}
           initial={smartFolder.request.initial}
           onClose={smartFolder.close}
-          onSaved={library.openCollection}
+          onSaved={(saved) => {
+            if (saved.id !== collection?.id) closePreviewForNavigation(() => library.openCollection(saved));
+          }}
         />
       )}
       <DragOverlay dropAnimation={null}>

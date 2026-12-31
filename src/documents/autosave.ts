@@ -67,6 +67,7 @@ export function createAutosave({
   }
 
   return {
+    isClean: () => !dirty && !running,
     changed() {
       dirty = true;
       if (!blocked) {

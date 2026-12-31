@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { emptySelection, selectAt, isSelected } from "./selectionState";
+import { constrainSelection, emptySelection, selectAt, isSelected } from "./selectionState";
+import type { Selection } from "../generated/Selection";
 import type { SearchRequest } from "../generated/SearchRequest";
 const request: SearchRequest = {
   filter: { kind: "all", rules: [] },
@@ -90,4 +91,16 @@ describe("大量画像の選択", () => {
     expect(state.selection.ranges).toEqual([{ start: 10, end: 30 }]);
     expect(state.anchor).toBe(10);
   });
+});
+
+it("scopes the IDs sent to operations and leaves the underlying saved selection unchanged", () => {
+  const saved: Selection = { kind: "frozen", key: "snapshot", included: ["added"], excluded: ["removed"] };
+  const first = { kind: "directory", path: "C:/Drafts" } as const;
+  const second = { kind: "tag", value: "review" } as const;
+  expect(constrainSelection(saved, first)).toEqual({ ...saved, filter: first });
+  expect(constrainSelection(saved, second)).toEqual({ ...saved, filter: second });
+  expect(saved).not.toHaveProperty("filter");
+  const explicit: Selection = { kind: "ids", ids: ["listed"] };
+  expect(constrainSelection(explicit, first)).toEqual({ ...explicit, filter: first });
+  expect(explicit).not.toHaveProperty("filter");
 });

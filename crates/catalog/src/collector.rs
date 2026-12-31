@@ -640,6 +640,7 @@ impl Catalog {
         let mut warnings = vec![];
         let selection = || crate::selection::Selection::Ids {
             ids: vec![asset_id.clone()],
+            filter: None,
         };
         if !request.tags.is_empty() {
             self.update_selection(

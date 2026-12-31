@@ -128,6 +128,7 @@ export function Inspector({
   search,
   selection,
   selectedCount,
+  selectionPending,
   contentKey,
   dropPlan,
   onOperationCompleted,
@@ -153,6 +154,7 @@ export function Inspector({
   search: string;
   selection: Selection;
   selectedCount: number;
+  selectionPending?: boolean;
   /** Changes whenever the selection changes so stale edit fields are discarded. */
   contentKey: string;
   /** A move plan produced by dropping files onto a real folder. */
@@ -305,7 +307,7 @@ export function Inspector({
           },
         }}
       >
-        <div className="inspector-content" ref={content}>
+        <div className="inspector-content" ref={content} inert={selectionPending}>
           <Fragment key={contentKey}>
             {asset ? (
               <MetadataEditor
@@ -456,7 +458,7 @@ export function Inspector({
           ))}
         </div>
       </InspectorSectionContext.Provider>
-      <details className="original-actions" open={asset?.missing || undefined}>
+      <details className="original-actions" open={asset?.missing || undefined} inert={selectionPending}>
         <summary>元ファイルの操作</summary>
         <FileOperations
           externalPlan={dropPlan}

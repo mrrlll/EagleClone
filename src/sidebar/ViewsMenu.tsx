@@ -47,11 +47,13 @@ export function ViewsMenu({
   y,
   rows,
   onClose,
+  onOpenInTab,
 }: {
   x: number;
   y: number;
   rows: ViewRow[];
   onClose: () => void;
+  onOpenInTab?: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
@@ -86,6 +88,12 @@ export function ViewsMenu({
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className="context-items">
+        {onOpenInTab && <div className="context-group">
+          <button role="menuitem" onClick={() => { onClose(); onOpenInTab(); }}>
+            <Icon name="plus" />
+            <span>新しい一覧タブで開く</span>
+          </button>
+        </div>}
         <div className="context-group">
           {rows
             .filter(({ view }) => view !== "trash")

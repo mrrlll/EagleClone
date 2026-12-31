@@ -14,4 +14,5 @@ pub(crate) mod pdf_readings;
 pub(crate) mod selection;
 pub(crate) mod settings;
 pub(crate) mod sources;
+pub(crate) mod tabs;
 pub(crate) mod tags;

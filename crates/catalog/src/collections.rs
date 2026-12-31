@@ -272,7 +272,7 @@ impl Catalog {
     ) -> Result<()> {
         self.assign_selection(
             id,
-            crate::selection::Selection::Ids { ids: asset_ids },
+            crate::selection::Selection::Ids { ids: asset_ids, filter: None },
             remove,
         )
         .await?;

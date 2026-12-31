@@ -46,6 +46,7 @@ pub(crate) async fn assign_tag_group(
 pub(crate) async fn read_text_file(
     cat: State<'_, SharedCatalog>,
     id: String,
+    identity: Option<String>,
 ) -> Result<catalog::text_files::TextFile, AppError> {
-    Ok(cat.read_text(&id).await?)
+    Ok(cat.read_tracked_text(&id, identity.as_deref()).await?)
 }

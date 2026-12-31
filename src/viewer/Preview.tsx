@@ -1,3 +1,5 @@
+import { useReaderLoad } from "./readerLoad";
+import { useReaderActivity } from "./readerActivity";
 import { isUnregistered } from "../externalAsset";
 import { queryKeys } from "../queryKeys";
 import { shouldIgnoreKey } from "../keyboard";
@@ -38,6 +40,7 @@ function VideoPreview({
   inline = false,
   compatibleVideo = false,
 }: PreviewProps) {
+  const { active, autoFocus, latest: activity } = useReaderActivity();
   const [loaded, setLoaded] = useState("");
   const [dimensions, setDimensions] = useState<{
     width: number;
@@ -63,9 +66,13 @@ function VideoPreview({
     info &&
     `${convertFileSrc(info.asset_id, "media")}?animate=1&page=0&v=${info.version}&r=${retry}&compatible=${useCompatibleCopy ? 1 : 0}`;
 
+  useReaderLoad(!!url && loaded === url, !!query.error || !!error);
   useEffect(() => {
-    if (inline) stage.current?.focus({ preventScroll: true });
-  }, [inline]);
+    if (active && autoFocus && inline) stage.current?.focus({ preventScroll: true });
+  }, [active, autoFocus, inline]);
+  useEffect(() => {
+    if (!active) player.current?.pause();
+  }, [active]);
   useEffect(() => {
     setError("");
     setDimensions(undefined);
@@ -162,7 +169,10 @@ function VideoPreview({
             controls
             playsInline
             preload="auto"
-            autoPlay={videoAutoplay}
+            autoPlay={autoFocus && videoAutoplay}
+            onPlay={(event) => {
+              if (!activity.current.active) event.currentTarget.pause();
+            }}
             aria-label={asset.name}
             tabIndex={0}
             poster={
@@ -176,7 +186,11 @@ function VideoPreview({
                 height: video.videoHeight,
               });
             }}
-            onLoadedData={() => setLoaded(url)}
+            onLoadedData={(event) => {
+              setLoaded(url);
+              if (!autoFocus && videoAutoplay && activity.current.active)
+                void event.currentTarget.play().catch(() => {});
+            }}
             onError={() => {
               if (compatibleVideo && !useCompatibleCopy) {
                 setUseCompatibleCopy(true);

@@ -1,6 +1,29 @@
+import type { Filter } from "../generated/Filter";
 import type { Selection } from "../generated/Selection";
 import type { SearchRequest } from "../generated/SearchRequest";
 import type { SelectionRange } from "../generated/SelectionRange";
+/** Restrict explicit IDs and fixed snapshots to the result shown by the tab. */
+export function constrainSelection<T extends Selection>(selection: T, filter: Filter): T {
+  if (selection.kind === "query" || (selection.kind === "ids" && !selection.ids.length))
+    return selection;
+  return { ...selection, filter };
+}
+
+export function hasActionableSelection(
+  selection: Selection,
+  total: number,
+  hasVisibleId: boolean,
+  scopedCount?: number,
+) {
+  if (total === 0 || (selection.kind === "ids" && !selection.ids.length)) return false;
+  if (scopedCount !== undefined) return scopedCount > 0;
+  // Preserve direct Ctrl+A on the traditional list. Its query is executed
+  // against the current result every time, without storing specific IDs.
+  if (selection.kind === "query" && selection.ranges === null && !selection.excluded.length)
+    return true;
+  return hasVisibleId;
+}
+
 export type SelectionState = {
   selection: Selection;
   anchor: number | null;
@@ -18,6 +41,7 @@ export function isSelected(
 ): boolean {
   if (selection.kind === "ids") return selection.ids.includes(id);
   if (selection.excluded.includes(id)) return false;
+  if (selection.kind === "frozen") return selection.included.includes(id);
   return (
     selection.included.includes(id) ||
     selection.ranges === null ||
@@ -40,6 +64,7 @@ export function selectAt(
   index: number,
   modifiers: { toggle: boolean; range: boolean },
   request: SearchRequest,
+  frozenMember?: boolean,
 ): SelectionState {
   const { selection, anchor, excludedPositions } = state;
   if (modifiers.range && anchor !== null) {
@@ -96,6 +121,13 @@ export function selectAt(
       excludedPositions: {},
       selection: { kind: "ids", ids },
     };
+  }
+  if (selection.kind === "frozen") {
+    const included = selection.included.filter((entry) => entry !== id);
+    const excluded = selection.excluded.filter((entry) => entry !== id);
+    if (frozenMember) excluded.push(id);
+    else included.push(id);
+    return { ...state, anchor: index, selection: { ...selection, included, excluded } };
   }
   if (isSelected(selection, id, index)) {
     if (selection.included.includes(id))

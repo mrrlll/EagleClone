@@ -8,7 +8,7 @@ export function isVisualMedia(asset: Asset) {
   );
 }
 
-export function readerKind(asset: Asset | null | undefined): ReaderKind | null {
+export function readerKind(asset: Pick<Asset, "path"> & Partial<Pick<Asset, "kind">> | null | undefined): ReaderKind | null {
   if (!asset) return null;
   if (
     asset.kind === "font" ||

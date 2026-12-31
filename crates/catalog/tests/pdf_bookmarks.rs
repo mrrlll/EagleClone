@@ -67,7 +67,7 @@ async fn migrates_v23_and_persists_bookmark_crud_in_page_order() -> Result<()> {
         sqlx::query_scalar::<_, i64>("PRAGMA user_version")
             .fetch_one(&cat.db)
             .await?,
-        25
+        28
     );
     assert_eq!(cat.asset(&asset_id).await?.name, "document.pdf");
     let anchor = PdfTextAnchor {
@@ -119,6 +119,7 @@ async fn keeps_trashed_bookmarks_and_cleans_up_purged_and_deleted_assets() -> Re
     cat.add_pdf_bookmark(&asset_id, 1, "ページ", vec![]).await?;
     cat.add_pdf_bookmark(&other, 1, "別のPDF", vec![]).await?;
     let selection = || Selection::Ids {
+        filter: None,
         ids: vec![asset_id.clone()],
     };
     cat.trash_selection(selection()).await?;
@@ -243,6 +244,7 @@ async fn relinks_reading_dictionaries_and_drops_conflicting_defaults() -> Result
     assert!(loaded.entries.iter().all(|entry| !entry.preferred));
 
     let selection = || Selection::Ids {
+        filter: None,
         ids: vec![original.clone()],
     };
     cat.trash_selection(selection()).await?;

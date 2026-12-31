@@ -1,4 +1,15 @@
-import { lazy, Suspense, type ComponentProps, type RefObject } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  type ComponentProps,
+  type RefObject,
+} from "react";
+import { AudioArtwork } from "../audio/AudioArtwork";
+import { ReaderActivity } from "../viewer/readerActivity";
+import { registerExitReader } from "./exitSave";
+import "./readerPane.css";
 import { invoke } from "../ipc";
 import { isDialogOpen } from "../keyboard";
 import { Preview } from "../viewer/Preview";
@@ -22,6 +33,10 @@ const SheetView = lazy(() => import("../sheets/SheetView"));
  */
 export function ReaderPane({
   asset,
+  expectedIdentity,
+  active = true,
+  tabbed = false,
+  onPlayAudio,
   splitView,
   overlayOpen,
   viewer,
@@ -34,6 +49,10 @@ export function ReaderPane({
   onOpenAsset,
 }: {
   asset: Asset;
+  expectedIdentity?: string | null;
+  active?: boolean;
+  tabbed?: boolean;
+  onPlayAudio?: (asset: Asset) => void;
   splitView: boolean;
   /** The same file is also shown in the overlay preview. */
   overlayOpen: boolean;
@@ -54,96 +73,123 @@ export function ReaderPane({
   onClosePreview: () => void;
   onOpenAsset: (asset: Asset) => void;
 }) {
+  const latestActive = useRef(active);
+  latestActive.current = active;
+  useEffect(
+    () => tabbed ? registerExitReader(readerHandle) : undefined,
+    [tabbed, readerHandle],
+  );
   return (
-    <section
-      className="inline-reader-pane"
-      aria-label={splitView ? "ビューアー" : undefined}
-      tabIndex={splitView ? 0 : undefined}
-      onKeyDown={
-        splitView
-          ? (event) => {
-              if (
-                event.key !== "Escape" ||
-                event.defaultPrevented ||
-                !event.currentTarget.contains(event.target as Node) ||
-                event.nativeEvent.isComposing ||
-                isDialogOpen()
-              )
-                return;
-              event.preventDefault();
-              onCloseReader();
-            }
-          : undefined
-      }
-    >
-      {splitView && (
-        <ReaderPaneHeader
-          name={asset.name}
-          onClose={onCloseReader}
-          {...readerActions}
-        />
-      )}
-      <Suspense
-        fallback={
-          <div className="inline-pdf-loading">プレビューを準備しています…</div>
+    <ReaderActivity.Provider value={{ active, autoFocus: !tabbed }}>
+      <section
+        className="inline-reader-pane"
+        inert={!active}
+        aria-hidden={!active || undefined}
+        data-reader-inactive={!active || undefined}
+        aria-label={splitView ? "ビューアー" : undefined}
+        tabIndex={splitView ? 0 : undefined}
+        onKeyDown={
+          active && splitView
+            ? (event) => {
+                if (
+                  event.key !== "Escape" ||
+                  event.defaultPrevented ||
+                  event.repeat ||
+                  !event.currentTarget.contains(event.target as Node) ||
+                  event.nativeEvent.isComposing ||
+                  isDialogOpen()
+                )
+                  return;
+                event.preventDefault();
+                onCloseReader();
+              }
+            : undefined
         }
       >
-        {viewer ? (
-          <PluginFrame
-            key={asset.id}
-            plugin={viewer.plugin}
-            entry={viewer.entry}
-            query={{ id: asset.id }}
-            title={asset.name}
-            className="plugin-frame plugin-viewer"
-          />
-        ) : asset.kind === "font" ? (
-          <FontReader
-            key={asset.id}
-            asset={asset}
-            onClose={splitView || overlayOpen ? undefined : onClosePreview}
-          />
-        ) : asset.kind === "document" ? (
-          <DocumentReader
-            ref={readerHandle}
-            key={asset.id}
-            asset={asset}
-            onClose={splitView || overlayOpen ? undefined : onClosePreview}
-            onOpenAsset={(id) =>
-              void invoke("get_asset", { id })
-                .then(onOpenAsset)
-                .catch((error) => setError(String(error)))
-            }
-          />
-        ) : asset.kind === "sheet" ? (
-          <SheetView
-            ref={readerHandle}
-            key={asset.id}
-            asset={asset}
-            onClose={onClosePreview}
-          />
-        ) : isVisualMedia(asset) ? (
-          <Preview
-            key={asset.id}
-            asset={asset}
-            inline
+        {splitView && (
+          <ReaderPaneHeader
+            name={asset.name}
             onClose={onCloseReader}
-            annotationTarget={
-              !overlayOpen ? (annotationTarget ?? undefined) : undefined
-            }
-            {...mediaNavigation}
-          />
-        ) : (
-          <PdfReader
-            ref={readerHandle}
-            key={asset.id}
-            asset={asset}
-            onClose={
-              overlayOpen ? undefined : splitView ? onCloseReader : onClosePreview
-            }
+            {...readerActions}
           />
         )}
-      </Suspense>
-    </section>
+        <Suspense
+          fallback={
+            <div className="inline-pdf-loading">プレビューを準備しています…</div>
+          }
+        >
+          {asset.kind === "audio" && onPlayAudio ? (
+            <AudioArtwork
+              key={asset.id}
+              asset={asset}
+              onPlay={() => onPlayAudio(asset)}
+            />
+          ) : viewer ? (
+            <PluginFrame
+              key={asset.id}
+              active={active}
+              plugin={viewer.plugin}
+              entry={viewer.entry}
+              query={{ id: asset.id }}
+              title={asset.name}
+              className="plugin-frame plugin-viewer"
+            />
+          ) : asset.kind === "font" ? (
+            <FontReader
+              key={asset.id}
+              asset={asset}
+              onClose={splitView || overlayOpen ? undefined : onClosePreview}
+            />
+          ) : asset.kind === "document" ? (
+            <DocumentReader
+              ref={readerHandle}
+              key={asset.id}
+              asset={asset}
+              expectedIdentity={expectedIdentity}
+              onClose={splitView || overlayOpen ? undefined : onClosePreview}
+              onOpenAsset={(id) =>
+                void invoke("get_asset", { id })
+                  .then((next) => {
+                    if (latestActive.current) onOpenAsset(next);
+                  })
+                  .catch((error) => setError(String(error)))
+              }
+            />
+          ) : asset.kind === "sheet" ? (
+            <SheetView
+              ref={readerHandle}
+              key={asset.id}
+              asset={asset}
+              onClose={tabbed || splitView ? onCloseReader : onClosePreview}
+            />
+          ) : isVisualMedia(asset) ? (
+            <Preview
+              key={asset.id}
+              asset={asset}
+              inline
+              compatibleVideo={tabbed}
+              onClose={onCloseReader}
+              annotationTarget={
+                !overlayOpen ? (annotationTarget ?? undefined) : undefined
+              }
+              {...mediaNavigation}
+            />
+          ) : (
+            <PdfReader
+              ref={readerHandle}
+              key={asset.id}
+              asset={asset}
+              onClose={
+                overlayOpen
+                  ? undefined
+                  : splitView || tabbed
+                    ? onCloseReader
+                    : onClosePreview
+              }
+            />
+          )}
+        </Suspense>
+      </section>
+    </ReaderActivity.Provider>
   );
 }

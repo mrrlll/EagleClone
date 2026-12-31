@@ -54,7 +54,7 @@ async fn main() -> Result<()> {
                         )
                         .await?
                     {
-                        Selection::Ids { ids } => ids,
+                        Selection::Ids { ids, .. } => ids,
                         _ => unreachable!(),
                     }
                 };

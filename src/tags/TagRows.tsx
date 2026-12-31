@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/react";
+import { home } from "../app/useLibraryLocation";
+import { organizerCollision } from "../explorer/Dragging";
 import { Icon } from "../ui/Icon";
 import type { TagGroup } from "../generated/TagGroup";
 import type { Tag } from "./tagSort";
@@ -7,28 +9,35 @@ import type { Tag } from "./tagSort";
 /** One tag: click to select, double-click to open its files, drag onto a group. */
 export function TagRow({
   tag,
+  owner,
   color,
   selected,
   dragNames,
   onClick,
   onOpen,
+  onOpenInTab,
   onRename,
   onMenu,
 }: {
   tag: Tag;
+  owner: string;
   color?: string;
   selected: boolean;
   dragNames: string[];
   onClick: (event: React.MouseEvent) => void;
   onOpen: () => void;
+  onOpenInTab?: () => void;
   onRename: () => void;
   onMenu: (x: number, y: number) => void;
 }) {
-  const data = useMemo(
-    () => ({ kind: "tags" as const, names: dragNames }),
-    [dragNames],
-  );
-  const drag = useDraggable({ id: `tag:${tag.name}`, data });
+  const type = onOpenInTab ? "location" : "tags";
+  const data = useMemo(() => ({
+    kind: type,
+    names: dragNames,
+    owner,
+    location: { ...home, tag: tag.name },
+  }), [type, dragNames, owner, tag.name]);
+  const drag = useDraggable({ id: 'tag:' + owner + ':' + tag.name, type, data });
   return (
     <button
       ref={drag.ref}
@@ -38,6 +47,15 @@ export function TagRow({
       title={`${tag.name}（ダブルクリックでファイルを表示）`}
       onClick={onClick}
       onDoubleClick={onOpen}
+      onMouseDown={(event) => {
+        if (event.button === 1 && onOpenInTab) event.preventDefault();
+      }}
+      onAuxClick={(event) => {
+        if (event.button === 1 && onOpenInTab) {
+          event.preventDefault();
+          onOpenInTab();
+        }
+      }}
       onKeyDown={(e) => {
         if (e.key === "F2") {
           e.preventDefault();
@@ -62,6 +80,7 @@ export function TagRow({
 /** A group in the left list: a drop target for tags, draggable to reorder. */
 export function GroupRow({
   group,
+  owner,
   active,
   onSelect,
   onMenu,
@@ -69,6 +88,7 @@ export function GroupRow({
   onDelete,
 }: {
   group: TagGroup;
+  owner: string;
   active: boolean;
   onSelect: () => void;
   onMenu: (x: number, y: number) => void;
@@ -76,15 +96,17 @@ export function GroupRow({
   onDelete: () => void;
 }) {
   const dragData = useMemo(
-    () => ({ kind: "group" as const, id: group.id }),
-    [group.id],
+    () => ({ kind: "group" as const, id: group.id, owner }),
+    [group.id, owner],
   );
-  const dropData = useMemo(() => ({ groupId: group.id }), [group.id]);
-  const drag = useDraggable({ id: `group-drag:${group.id}`, data: dragData });
+  const dropData = useMemo(() => ({ groupId: group.id, owner }), [group.id, owner]);
+  const drag = useDraggable({ id: `group-drag:${owner}:${group.id}`, type: "group", data: dragData });
   // A row being dragged moves with the pointer, so it must not count as the
   // place it is dropped on.
   const drop = useDroppable({
-    id: `group:${group.id}`,
+    id: `group:${owner}:${group.id}`,
+    accept: (source) => source.data.owner === owner,
+    collisionDetector: organizerCollision,
     data: dropData,
     disabled: drag.isDragging,
   });

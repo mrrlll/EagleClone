@@ -1,5 +1,5 @@
 import { ContextMenuPortal } from "../ui/ContextMenu";
-import { registerExitReader } from "./exitSave";
+import { isExitSavePending, registerExitReader } from "./exitSave";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { isUnregistered } from "../externalAsset";
 import { invoke } from "../ipc";
 import type { Asset } from "../generated/Asset";
-import type { ReaderHandle } from "../viewer/ReaderHandle";
+import { prepareReaderClose, type ReaderHandle } from "../viewer/ReaderHandle";
 import { ImportControl, ViewerContent } from "../viewer/ViewerWindow";
 import { notifyError } from "./useNotifications";
 
@@ -82,10 +82,10 @@ export function ExternalViewer({
   useEffect(() => registerExitReader(reader), []);
   const [menuHost, setMenuHost] = useState<HTMLDivElement | null>(null);
   async function close() {
-    if (closing.current) return;
+    if (closing.current || isExitSavePending()) return;
     closing.current = true;
     try {
-      if (!reader.current || (await reader.current.flush())) onClose(asset.id);
+      if (await prepareReaderClose([reader.current]) && !isExitSavePending()) onClose(asset.id);
     } finally {
       closing.current = false;
     }

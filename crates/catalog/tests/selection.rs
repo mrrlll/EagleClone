@@ -76,6 +76,7 @@ async fn frozen_ranges_match_filtered_pages_for_every_sort_and_direction() -> Re
                     expected[2].clone(),
                     expected[4].clone(),
                     Some(Selection::Ids {
+                        filter: None,
                         ids: vec![expected[0].clone(), expected[3].clone()],
                     }),
                 )
@@ -182,7 +183,7 @@ async fn frozen_range_uses_one_snapshot_while_another_connection_reorders_images
                 None,
             )
             .await?;
-        let Selection::Ids { ids } = selection else {
+        let Selection::Ids { ids, .. } = selection else {
             panic!("Expected frozen IDs")
         };
         let numbers: Vec<usize> = ids
@@ -322,6 +323,7 @@ async fn range_union_include_exclude_and_descending_order() -> Result<()> {
 async fn invalid_selection_or_patch_never_partially_changes_metadata() -> Result<()> {
     let (_dir, cat) = seed(5).await?;
     let selection = Selection::Ids {
+        filter: None,
         ids: vec!["asset-0".into(), "missing".into()],
     };
     assert!(cat
@@ -350,6 +352,7 @@ async fn invalid_selection_or_patch_never_partially_changes_metadata() -> Result
         .await
         .is_err());
     let ids = Selection::Ids {
+        filter: None,
         ids: vec!["asset-0".into(), "asset-0".into()],
     };
     assert_eq!(cat.selection_summary(&ids).await?.count, 1);
@@ -378,7 +381,7 @@ async fn rating_undo_restores_mixed_ratings_without_overwriting_newer_changes() 
     let previous = cat.rate_selection(all(), 5).await?;
     assert_eq!(previous[0].len(), 2);
     assert_eq!(previous[3], ["asset-1"]);
-    let _ = cat.rate_selection(Selection::Ids { ids: vec!["asset-2".into()] }, 2).await?;
+    let _ = cat.rate_selection(Selection::Ids { filter: None, ids: vec!["asset-2".into()] }, 2).await?;
     assert_eq!(cat.undo_rating(5, previous).await?, 2);
     assert_eq!(cat.asset("asset-0").await?.rating, 0);
     assert_eq!(cat.asset("asset-1").await?.rating, 3);
@@ -403,6 +406,7 @@ async fn viewer_ids_keep_files_the_viewer_window_shows() -> Result<()> {
         .await?;
     let ids = cat
         .selection_viewer_ids(&Selection::Ids {
+            filter: None,
             ids: ["asset-4", "asset-3", "asset-0", "asset-1", "asset-2", "asset-5"]
                 .map(String::from)
                 .to_vec(),

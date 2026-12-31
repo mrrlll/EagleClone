@@ -10,7 +10,7 @@ async fn folder_creation_is_scoped_and_paths_match_selection()->Result<()> {
  assert!(cat.create_subfolder(root.to_string_lossy().into(),"新しいサブフォルダ".into()).await.is_err());
  assert!(cat.create_subfolder(dir.path().to_string_lossy().into(),"outside".into()).await.is_err());
  let assets=cat.query("".into(),0,None).await?.items;
- let paths=cat.selection_paths(Selection::Ids{ids:vec![assets[1].id.clone()]}).await?;assert_eq!(paths,assets[1].path);assert!(root.join("a.png").exists());assert!(root.join("b.png").exists());Ok(())
+ let paths=cat.selection_paths(Selection::Ids{filter:None,ids:vec![assets[1].id.clone()]}).await?;assert_eq!(paths,assets[1].path);assert!(root.join("a.png").exists());assert!(root.join("b.png").exists());Ok(())
 }
 
 #[tokio::test]

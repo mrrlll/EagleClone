@@ -8,7 +8,7 @@ import { invoke } from "../ipc";
 import type { Collection } from "../generated/Collection";
 import type { Selection } from "../generated/Selection";
 import { DropButton } from "../explorer/Dragging";
-import { home } from "../app/useLibraryLocation";
+import { home, type LibraryLocation } from "../app/useLibraryLocation";
 import { CollectionEditor } from "../dialogs/CollectionEditor";
 import { collectionPath } from "../collectionModel";
 import { useCollectionCounts } from "../smart/SmartFolderPanel";
@@ -21,12 +21,14 @@ export function CollectionPanel({
   selectedCount,
   onError,
   onContextMenu,
+  onOpenInTab,
 }: {
   active: string | null;
   onSelect: (c: Collection | null) => void;
   selection: Selection;
   selectedCount: number;
   onError: (e: string) => void;
+  onOpenInTab?: (location: LibraryLocation) => void;
   onContextMenu?: (event: React.MouseEvent, collection: Collection) => void;
 }) {
   const qc = useQueryClient();
@@ -96,6 +98,7 @@ export function CollectionPanel({
             <DropButton
               target={{ kind: "collection", value: c.id }}
               location={{ ...home, collection: c }}
+            onOpenInTab={onOpenInTab}
               className={`collection-name${active === c.id ? " active" : ""}`}
               onClick={() => onSelect(c)}
               onDoubleClick={() => {

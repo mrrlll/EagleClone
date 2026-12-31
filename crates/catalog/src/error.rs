@@ -15,6 +15,7 @@ pub enum ErrorCode {
     CorruptData,
     Cancelled,
     Conflict,
+    SourceReplaced,
     OperationFailed,
 }
 
@@ -26,6 +27,10 @@ pub struct AppError {
     pub retryable: bool,
 }
 impl AppError {
+    pub(crate) fn source_replaced() -> Self {
+        Self::new(ErrorCode::SourceReplaced, "原本が別のファイルに差し替えられています")
+    }
+
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,

@@ -8,7 +8,7 @@ import { invoke } from "../ipc";
 import type { FolderEntry } from "../generated/FolderEntry";
 import { DropButton } from "../explorer/Dragging";
 import { showsSubfolders } from "../explorer/folderSubfolders";
-import { home } from "../app/useLibraryLocation";
+import { home, type LibraryLocation } from "../app/useLibraryLocation";
 import { isCutPath, useCutPaths } from "../explorer/useFileClipboard";
 
 export function FolderTree({
@@ -16,10 +16,12 @@ export function FolderTree({
   active,
   onSelect,
   onContextMenu,
+  onOpenInTab,
 }: {
   roots: { path: string }[];
   active: string | null;
   onSelect: (path: string) => void;
+  onOpenInTab?: (location: LibraryLocation) => void;
   onContextMenu?: (
     event: React.MouseEvent,
     path: string,
@@ -158,6 +160,7 @@ export function FolderTree({
                   />
                   <DropButton
                     target={{ kind: "folder", value: entry.path }}
+                    onOpenInTab={onOpenInTab}
                     location={{
                       ...home,
                       source: entry.path,

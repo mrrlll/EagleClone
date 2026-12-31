@@ -32,6 +32,14 @@ export function createLocationHistory<T>(location: T, key: string) {
   }));
 }
 
+export function canApplyExplorerVisit(
+  expected: { view: ExplorerVisit; sequence: number },
+  liveView: ExplorerVisit | null,
+  liveSequence: number,
+) {
+  return expected.view === liveView && expected.sequence === liveSequence;
+}
+
 export function useLocationHistory<T>(
   useHistory: ReturnType<typeof createLocationHistory<T>>,
   location: T,

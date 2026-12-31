@@ -29,6 +29,7 @@ async fn inbox_ids(cat: &Catalog) -> Result<Vec<String>> {
 }
 fn ids(ids: &[&String]) -> Selection {
     Selection::Ids {
+        filter: None,
         ids: ids.iter().map(|s| (*s).clone()).collect(),
     }
 }

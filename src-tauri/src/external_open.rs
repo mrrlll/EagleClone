@@ -1,4 +1,7 @@
-use crate::{commands::assets::open_viewer, AppError, SharedCatalog};
+use crate::{
+    commands::assets::{create_viewer, open_viewer},
+    AppError, SharedCatalog,
+};
 use catalog::Asset;
 use std::{
     collections::VecDeque,
@@ -10,6 +13,129 @@ use tauri::{Emitter, Manager, State};
 
 #[derive(Default)]
 pub struct ExternalWindows(pub Mutex<std::collections::HashMap<String, String>>);
+
+struct PendingMove {
+    request: String,
+    send: tokio::sync::oneshot::Sender<bool>,
+}
+
+#[derive(Default)]
+pub struct ViewerMoves {
+    next: std::sync::atomic::AtomicU64,
+    pending: Mutex<std::collections::HashMap<String, PendingMove>>,
+}
+
+impl ViewerMoves {
+    fn begin(&self) -> (String, String, tokio::sync::oneshot::Receiver<bool>) {
+        let request = self
+            .next
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .to_string();
+        let label = format!("viewer-move-{request}");
+        let (send, receive) = tokio::sync::oneshot::channel();
+        crate::sync::lock(&self.pending).insert(
+            label.clone(),
+            PendingMove {
+                request: request.clone(),
+                send,
+            },
+        );
+        (label, request, receive)
+    }
+
+    fn acknowledge(&self, label: &str, request: &str, loaded: bool) {
+        let mut pending = crate::sync::lock(&self.pending);
+        if pending
+            .get(label)
+            .is_some_and(|move_request| move_request.request == request)
+        {
+            if let Some(matched) = pending.remove(label) {
+                let _ = matched.send.send(loaded);
+            }
+        }
+    }
+
+    pub fn cancel(&self, label: &str) {
+        crate::sync::lock(&self.pending).remove(label);
+    }
+}
+
+#[tauri::command]
+pub async fn move_reader_to_window(
+    app: tauri::AppHandle,
+    cat: State<'_, SharedCatalog>,
+    moves: State<'_, ViewerMoves>,
+    id: String,
+) -> Result<(), AppError> {
+    let source = cat.validated_view_source(&id).await?;
+    if !catalog::documents::opens_in_viewer_window(&source) {
+        return Err(crate::command_error(anyhow::anyhow!(
+            "この形式は別ウィンドウで開けません"
+        )));
+    }
+    let asset = cat.external_viewer_asset(&id).await?;
+    let (label, receive) = {
+        let opening = app.state::<tokio::sync::Mutex<()>>();
+        let _guard = opening.lock().await;
+        if app
+            .state::<crate::shutdown::Shutdown>()
+            .running
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(crate::command_error(anyhow::anyhow!(
+                "終了のために保存を確認しています"
+            )));
+        }
+        let (label, request, receive) = moves.begin();
+        if let Err(error) = create_viewer(&app, &cat, &asset, &label, Some(&request)).await {
+            moves.cancel(&label);
+            return Err(error);
+        }
+        (label, receive)
+    };
+    let loaded = tokio::time::timeout(std::time::Duration::from_secs(90), receive).await;
+    moves.cancel(&label);
+    if let Some(window) = app.get_webview_window(&label) {
+        if matches!(loaded, Ok(Ok(true))) {
+            return Ok(());
+        }
+        let _ = window.destroy();
+    }
+    Err(crate::command_error(anyhow::anyhow!(
+        "別ウィンドウでファイルを読み込めませんでした"
+    )))
+}
+
+#[tauri::command]
+pub fn ack_reader_window_move(
+    window: tauri::WebviewWindow,
+    moves: State<'_, ViewerMoves>,
+    request: String,
+    loaded: bool,
+) {
+    moves.acknowledge(window.label(), &request, loaded);
+}
+
+#[cfg(test)]
+mod viewer_move_tests {
+    use super::*;
+    use tokio::sync::oneshot::error::TryRecvError;
+
+    #[test]
+    fn requires_the_matching_window_and_request() {
+        let moves = ViewerMoves::default();
+        let (first, request, mut receive) = moves.begin();
+        let (second, wrong_request, mut other) = moves.begin();
+        moves.acknowledge(&second, &request, true);
+        moves.acknowledge(&first, &wrong_request, true);
+        assert_eq!(receive.try_recv(), Err(TryRecvError::Empty));
+        assert_eq!(other.try_recv(), Err(TryRecvError::Empty));
+        moves.acknowledge(&first, &request, true);
+        assert_eq!(receive.try_recv(), Ok(true));
+        moves.cancel(&second);
+        assert_eq!(other.try_recv(), Err(TryRecvError::Closed));
+    }
+}
 
 #[derive(Default)]
 pub struct OpenQueue(Mutex<VecDeque<PathBuf>>);

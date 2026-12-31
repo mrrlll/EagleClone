@@ -33,6 +33,10 @@ pub struct MediaResponse {
 }
 impl Catalog {
     pub async fn validated_source(&self, id: &str) -> Result<PathBuf> {
+        self.validated_registered_file(id, false).await
+    }
+
+    pub(crate) async fn validated_registered_file(&self, id: &str, allow_plugin: bool) -> Result<PathBuf> {
         let asset = self.asset(id).await?;
         ensure!(
             !asset.missing,
@@ -47,7 +51,10 @@ impl Catalog {
             !crate::storage::is_recycle_path(&path),
             "ごみ箱内の画像は表示できません。先に復元してください"
         );
-        ensure!(crate::jobs::supported(&path), "この形式は表示できません");
+        ensure!(
+            if allow_plugin { self.supports(&path) } else { crate::jobs::supported(&path) },
+            "この形式は表示できません"
+        );
         let canonical = tokio::fs::canonicalize(&path).await?;
         ensure!(
             path == canonical && !path.starts_with(&self.directory),
@@ -59,7 +66,7 @@ impl Catalog {
         );
         ensure!(
             expected.is_none_or(|key| crate::storage::identity(&path).as_deref() == Some(&key)),
-            "登録した画像とFile IDが異なります。再走査してください"
+            crate::error::AppError::source_replaced()
         );
         Ok(path)
     }

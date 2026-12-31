@@ -6,7 +6,7 @@ import { locationKey, type LibraryLocation } from "../app/useLibraryLocation";
 import type { MenuItem } from "../ui/ContextMenu";
 import { invoke } from "../ipc";
 import { useRename } from "../rename/renameStore";
-import { useExplorerStore } from "./explorerStore";
+import { activeExplorerTab, useExplorerStore } from "./explorerStore";
 import type { ExplorerPaneModel } from "./useExplorerPane";
 
 const newFolderName = "新しいフォルダー";
@@ -29,7 +29,8 @@ export function useCreateExplorerFolder(explorerHidden: boolean) {
     const key = locationKey(location);
     const isCurrent = () => {
       const { activePaneId, panes } = useExplorerStore.getState();
-      const active = panes.find((entry) => entry.id === pane.id);
+      const slot = panes.find((entry) => entry.id === pane.id);
+      const active = slot && activeExplorerTab(slot);
       return (
         activePaneId === pane.id &&
         active?.selection === pane.selectionStore &&

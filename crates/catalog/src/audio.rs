@@ -105,6 +105,32 @@ fn input<'a>(command: &'a mut Command, path: &Path) -> &'a mut Command {
         ])
         .arg(path)
 }
+fn artwork_png(path: &Path, cancel: Option<&AtomicBool>) -> Result<Vec<u8>> {
+    media_tool::run(
+        input(&mut Command::new(media_tool::tool("ffmpeg")?), path).args([
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=512:512:force_original_aspect_ratio=decrease",
+            "-threads",
+            "1",
+            "-f",
+            "image2pipe",
+            "-c:v",
+            "png",
+            "pipe:1",
+        ]),
+        Duration::from_secs(20),
+        cancel,
+        16 * 1024 * 1024,
+    )
+}
+
 pub(crate) fn thumbnail(
     path: &Path,
     _held: File,
@@ -113,30 +139,7 @@ pub(crate) fn thumbnail(
 ) -> Result<video::VideoInfo> {
     let info = information(path, cancel)?;
     let artwork = if info.has_artwork {
-        media_tool::run(
-            input(&mut Command::new(media_tool::tool("ffmpeg")?), path).args([
-                "-map",
-                "0:v:0",
-                "-an",
-                "-sn",
-                "-dn",
-                "-frames:v",
-                "1",
-                "-vf",
-                "scale=512:512:force_original_aspect_ratio=decrease",
-                "-threads",
-                "1",
-                "-f",
-                "image2pipe",
-                "-c:v",
-                "png",
-                "pipe:1",
-            ]),
-            Duration::from_secs(20),
-            cancel,
-            16 * 1024 * 1024,
-        )
-        .ok()
+        artwork_png(path, cancel).ok()
     } else {
         None
     };
@@ -386,6 +389,23 @@ impl Catalog {
         tokio::task::spawn_blocking(move || {
             let _held = held;
             information(&path, None)
+        })
+        .await?
+    }
+
+    pub async fn reader_audio_artwork(&self, id: &str) -> Result<Vec<u8>> {
+        let _guard = self.mutation_gate.read().await;
+        let path = self.validated_view_source(id).await?;
+        ensure!(supported(&path), "音声ではありません");
+        let held = video::open_source(&path)?;
+        let _permit = self.preview_gate.acquire().await?;
+        tokio::task::spawn_blocking(move || {
+            let _held = held;
+            if information(&path, None)?.has_artwork {
+                artwork_png(&path, None)
+            } else {
+                Ok(vec![])
+            }
         })
         .await?
     }

@@ -39,6 +39,7 @@ interface Props {
     modifiers?: { toggle?: boolean; range?: boolean },
   ) => void;
   onPreview: (asset: Asset) => void;
+  onOpenInReaderTab?: (asset: Asset) => void;
   thumbnailFailed?: boolean;
   jobs?: Pick<JobInfo, "id" | "state">[];
   search?: string;
@@ -66,6 +67,7 @@ export const AssetTile = memo(function AssetTile({
   total,
   onSelect,
   onPreview,
+  onOpenInReaderTab,
   thumbnailFailed,
   jobs,
   search = "",
@@ -157,6 +159,14 @@ export const AssetTile = memo(function AssetTile({
               () => onPreview(asset),
             );
           else onPreview(asset);
+        }}
+        onMouseDown={(event) => {
+          if (event.button === 1 && onOpenInReaderTab) event.preventDefault();
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1 || !onOpenInReaderTab || asset.missing || disabled) return;
+          event.preventDefault();
+          onOpenInReaderTab(asset);
         }}
         onKeyDown={(event) => {
           if (unregistered && event.key === "Enter") {

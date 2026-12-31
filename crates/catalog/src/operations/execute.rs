@@ -109,7 +109,7 @@ impl Catalog {
                         .to_string_lossy()
                         .eq_ignore_ascii_case(&target.to_string_lossy());
                 if moved || (case_only && rename_reached_target(item, target)?) {
-                    self.set_asset_path(&item.public.asset_id, target).await?;
+                    self.set_asset_path_after_move(item, target).await?;
                     item.public.state = OperationState::Completed;
                     item.public.message = None;
                     self.save_item(id, ordinal, item).await?;
@@ -162,7 +162,7 @@ impl Catalog {
                         "移動先フォルダが変更されています"
                     );
                     if item.copied_hash.is_some() && target.try_exists()? {
-                        self.finish_verified_copy(item, &source, target, &expected)
+                        self.finish_verified_copy(id, ordinal, item, &source, target, &expected)
                             .await?;
                     } else {
                         ensure!(
@@ -192,7 +192,7 @@ impl Catalog {
                     }
                     item.public.state = OperationState::Moved;
                     self.save_item(id, ordinal, item).await?;
-                    self.set_asset_path(&item.public.asset_id, target).await?;
+                    self.set_asset_path_after_move(item, target).await?;
                 }
             }
         }
@@ -266,12 +266,14 @@ impl Catalog {
         let stage = staging.clone();
         let to = target.to_path_buf();
         tokio::task::spawn_blocking(move || move_no_replace(&stage, &to)).await??;
-        self.finish_verified_copy(item, source, target, expected)
+        self.finish_verified_copy(id, ordinal, item, source, target, expected)
             .await
     }
     pub(super) async fn finish_verified_copy(
         &self,
-        item: &JournalItem,
+        id: &str,
+        ordinal: i64,
+        item: &mut JournalItem,
         source: &Path,
         target: &Path,
         expected: &Fingerprint,
@@ -293,14 +295,29 @@ impl Catalog {
             delete_verified_source(&original, &copied_path, &snapshot, &hash, &target_identity)
         })
         .await??;
-        Ok(())
+        item.verified_source_removed = expected.identity.is_some();
+        item.public.state = OperationState::Moved;
+        self.save_item(id, ordinal, item).await
     }
     /// Moving a file into a registered folder sorts it out of 「インポート」.
     pub(super) async fn moved_out_of_inbox(&self, id: &str) -> Result<()> {
         let mut connection = self.db.acquire().await?;
         crate::inbox::leave(&mut connection, &[id.to_owned()]).await
     }
-    pub(crate) async fn set_asset_path(&self, id: &str, path: &Path) -> Result<()> {
+    pub(super) async fn set_asset_path_after_move(&self, item: &JournalItem, path: &Path) -> Result<()> {
+        let handover = if item.verified_source_removed {
+            let old = item.source_snapshot.as_ref().and_then(|s| s.identity.as_deref())
+                .context("移動前のFile IDが見つかりません")?;
+            let new = item.target_snapshot.as_ref().and_then(|s| s.identity.as_deref())
+                .context("移動先のFile IDが見つかりません")?;
+            Some((old, new))
+        } else {
+            None
+        };
+        self.update_moved_asset_path(&item.public.asset_id, path, handover).await
+    }
+
+    async fn update_moved_asset_path(&self, id: &str, path: &Path, handover: Option<(&str, &str)>) -> Result<()> {
         let asset = self.asset(id).await?;
         let text = path.to_string_lossy().to_string();
         // The shown name follows a renamed file unless it was given its own.
@@ -311,17 +328,33 @@ impl Catalog {
             }
             _ => asset.name.clone(),
         };
+        let mut tx = self.db.begin().await?;
+        let held = handover.map(|_| crate::video::open_source(path)).transpose()?;
+        let identity = match &held {
+            Some(file) => storage::identity_file(file),
+            None => storage::identity(path),
+        };
+        if let Some((old, new)) = handover {
+            ensure!(identity.as_deref() == Some(new), crate::error::AppError::source_replaced());
+            let registered: Option<String> = sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
+                .bind(id).fetch_one(&mut *tx).await?;
+            ensure!(matches!(registered.as_deref(), Some(current) if current == old || current == new),
+                crate::error::AppError::source_replaced());
+            sqlx::query("INSERT OR IGNORE INTO verified_file_moves(asset_id,old_identity,new_identity) VALUES(?,?,?)")
+                .bind(id).bind(old).bind(new).execute(&mut *tx).await?;
+        }
         sqlx::query("UPDATE assets SET path=?,identity=?,missing=0,name=?,search=? WHERE id=?")
             .bind(&text)
-            .bind(storage::identity(path))
+            .bind(identity)
             .bind(&name)
             .bind(normalized(&format!(
                 "{} {} {} {}",
                 name, text, asset.tags, asset.note
             )))
             .bind(id)
-            .execute(&self.db)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
     pub(super) async fn apply_relink(&self, item: &JournalItem) -> Result<()> {

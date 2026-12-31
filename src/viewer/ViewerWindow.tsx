@@ -1,12 +1,14 @@
-import { registerExitReader } from "../app/exitSave";
+import { isExitSavePending, registerExitReader } from "../app/exitSave";
 import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
 import {
+  Component,
   Suspense,
   lazy,
   useCallback,
   useEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { subscribeAssetChanges, subscribeJobChanges } from "../jobUpdates";
 import { listen } from "@tauri-apps/api/event";
@@ -21,7 +23,9 @@ import { notifyError } from "../app/useNotifications";
 import type { Asset } from "../generated/Asset";
 import { invoke, NativeError } from "../ipc";
 import { WindowControls } from "../ui/WindowControls";
-import type { ReaderHandle } from "./ReaderHandle";
+import { prepareReaderClose, type ReaderHandle } from "./ReaderHandle";
+import { ReaderLoad, useReaderLoad } from "./readerLoad";
+import { ackReaderWindowMove } from "../tabApi";
 import "./viewer-window.css";
 
 const FontReader = lazy(() => import("./FontReader"));
@@ -29,13 +33,45 @@ const PdfReader = lazy(() => import("./pdf/PdfReader"));
 const DocumentReader = lazy(() => import("../documents/DocumentReader"));
 const SheetView = lazy(() => import("../sheets/SheetView"));
 
+class ViewerLoadBoundary extends Component<
+  { onFailure: () => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    this.props.onFailure();
+    notifyError(String(error));
+  }
+
+  render() {
+    return this.state.failed
+      ? <p role="alert">ビューアーを読み込めませんでした。</p>
+      : this.props.children;
+  }
+}
+
 export function ViewerWindow({ assetId }: { assetId: string }) {
+  const move = new URLSearchParams(window.location.search).get("viewerMove");
+  const reported = useRef(false);
+  const report = useCallback((loaded: boolean) => {
+    if (!move || reported.current) return;
+    reported.current = true;
+    void ackReaderWindowMove(move, loaded).catch((error) => notifyError(String(error)));
+  }, [move]);
   const [currentId, setCurrentId] = useState(assetId);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [error, setError] = useState("");
   const reader = useRef<ReaderHandle>(null);
-  useEffect(() => registerExitReader(reader), []);
   const closing = useRef(false);
+  useEffect(() => registerExitReader(reader), []);
+  useEffect(() => registerExitReader({
+    current: { flush: () => !closing.current },
+  }), []);
   const requestClose = useCallback(() => {
     void getCurrentWindow()
       .close()
@@ -45,15 +81,17 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
   useEffect(() => {
     const appWindow = getCurrentWindow();
     async function close() {
-      if (closing.current) return;
+      if (closing.current || isExitSavePending()) return;
       closing.current = true;
+      document.body.inert = true;
       try {
-        if (!reader.current || (await reader.current.flush()))
+        if (await prepareReaderClose([reader.current]) && !isExitSavePending())
           await appWindow.destroy();
       } catch (error) {
         notifyError(String(error));
       } finally {
         closing.current = false;
+        if (!isExitSavePending()) document.body.inert = false;
       }
     }
     const closeListener = appWindow.onCloseRequested((event) => {
@@ -61,7 +99,7 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       void close();
     });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || shouldIgnoreKey(event, "isComposing"))
+      if (event.key !== "Escape" || shouldIgnoreKey(event, "isComposing", "repeat"))
         return;
       // The reader handles Escape first, including cell edits and dialogs.
       setTimeout(() => {
@@ -79,15 +117,22 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
     let disposed = false;
     let refreshId = 0;
     const appWindow = getCurrentWindow();
+    function handleMissing() {
+      if (!move && !reader.current?.hasUnsavedTrial?.()) requestClose();
+      else report(false);
+      setError("ファイルの参照先を確認できません。");
+    }
     async function refresh() {
       const request = ++refreshId;
       const current = () => !disposed && request === refreshId;
       try {
         const next = await invoke("get_viewer_asset", { id: currentId });
         if (!current()) return;
-        if (next.missing && !isUnregistered(next.id)) {
-          if (!reader.current || (await reader.current.flush())) await appWindow.destroy();
-          else setError("参照先を確認できません。編集中の内容を保持しています。");
+        if (next.missing) {
+          if (isUnregistered(next.id) && !move) {
+            setAsset(next);
+            setError("");
+          } else handleMissing();
           return;
         }
         setError("");
@@ -96,11 +141,11 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
         void appWindow.setTitle(next.name).catch(() => {});
       } catch (error) {
         if (!current()) return;
-        if (error instanceof NativeError && error.code === "not_found") {
-          if (!reader.current || (await reader.current.flush())) {
-            await appWindow.destroy().catch((error) => setError(String(error)));
-          } else setError("参照先を確認できません。編集中の内容を保持しています。");
-        } else setError(String(error));
+        if (error instanceof NativeError && error.code === "not_found") handleMissing();
+        else {
+          report(false);
+          setError(String(error));
+        }
       }
     }
     const replaced = listen<string>("external-view-asset", ({ payload }) => {
@@ -121,7 +166,7 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
       for (const { stop } of listeners) stop();
       void replaced.then((stop) => stop()).catch(() => {});
     };
-  }, [currentId]);
+  }, [currentId, move, report, requestClose]);
 
   const loading = (
     <div className="inline-pdf-loading" role="status">
@@ -152,18 +197,22 @@ export function ViewerWindow({ assetId }: { assetId: string }) {
         <WindowControls onError={notifyError} />
       </header>
       {error && <p role="alert">{error}</p>}
-      <Suspense fallback={loading}>
-        {asset ? (
-          <ViewerContent
-            key={asset.id}
-            asset={asset}
-            onClose={requestClose}
-            reader={reader}
-          />
-        ) : (
-          !error && loading
-        )}
-      </Suspense>
+      <ReaderLoad.Provider value={move ? report : null}>
+        <ViewerLoadBoundary key={currentId} onFailure={() => report(false)}>
+          <Suspense fallback={loading}>
+            {asset ? (
+              <ViewerContent
+                key={asset.id}
+                asset={asset}
+                onClose={requestClose}
+                reader={reader}
+              />
+            ) : (
+              !error && loading
+            )}
+          </Suspense>
+        </ViewerLoadBoundary>
+      </ReaderLoad.Provider>
       <ToastStack />
     </main>
   );
@@ -258,11 +307,17 @@ function ViewerAudio({ asset }: { asset: Asset }) {
       invoke("preview_info", { id: asset.id, animate: false, page: 0 }),
     retry: false,
   });
+  const [mediaError, setMediaError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  useReaderLoad(loaded, !!preview.error || !!mediaError);
+  if (mediaError) return <p role="alert">{mediaError}</p>;
   if (preview.error) return <p role="alert">{String(preview.error)}</p>;
   if (!preview.data) return <p role="status">音声を準備しています…</p>;
   return (
     <audio
       controls
+      onLoadedMetadata={() => setLoaded(true)}
+      onError={() => setMediaError("音声を読み込めませんでした。")}
       src={convertFileSrc(asset.id, "media") + "?v=" + preview.data.version}
     />
   );

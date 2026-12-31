@@ -13,9 +13,10 @@ pub(crate) async fn restore_document_backup(
     id: String,
     version: String,
     revision: String,
+    identity: Option<String>,
 ) -> Result<String, AppError> {
     Ok(cat
-        .restore_document_backup(&id, &version, &revision)
+        .restore_tracked_document_backup(&id, &version, &revision, identity.as_deref())
         .await?)
 }
 #[tauri::command]
@@ -24,8 +25,9 @@ pub(crate) async fn write_text_file(
     id: String,
     text: String,
     revision: Option<String>,
+    identity: Option<String>,
 ) -> Result<String, AppError> {
-    Ok(cat.write_text(&id, text, revision).await?)
+    Ok(cat.write_tracked_text(&id, text, revision, identity.as_deref()).await?)
 }
 #[tauri::command]
 pub(crate) async fn resolve_document_refs(
@@ -37,10 +39,16 @@ pub(crate) async fn resolve_document_refs(
 }
 #[tauri::command]
 pub(crate) async fn sheet_open(
+    window: tauri::WebviewWindow,
     cat: State<'_, SharedCatalog>,
     id: String,
 ) -> Result<catalog::sheets::SheetBook, AppError> {
-    Ok(cat.sheet_open(&id).await?)
+    let result = cat.sheet_open_for_window(&id, Some(window.label().to_owned())).await?;
+    if window.app_handle().get_webview_window(window.label()).is_none() {
+        cat.sheet_close(&result.session);
+        return Err(command_error(anyhow::anyhow!("表を開くウィンドウが閉じられました")));
+    }
+    Ok(result)
 }
 #[tauri::command]
 pub(crate) async fn sheet_cells(

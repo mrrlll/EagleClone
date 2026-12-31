@@ -845,6 +845,29 @@ impl Catalog {
         self.search_with_total(request, None).await
     }
 
+    /// Match the search order, including stable ties and the random seed.
+    pub async fn tab_asset_index(&self, request: SearchRequest, id: &str) -> Result<Option<i64>> {
+        let mixed = requires_used(&request.filter) && matches!(request.sort, Sort::Used);
+        let mut query = QueryBuilder::new("SELECT position FROM (SELECT a.id,row_number() OVER (");
+        order(&mut query, &request);
+        query.push(")-1 AS position FROM ");
+        if mixed {
+            let mut external = self.external_history().await?;
+            external.retain(|asset| external_matches(&request.filter, asset) == Some(true));
+            query.push("(SELECT a.id,a.used_ms FROM assets a WHERE ");
+            predicate(&mut query, &request.filter, 0)?;
+            query
+                .push(" UNION ALL SELECT json_extract(value,'$.id'),json_extract(value,'$.used_ms') FROM json_each(")
+                .push_bind(serde_json::to_string(&external)?)
+                .push(")) a");
+        } else {
+            query.push("assets a WHERE ");
+            predicate(&mut query, &request.filter, 0)?;
+        }
+        query.push(") WHERE id=").push_bind(id);
+        Ok(query.build_query_scalar().fetch_optional(&self.db).await?)
+    }
+
     /// Later pages can use the count obtained by the first page of this result.
     pub async fn search_with_total(&self, request: SearchRequest, known_total: Option<i64>) -> Result<Page> {
         if requires_used(&request.filter) && matches!(request.sort, Sort::Used) {

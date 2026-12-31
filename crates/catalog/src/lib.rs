@@ -45,6 +45,7 @@ pub mod serial_relink;
 pub mod sheets;
 pub mod sources;
 mod storage;
+pub mod tabs;
 pub mod tag_groups;
 pub mod tags;
 mod text_backups;
@@ -151,6 +152,7 @@ impl Catalog {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS sources(path TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,path TEXT UNIQUE NOT NULL,name TEXT NOT NULL,tags TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',rating INTEGER NOT NULL DEFAULT 0,width INTEGER NOT NULL DEFAULT 0,height INTEGER NOT NULL DEFAULT 0,size INTEGER NOT NULL DEFAULT 0,missing INTEGER NOT NULL DEFAULT 0,thumbnail TEXT,search TEXT NOT NULL DEFAULT ''); CREATE INDEX IF NOT EXISTS asset_name ON assets(name,id);").execute(&db).await?;
         storage::upgrade(&db, dir).await?;
         external::initialize(&db).await?;
+        tabs::remove_unsaved_selections(&db).await?;
         let has_location_history: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM external_locations WHERE retired=0)")
                 .fetch_one(&db)

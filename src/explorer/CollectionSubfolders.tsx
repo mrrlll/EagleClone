@@ -1,5 +1,5 @@
 import { queryKeys } from "../queryKeys";
-import { useEffect } from "react";
+import { home } from "../app/useLibraryLocation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collectionAncestors, FolderSymbol } from "./folderAppearance";
 import type { Collection } from "../generated/Collection";
@@ -13,12 +13,16 @@ export function CollectionSubfolders({
   useFolderPick,
   onPick,
   onOpen,
+  onOpenInTab,
   onContextMenu,
+  onToggle,
 }: {
   parentId: string;
   useFolderPick: ReturnType<typeof createFolderPick>;
   onPick: () => void;
   onOpen: (collection: Collection) => void;
+  onToggle?: () => void;
+  onOpenInTab?: (collection: Collection) => void;
   onContextMenu: (event: React.MouseEvent, collection: Collection) => void;
 }) {
   const qc = useQueryClient();
@@ -29,10 +33,6 @@ export function CollectionSubfolders({
   const picked = useFolderPick((s) => s.collectionId);
   const editing = useFolderPick((s) => s.editing);
   const children = data?.filter((c) => c.parent_id === parentId && !c.filter);
-  useEffect(
-    () => () => useFolderPick.setState({ collectionId: null, editing: null }),
-    [useFolderPick, parentId],
-  );
   if (!children?.length) return null;
   const ancestors = [
     `collection:${parentId}`,
@@ -47,6 +47,8 @@ export function CollectionSubfolders({
       picked={picked}
       editing={editing}
       target={(collection) => ({ kind: "collection", value: collection.id })}
+      location={(collection) => ({ ...home, collection })}
+      onOpenInTab={onOpenInTab}
       art={(collection) => (
         <FolderSymbol
           id={`collection:${collection.id}`}
@@ -75,6 +77,7 @@ export function CollectionSubfolders({
         useFolderPick.setState({ collectionId: collection.id });
         onPick();
       }}
+      onToggle={onToggle}
       onContextMenu={onContextMenu}
     />
   );

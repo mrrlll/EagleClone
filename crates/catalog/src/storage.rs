@@ -536,6 +536,55 @@ pub async fn upgrade(db: &SqlitePool, dir: &Path) -> Result<()> {
         ).execute(&mut *tx).await?;
         tx.commit().await?;
     }
+    if version < 26 {
+        let mut tx = db.begin().await?;
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS tab_state(scope TEXT PRIMARY KEY, state TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS tab_selection(key TEXT PRIMARY KEY, saved INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS tab_selection_asset(
+                selection_key TEXT NOT NULL REFERENCES tab_selection(key) ON DELETE CASCADE,
+                asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                ordinal INTEGER NOT NULL,
+                PRIMARY KEY(selection_key, asset_id)
+             ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS tab_selection_order ON tab_selection_asset(selection_key, ordinal);
+             CREATE INDEX IF NOT EXISTS tab_selection_asset_id ON tab_selection_asset(asset_id);
+             CREATE TABLE IF NOT EXISTS reader_external(
+                id TEXT PRIMARY KEY, path TEXT NOT NULL COLLATE NOCASE,
+                identity TEXT NOT NULL, digest TEXT NOT NULL,
+                UNIQUE(path, identity, digest)
+             );
+             PRAGMA user_version=26;",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
+    if version < 27 {
+        let mut tx = db.begin().await?;
+        let has_version: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('reader_external') WHERE name='file_version')",
+        ).fetch_one(&mut *tx).await?;
+        if !has_version {
+            sqlx::query("ALTER TABLE reader_external ADD COLUMN file_version TEXT")
+                .execute(&mut *tx).await?;
+        }
+        sqlx::query("PRAGMA user_version=27").execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
+    if version < 28 {
+        let mut tx = db.begin().await?;
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS verified_file_moves(
+                asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                old_identity TEXT NOT NULL,
+                new_identity TEXT NOT NULL,
+                PRIMARY KEY(asset_id,old_identity,new_identity)
+             ) WITHOUT ROWID;
+             PRAGMA user_version=28;",
+        ).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 

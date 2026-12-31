@@ -37,6 +37,7 @@ pub(crate) struct ViewSession {
     identity: Option<String>,
     opened_ms: f64,
     digest: Option<String>,
+    file_version: Option<String>,
     owners: std::collections::HashSet<String>,
     idle_since: std::time::Instant,
 }
@@ -128,6 +129,212 @@ pub(crate) async fn initialize(db: &sqlx::SqlitePool) -> Result<()> {
 }
 
 impl Catalog {
+    pub async fn count_new_dropped_reader_files(&self, paths: Vec<String>, existing_ids: Vec<String>) -> Result<u32> {
+        let mut existing = std::collections::HashSet::new();
+        let mut references = std::collections::HashMap::<String, Vec<Option<String>>>::new();
+        for key in existing_ids {
+            match serde_json::from_str::<(String, Option<String>)>(&key) {
+                Ok((id, _)) if is_external_id(&id) => { existing.insert(id); }
+                Ok((id, identity)) => references.entry(id).or_default().push(identity),
+                Err(_) => { existing.insert(key); }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut count = 0;
+        for path in paths {
+            if !Path::new(&path).is_absolute() {
+                continue;
+            }
+            let Ok(path) = tokio::fs::canonicalize(path).await else { continue };
+            if !seen.insert(path.clone()) || self.check_external_path(&path).is_err() {
+                continue;
+            }
+            let Ok(metadata) = path.metadata() else { continue };
+            if !metadata.is_file() { continue }
+            let version = crate::documents::revision(&metadata);
+            if let Some(asset) = self.registered_at(&path).await? {
+                if Path::new(&asset.path) == path {
+                    let mut already_open = existing.contains(&asset.id);
+                    if let Some(identities) = references.get(&asset.id) {
+                        let current = storage::identity(&path);
+                        for old in identities {
+                            if self.reader_identity_matches(&asset.id, old.as_deref(), current.as_deref()).await? {
+                                already_open = true;
+                                break;
+                            }
+                        }
+                    }
+                    count += u32::from(!already_open);
+                    continue;
+                }
+            }
+            let identity = storage::identity(&path);
+            let in_memory = self.external_sessions.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(id, session)| {
+                existing.contains(id) && session.path == path && session.identity == identity
+                    && session.file_version.as_deref() == Some(version.as_str())
+            });
+            let saved: Vec<String> = sqlx::query_scalar("SELECT id FROM reader_external WHERE path=? AND identity=? AND file_version=?")
+                .bind(path.to_string_lossy().as_ref()).bind(identity.as_deref().unwrap_or_default())
+                .bind(version)
+                .fetch_all(&self.db).await?;
+            if !in_memory && !saved.iter().any(|id| existing.contains(id)) {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// Opens a Windows drop for viewing only. The normal external-open flow
+    /// can index files, update recent history, or follow an imported copy.
+    pub async fn open_dropped_reader_file(&self, original: &Path, owner: &str) -> Result<Asset> {
+        ensure!(original.is_absolute(), "絶対パスでファイルを指定してください");
+        let path = tokio::fs::canonicalize(original).await?;
+        self.check_external_path(&path)?;
+        ensure!(tokio::fs::metadata(&path).await?.is_file(), "ファイルを指定してください");
+        let _guard = self.external_gate.lock().await;
+        if let Some(asset) = self.registered_at(&path).await? {
+            if Path::new(&asset.path) == path {
+                return Ok(asset);
+            }
+        }
+        let session = reader_session(path).await?;
+        self.check_view_session(&session)?;
+        let id = self.reader_session_id(&session).await?
+            .unwrap_or_else(|| format!("external-{}", uuid::Uuid::new_v4()));
+        Ok(self.activate_reader_session(&id, session, owner))
+    }
+
+    pub async fn remember_reader_file(&self, id: &str) -> Result<String> {
+        if !is_external_id(id) {
+            return Ok(id.to_owned());
+        }
+        let _guard = self.external_gate.lock().await;
+        let mut session = self.authorized_session(id).await?;
+        self.check_view_session(&session)?;
+        self.check_external_path(&session.path)?;
+        if session.digest.is_none() {
+            session = reader_session(session.path).await?;
+        }
+        if let Some(saved) = self.reader_session_id(&session).await? {
+            return Ok(saved);
+        }
+        if id.starts_with("external-") {
+            return Ok(id.to_owned());
+        }
+        let id = format!("external-{}", uuid::Uuid::new_v4());
+        self.external_sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), session);
+        Ok(id)
+    }
+
+    async fn reader_session_id(&self, session: &ViewSession) -> Result<Option<String>> {
+        let path = session.path.to_str().context("パスを文字列に変換できません")?;
+        let digest = session.digest.as_deref().context("ファイルの内容を確認できません")?;
+        let saved = sqlx::query_scalar(
+            "SELECT id FROM reader_external WHERE path=? AND identity=? AND digest=?",
+        )
+        .bind(path)
+        .bind(session.identity.as_deref().unwrap_or_default())
+        .bind(digest)
+        .fetch_optional(&self.db)
+        .await?;
+        Ok(saved.or_else(|| {
+            self.external_sessions.lock().unwrap_or_else(|e| e.into_inner()).iter().find_map(|(id, existing)| {
+                (existing.path == session.path && existing.identity == session.identity && existing.digest == session.digest).then(|| id.clone())
+            })
+        }))
+    }
+
+    pub(crate) async fn persist_reader_references(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        state: &serde_json::Value,
+    ) -> Result<()> {
+        let ids: Vec<&str> = state.get("tabs").and_then(serde_json::Value::as_array)
+            .into_iter().flatten()
+            .filter_map(|tab| tab.get("fileId")?.as_str())
+            .filter(|id| id.starts_with("external-"))
+            .collect();
+        let sessions: Vec<_> = {
+            let sessions = self.external_sessions.lock().unwrap_or_else(|e| e.into_inner());
+            ids.iter().filter_map(|id| sessions.get(*id).map(|session| (*id, session.clone()))).collect()
+        };
+        sqlx::query("DELETE FROM reader_external WHERE id NOT IN (SELECT value FROM json_each(?))")
+            .bind(serde_json::to_string(&ids)?).execute(&mut **tx).await?;
+        for (id, session) in sessions {
+            if let Some(digest) = &session.digest {
+                sqlx::query("INSERT OR IGNORE INTO reader_external(id,path,identity,digest,file_version) VALUES(?,?,?,?,?)
+                             ON CONFLICT(id) DO UPDATE SET file_version=excluded.file_version")
+                    .bind(id).bind(session.path.to_string_lossy().as_ref())
+                    .bind(session.identity.as_deref().unwrap_or_default()).bind(digest).bind(&session.file_version)
+                    .execute(&mut **tx).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn reader_file_identity(&self, id: &str) -> Result<Option<String>> {
+        let _guard = self.mutation_gate.read().await;
+        self.registered_reader_identity(id).await
+    }
+
+    async fn registered_reader_identity(&self, id: &str) -> Result<Option<String>> {
+        let row: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT identity FROM assets WHERE id=? AND deleted_ms IS NULL AND purged=0",
+        )
+        .bind(id).fetch_optional(&self.db).await?;
+        let (identity,) = row.context("保存したファイルの登録情報が見つかりません")?;
+        let path = self.validated_registered_file(id, true).await?;
+        let actual = storage::identity(&path);
+        ensure!(identity.is_none() || identity == actual, "保存したファイルの原本が差し替えられています");
+        Ok(actual)
+    }
+
+    pub async fn restore_reader_file(&self, id: &str, owner: &str, identity: Option<&str>) -> Result<Asset> {
+        if !is_external_id(id) {
+            let _guard = self.mutation_gate.read().await;
+            let actual = self.registered_reader_identity(id).await?;
+            self.verify_tracked_identity(id, identity, actual.as_deref()).await?;
+            return self.asset(id).await;
+        }
+        let _guard = self.external_gate.lock().await;
+        let saved: Option<(String, String, String)> =
+            sqlx::query_as("SELECT path,identity,digest FROM reader_external WHERE id=?")
+                .bind(id)
+                .fetch_optional(&self.db)
+                .await?;
+        let (path, expected_identity, expected_digest) = match saved {
+            Some(saved) => saved,
+            None => {
+                let session = self.view_session(id)?;
+                (session.path.to_string_lossy().into_owned(), session.identity.unwrap_or_default(), session.digest.context("ファイルの内容を確認できません")?)
+            }
+        };
+        let path = PathBuf::from(path);
+        self.check_external_path(&path)?;
+        let canonical = tokio::fs::canonicalize(&path).await.context("保存したファイルがありません")?;
+        ensure!(path == canonical, "保存したファイルの参照先が変わりました");
+        let session = reader_session(path).await?;
+        ensure!(
+            session.identity.as_deref().unwrap_or_default() == expected_identity
+                && session.digest.as_deref() == Some(expected_digest.as_str()),
+            "保存したファイルが別の内容に差し替えられています"
+        );
+        self.check_view_session(&session)?;
+        Ok(self.activate_reader_session(id, session, owner))
+    }
+
+    fn activate_reader_session(&self, id: &str, session: ViewSession, owner: &str) -> Asset {
+        let asset = self.session_asset(id, session.clone());
+        let mut sessions = self.external_sessions.lock().unwrap_or_else(|e| e.into_inner());
+        sessions.retain(|_, session| {
+            !session.owners.is_empty()
+                || session.idle_since.elapsed() < std::time::Duration::from_secs(30)
+        });
+        let active = sessions.entry(id.to_owned()).or_insert(session);
+        active.owners.insert(owner.to_owned());
+        asset
+    }
+
     fn check_external_path(&self, path: &Path) -> Result<()> {
         ensure!(
             supports(path, self.sheets_enabled()),
@@ -204,37 +411,18 @@ impl Catalog {
             }
         }
 
-        let (identity, digest) = {
-            let path = path.clone();
-            tokio::task::spawn_blocking(move || -> Result<_> {
-                let mut file = crate::video::open_source(&path)?;
-                #[cfg(windows)]
-                let identity = storage::identity_file(&file);
-                #[cfg(not(windows))]
-                let identity = storage::identity(&path);
-                Ok((identity, external_digest(&mut file)?))
-            })
-            .await??
-        };
-        let opened_ms = crate::inbox::now_ms();
+        let session = reader_session(path.clone()).await?;
+        let opened_ms = session.opened_ms;
         sqlx::query(
             "INSERT INTO external_recent(id,path,identity,opened_ms) VALUES(?,?,?,?)
              ON CONFLICT(path,identity) DO UPDATE SET opened_ms=excluded.opened_ms",
         )
         .bind(format!("recent-{}", uuid::Uuid::new_v4()))
         .bind(raw)
-        .bind(identity.as_deref().unwrap_or(""))
+        .bind(session.identity.as_deref().unwrap_or(""))
         .bind(opened_ms)
         .execute(&self.db)
         .await?;
-        let session = ViewSession {
-            path,
-            identity,
-            opened_ms,
-            digest: Some(digest),
-            owners: Default::default(),
-            idle_since: std::time::Instant::now(),
-        };
         let id = {
             let mut sessions = self
                 .external_sessions
@@ -350,6 +538,7 @@ impl Catalog {
             identity: Some(row.get::<String, _>("identity")).filter(|key| !key.is_empty()),
             opened_ms: row.get("opened_ms"),
             digest: None,
+            file_version: None,
             owners: Default::default(),
             idle_since: std::time::Instant::now(),
         }
@@ -399,6 +588,18 @@ impl Catalog {
             session.owners.remove(owner);
             if session.owners.is_empty() {
                 // A related save or repeated open may already be in flight.
+                session.idle_since = std::time::Instant::now();
+            }
+        }
+    }
+
+    pub fn release_reader_window(&self, label: &str) {
+        let prefix = format!("{label}:reader:");
+        let mut sessions = self.external_sessions.lock().unwrap_or_else(|e| e.into_inner());
+        for session in sessions.values_mut() {
+            let had_owners = !session.owners.is_empty();
+            session.owners.retain(|owner| !owner.starts_with(&prefix));
+            if had_owners && session.owners.is_empty() {
                 session.idle_since = std::time::Instant::now();
             }
         }
@@ -635,6 +836,29 @@ fn external_digest(file: &mut std::fs::File) -> Result<String> {
     let mut hash = Sha256::new();
     std::io::copy(file, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
+}
+
+async fn reader_session(path: PathBuf) -> Result<ViewSession> {
+    tokio::task::spawn_blocking(move || {
+        let mut file = crate::video::open_source(&path)?;
+        let metadata = file.metadata()?;
+        ensure!(metadata.is_file(), "ファイルを指定してください");
+        #[cfg(windows)]
+        let identity = storage::identity_file(&file);
+        #[cfg(not(windows))]
+        let identity = storage::identity(&path);
+        let digest = external_digest(&mut file)?;
+        Ok(ViewSession {
+            path,
+            identity,
+            digest: Some(digest),
+            file_version: Some(crate::documents::revision(&metadata)),
+            opened_ms: crate::inbox::now_ms(),
+            owners: Default::default(),
+            idle_since: std::time::Instant::now(),
+        })
+    })
+    .await?
 }
 
 async fn same_contents(a: PathBuf, b: PathBuf) -> Result<bool> {

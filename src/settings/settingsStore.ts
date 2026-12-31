@@ -14,6 +14,8 @@ export const defaultSettings: AppSettings = {
     closeToTray: true,
     externalSeparateWindow: false,
     externalImportDirectory: "",
+    explorerTabs: false,
+    readerTabs: false,
   },
   sidebar: { hidden: [], folderDoubleClick: "toggle" },
   controls: {
@@ -53,6 +55,17 @@ export function sameSettings(a: AppSettings, b: AppSettings) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+type SaveSettings = (next: AppSettings) => Promise<AppSettings>;
+type ReaderSettingsSave = (next: AppSettings, persist: SaveSettings) => Promise<AppSettings>;
+let saveWithReaders: ReaderSettingsSave | undefined;
+
+export function registerReaderSettingsSave(handler: ReaderSettingsSave) {
+  saveWithReaders = handler;
+  return () => {
+    if (saveWithReaders === handler) saveWithReaders = undefined;
+  };
+}
+
 /**
  * Saved settings, which the rest of the app reads, and whether the 環境設定
  * screen is open. The screen keeps its unsaved edits to itself.
@@ -73,7 +86,8 @@ export const useSettings = create<{
     set((state) => ({ open: true, category: category ?? state.category })),
   close: () => set({ open: false }),
   save: async (next) => {
-    const saved = await invoke("save_settings", { settings: next });
+    const persist: SaveSettings = (settings) => invoke("save_settings", { settings });
+    const saved = await (saveWithReaders ? saveWithReaders(next, persist) : persist(next));
     set({ saved });
     return saved;
   },

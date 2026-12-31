@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import type { LibraryLocation } from "../app/useLibraryLocation";
 import { DropButton, type DropTarget } from "./Dragging";
 
 type CardProps = Omit<
@@ -20,6 +21,8 @@ export function SubfolderGrid<T>({
   editing,
   before,
   target,
+  location,
+  onOpenInTab,
   art,
   details,
   cardProps,
@@ -27,6 +30,7 @@ export function SubfolderGrid<T>({
   onOpen,
   onPick,
   onContextMenu,
+  onToggle,
 }: {
   /** The folder shown: the section opens again when it changes. */
   sectionKey: string;
@@ -38,6 +42,8 @@ export function SubfolderGrid<T>({
   /** Placed above the section (the「サブフォルダの内容を表示」check). */
   before?: ReactNode;
   target: (item: T) => DropTarget;
+  location?: (item: T) => LibraryLocation;
+  onOpenInTab?: (item: T) => void;
   /** The picture, inside `.folder-art`. */
   art: (item: T) => ReactNode;
   /** A line under the name. */
@@ -47,6 +53,7 @@ export function SubfolderGrid<T>({
   renderEditor: (item: T, art: ReactNode) => ReactNode;
   onOpen: (item: T) => void;
   onPick: (item: T) => void;
+  onToggle?: () => void;
   onContextMenu: (event: React.MouseEvent, item: T) => void;
 }) {
   const section = useRef<HTMLDetailsElement>(null);
@@ -66,6 +73,7 @@ export function SubfolderGrid<T>({
         open
         key={sectionKey}
         ref={section}
+        onToggle={onToggle}
       >
         <summary>
           サブフォルダー <small>({items.length})</small>
@@ -81,6 +89,8 @@ export function SubfolderGrid<T>({
                 {...cardProps?.(item)}
                 type="button"
                 target={target(item)}
+                location={onOpenInTab ? location?.(item) : undefined}
+                onOpenInTab={onOpenInTab ? () => onOpenInTab(item) : undefined}
                 key={id}
                 className={
                   picked === id ? "subfolder-card selected" : "subfolder-card"

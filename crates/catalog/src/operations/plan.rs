@@ -178,6 +178,7 @@ impl Catalog {
                 source_snapshot: snapshot,
                 target_snapshot,
                 copied_hash: None,
+                verified_source_removed: false,
                 staging: None,
                 staging_identity: None,
                 trash_confirmed: false,

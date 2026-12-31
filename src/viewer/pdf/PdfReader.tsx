@@ -23,6 +23,8 @@ import type { OutlineEntry } from "./PdfOutline";
 import { ContextMenu } from "../../ui/ContextMenu";
 import { readPdfPanel, savePdfPanel } from "../pdfPanel";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import { useReaderActivity } from "../readerActivity";
+import { useReaderLoad } from "../readerLoad";
 import { isUnregistered } from "../../externalAsset";
 import { exportPdfHtml } from "./pdfHtml";
 import {
@@ -97,6 +99,7 @@ export default function PdfReader({
   onClose?: () => void;
   ref?: Ref<ReaderHandle>;
 }) {
+  const { active, autoFocus, latest: activity } = useReaderActivity();
   const root = useRef<HTMLElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const pageInput = useRef<HTMLInputElement>(null);
@@ -123,6 +126,7 @@ export default function PdfReader({
   const restoreContextSelection = useCallback(() => {
     const range = pendingSelection.current;
     if (
+      !activity.current.active ||
       !range ||
       !range.startContainer.isConnected ||
       !range.endContainer.isConnected
@@ -132,7 +136,7 @@ export default function PdfReader({
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-  }, []);
+  }, [activity]);
   const closeContext = useCallback(() => {
     pendingSelection.current = context?.range;
     setContext(undefined);
@@ -182,8 +186,8 @@ export default function PdfReader({
     historyTimer.current = setTimeout(() => setBackPage(undefined), 8000);
   }, []);
   useEffect(() => {
-    container.current?.focus({ preventScroll: true });
-  }, [asset.id]);
+    if (active && autoFocus) container.current?.focus({ preventScroll: true });
+  }, [active, autoFocus, asset.id]);
   const pages = useRef<HTMLDivElement>(null);
   const engine = useRef<{
     viewer: PDFViewer;
@@ -225,6 +229,17 @@ export default function PdfReader({
     [password, setPassword] = useState(""),
     [needsPassword, setNeedsPassword] = useState(false),
     [wrongPassword, setWrongPassword] = useState(false);
+  const [rendered, setRendered] = useState(false);
+  const [renderFailed, setRenderFailed] = useState(false);
+  useReaderLoad(rendered, !!error || renderFailed);
+  const refreshFit = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (active) refreshFit.current();
+    else {
+      pendingSelection.current = undefined;
+      setContext(undefined);
+    }
+  }, [active]);
   const [readingSource, setReadingSource] = useState<string | null>(null);
   const [readingEdit, setReadingEdit] = useState<ReadingEdit>();
   const [encrypted, setEncrypted] = useState(false);
@@ -240,7 +255,7 @@ export default function PdfReader({
     pdf: pdfDocument,
     source: readingSource,
     enabled: ready,
-    blocked: !!(context || readingEdit || bookmarkName || needsPassword),
+    blocked: !active || !!(context || readingEdit || bookmarkName || needsPassword),
     view: `${zoom.value}:${zoom.percent}:${viewMode.rotation}:${viewMode.scrollMode}:${viewMode.spreadMode}`,
     scroll: container,
     getPage: getReadingPage,
@@ -258,6 +273,7 @@ export default function PdfReader({
   const panelTab = panel.tab ?? (outline.length ? "outline" : "thumbnails");
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
+      if (!entry.contentRect.width) return;
       setCompact(entry.contentRect.width < 600);
     });
     observer.observe(root.current!);
@@ -284,6 +300,8 @@ export default function PdfReader({
     let fitFrame = 0;
     let restoringPage: number | undefined;
     setReady(false);
+    setRendered(false);
+    setRenderFailed(false);
     setError("");
     setNeedsPassword(false);
     setWrongPassword(false);
@@ -339,6 +357,18 @@ export default function PdfReader({
         applyPdfTextRuns(textLayer.div, pdfPage);
         alignPdfTextSpacing(textLayer.div);
       };
+      let hasRendered = false;
+      bus.on(
+        "pagerendered",
+        (event: { cssTransform: boolean; isDetailView: boolean; error?: unknown }) => {
+          if (disposed || hasRendered || event.cssTransform || event.isDetailView) return;
+          if (event.error) setRenderFailed(true);
+          else {
+            hasRendered = true;
+            setRendered(true);
+          }
+        },
+      );
       bus.on("textlayerrendered", ({ source }: { source: TextPageView }) =>
         alignTextLayer(source),
       );
@@ -388,7 +418,7 @@ export default function PdfReader({
               before.top !== after.top
             )
               rememberJump(before);
-            scroll.focus({ preventScroll: true });
+            if (activity.current.active) scroll.focus({ preventScroll: true });
           } catch (error) {
             if (!disposed) notifyError(String(error));
           }
@@ -405,13 +435,22 @@ export default function PdfReader({
         textLayerMode: 1,
         annotationMode: 1,
       });
-      fitObserver = new ResizeObserver(() => {
+      let fittedWidth = 0;
+      let fittedHeight = 0;
+      const fit = () => {
         cancelAnimationFrame(fitFrame);
         fitFrame = requestAnimationFrame(() => {
-          if (initialized && !disposed)
-            refit(viewer, restoringPage ?? viewer.currentPageNumber);
+          const scroll = container.current;
+          if (!scroll || !initialized || disposed || !activity.current.active) return;
+          const { clientWidth: width, clientHeight: height } = scroll;
+          if (!width || !height || (width === fittedWidth && height === fittedHeight)) return;
+          fittedWidth = width;
+          fittedHeight = height;
+          refit(viewer, restoringPage ?? viewer.currentPageNumber);
         });
-      });
+      };
+      refreshFit.current = fit;
+      fitObserver = new ResizeObserver(fit);
       fitObserver.observe(container.current!);
       links.setViewer(viewer);
       engine.current = { viewer, links, bus };
@@ -1662,7 +1701,7 @@ export default function PdfReader({
                 <label>
                   PDFのパスワード
                   <input
-                    autoFocus
+                    autoFocus={active && autoFocus}
                     type="password"
                     required
                     value={password}
@@ -1682,7 +1721,7 @@ export default function PdfReader({
           )}
         </div>
       </div>
-      {context && (
+      {active && context && (
         <ContextMenu
           x={context.x}
           y={context.y}
@@ -1692,7 +1731,7 @@ export default function PdfReader({
           onError={notifyError}
         />
       )}
-      {bookmarkName && (
+      {active && bookmarkName && (
         <NameDialog
           request={bookmarkName}
           onClose={() => {

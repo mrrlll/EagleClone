@@ -1,3 +1,5 @@
+import { useReaderLoad } from "./readerLoad";
+import { useReaderActivity } from "./readerActivity";
 import { isUnregistered } from "../externalAsset";
 import { queryKeys } from "../queryKeys";
 import { isDialogOpen, shouldIgnoreKey } from "../keyboard";
@@ -29,6 +31,7 @@ export function ImagePopup({
   annotationTarget,
   inline = false,
 }: Props) {
+  const { active, autoFocus } = useReaderActivity();
   const [animate, setAnimate] = useState(true),
     [fit, setFit] = useState(true),
     [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 }),
@@ -74,6 +77,7 @@ export function ImagePopup({
   const url = info
     ? `${convertFileSrc(asset.id, "media")}?animate=${animate ? 1 : 0}&v=${info.version}&restart=${restart}`
     : "";
+  useReaderLoad(!!url && loaded === url, !!query.error || !!error);
   useEffect(() => {
     setFit(true);
     setView({ scale: 1, x: 0, y: 0 });
@@ -86,7 +90,7 @@ export function ImagePopup({
     setMotion("none");
   }, [asset.id]);
   useEffect(() => {
-    if (!stage) return;
+    if (!active || !stage) return;
     const observer = new ResizeObserver(([entry]) =>
       setViewport({
         width: entry.contentRect.width,
@@ -95,17 +99,17 @@ export function ImagePopup({
     );
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [stage]);
+  }, [active, stage]);
   useEffect(() => {
-    if (inline) stage?.focus({ preventScroll: true });
-  }, [inline, stage, asset.id]);
+    if (active && autoFocus && inline) stage?.focus({ preventScroll: true });
+  }, [active, autoFocus, inline, stage, asset.id]);
   const size = natural.width
     ? natural
     : info?.width
       ? { width: info.width, height: info.height }
       : { width: asset.width, height: asset.height };
   useEffect(() => {
-    if (!fit || !size.width || !viewport.width || !stage) return;
+    if (!active || !fit || !size.width || !viewport.width || !stage) return;
     const fitted = { scale: fitScale(size, viewport), x: 0, y: 0 };
     if (opened.current) {
       setView(fitted);
@@ -175,7 +179,7 @@ export function ImagePopup({
         () => setGrowing(false),
       );
     else setGrowing(false);
-  }, [fit, size.width, size.height, viewport, stage]);
+  }, [active, fit, size.width, size.height, viewport, stage]);
   useEffect(() => {
     if (!stage) return;
     const wheel = (e: WheelEvent) => {
@@ -195,11 +199,12 @@ export function ImagePopup({
     return () => stage.removeEventListener("wheel", wheel);
   }, [stage]);
   useEffect(() => {
-    if (menu)
+    if (!active) setMenu(null);
+    else if (menu)
       menuRoot.current
         ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
         ?.focus();
-  }, [menu]);
+  }, [active, menu]);
   function zoom(factor: number) {
     setFit(false);
     setMotion("zoom");

@@ -117,11 +117,27 @@ pub(crate) async fn open_viewer(
         window.unminimize().map_err(command_error)?;
         return window.set_focus().map_err(command_error);
     }
-    let query = tauri::Url::parse_with_params("http://localhost/", [("viewer", &asset_id)])
-        .map_err(command_error)?;
+    create_viewer(app, cat, &asset, &label, None).await?;
+    Ok(())
+}
+
+pub(crate) async fn create_viewer(
+    app: &tauri::AppHandle,
+    cat: &Catalog,
+    asset: &catalog::Asset,
+    label: &str,
+    move_request: Option<&str>,
+) -> Result<tauri::WebviewWindow, AppError> {
+    let asset_id = &asset.id;
+    let external = catalog::external::is_external_id(asset_id);
+    let mut params = vec![("viewer", asset_id.as_str())];
+    if let Some(request) = move_request {
+        params.push(("viewerMove", request));
+    }
+    let query = tauri::Url::parse_with_params("http://localhost/", params).map_err(command_error)?;
     let page = format!("index.html?{}", query.query().unwrap_or_default());
     let mut builder =
-        tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App(page.into()))
+        tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page.into()))
             .title(&asset.name)
             .inner_size(960.0, 800.0)
             .decorations(false)
@@ -132,18 +148,18 @@ pub(crate) async fn open_viewer(
     builder = crate::windows::with_shared_webview_data(builder, &runtime);
     if external {
         crate::sync::lock(&app.state::<crate::external_open::ExternalWindows>().0)
-            .insert(label.clone(), asset_id.clone());
-        cat.retain_external_view(&asset_id, &label);
+            .insert(label.to_owned(), asset_id.clone());
+        cat.retain_external_view(asset_id, label);
     }
     let window = builder.build().map_err(|error| {
-        crate::sync::lock(&app.state::<crate::external_open::ExternalWindows>().0).remove(&label);
-        cat.release_external_view(&asset_id, &label);
+        crate::sync::lock(&app.state::<crate::external_open::ExternalWindows>().0).remove(label);
+        cat.release_external_view(asset_id, label);
         command_error(error)
     })?;
     if let Ok(settings) = cat.settings().await {
         let _ = window.set_zoom(f64::from(settings.general.zoom) / 100.0);
     }
-    Ok(())
+    Ok(window)
 }
 #[tauri::command]
 pub(crate) async fn asset_palette(

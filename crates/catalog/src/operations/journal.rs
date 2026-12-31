@@ -203,7 +203,7 @@ impl Catalog {
                         && target.try_exists()?
                         && owns_destination(&item, &target)
                     {
-                        match self.set_asset_path(&item.public.asset_id, &target).await {
+                        match self.set_asset_path_after_move(&item, &target).await {
                             Ok(()) => {
                                 if kind == "move" {
                                     self.moved_out_of_inbox(&item.public.asset_id).await?;

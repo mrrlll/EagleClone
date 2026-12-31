@@ -828,7 +828,7 @@ fn extension(path: &Path) -> String {
 }
 
 impl Catalog {
-    fn plugin_formats(&self) -> std::sync::RwLockReadGuard<'_, PluginFormats> {
+    pub(crate) fn plugin_formats(&self) -> std::sync::RwLockReadGuard<'_, PluginFormats> {
         self.plugin_formats
             .read()
             .unwrap_or_else(|e| e.into_inner())
@@ -855,7 +855,14 @@ impl Catalog {
     /// some format may now be registered that were skipped before, so the
     /// caller can rescan the sources.
     pub async fn apply_plugin_formats(&self, formats: PluginFormats) -> Result<bool> {
+        let _mutation = self.mutation_gate.write().await;
         let before = self.plugin_formats().clone();
+        if !before.hidden.contains("csv") && formats.hidden.contains("csv") {
+            ensure!(
+                !self.sheet_sessions.in_use(),
+                "開いている表をすべて閉じてからCSV・Excelプラグインを無効にしてください"
+            );
+        }
         let mut tx = self.db.begin().await?;
         sqlx::query("DELETE FROM hidden_formats")
             .execute(&mut *tx)
@@ -872,9 +879,6 @@ impl Catalog {
                 .handlers
                 .keys()
                 .any(|f| !before.handlers.contains_key(f));
-        if formats.hidden.contains("csv") {
-            self.sheet_sessions.clear();
-        }
         crate::documents::set_plugin_kinds(
             formats
                 .handlers

@@ -8,7 +8,7 @@ import type { Collection } from "../generated/Collection";
 import { useSmartFolderDialog } from "./dialogStore";
 import { useSettings } from "../settings/settingsStore";
 import { DropButton } from "../explorer/Dragging";
-import { home } from "../app/useLibraryLocation";
+import { home, type LibraryLocation } from "../app/useLibraryLocation";
 import "./smart-folder.css";
 
 /** Sidebar section listing saved searches. Ordinary folders live in CollectionPanel. */
@@ -16,9 +16,11 @@ export function SmartFolderPanel({
   active,
   onSelect,
   onContextMenu,
+  onOpenInTab,
 }: {
   active: string | null;
   onSelect: (collection: Collection) => void;
+  onOpenInTab?: (location: LibraryLocation) => void;
   onContextMenu: (event: React.MouseEvent, collection: Collection) => void;
 }) {
   const open = useSmartFolderDialog((state) => state.open);
@@ -49,6 +51,7 @@ export function SmartFolderPanel({
           <span className="collection-toggle-spacer" />
           <DropButton
             location={{ ...home, collection: c }}
+            onOpenInTab={onOpenInTab}
             className={`collection-name${active === c.id ? " active" : ""}`}
             title={c.name}
             onClick={() => onSelect(c)}

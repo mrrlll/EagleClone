@@ -17,6 +17,7 @@ import type { Filter } from "../generated/Filter";
 import type { Selection } from "../generated/Selection";
 import type { Source } from "../generated/Source";
 import {
+  home,
   isHome,
   viewFilters,
   type LibraryLocation,
@@ -24,6 +25,7 @@ import {
 } from "../app/useLibraryLocation";
 import { useState, type MouseEvent, type Ref } from "react";
 import { fixedViews, useHiddenViews, ViewsMenu } from "./ViewsMenu";
+import { DropButton } from "../explorer/Dragging";
 import "./sidebar.css";
 
 /**
@@ -85,6 +87,7 @@ export function Sidebar({
   onTrashContextMenu,
   onOpenFolder,
   onOpenCollection,
+  openLocationInTab,
   onAddFolder,
   onRescan,
   onFolderContext,
@@ -107,6 +110,7 @@ export function Sidebar({
   onTrashContextMenu: (event: React.MouseEvent) => void;
   onOpenFolder: (path: string, recursive?: boolean) => void;
   onOpenCollection: (collection: Collection | null) => void;
+  openLocationInTab?: (location: LibraryLocation) => void;
   onAddFolder: () => void;
   onRescan: () => void;
   onFolderContext: (
@@ -127,7 +131,7 @@ export function Sidebar({
   const counts = useViewCounts();
   const hidden = useHiddenViews().hidden;
   const showCounts = useSettings((s) => s.saved.general.showCounts);
-  const [viewsMenu, setViewsMenu] = useState<{ x: number; y: number } | null>(
+  const [viewsMenu, setViewsMenu] = useState<{ x: number; y: number; view?: LibraryView } | null>(
     null,
   );
   return (
@@ -176,8 +180,10 @@ export function Sidebar({
               ({ view }) => fixedViews.has(view) || !hidden.includes(view),
             )
             .map(({ view, icon, label }) => (
-              <button
+              <DropButton
                 key={view}
+                location={openLocationInTab ? { ...home, libraryView: view } : undefined}
+                onOpenInTab={openLocationInTab}
                 className={
                   (
                     view === "all"
@@ -189,7 +195,10 @@ export function Sidebar({
                 }
                 onClick={() => onShowView(view)}
                 onContextMenu={
-                  view === "trash" ? onTrashContextMenu : undefined
+                  view === "trash" ? onTrashContextMenu : openLocationInTab ? (event) => {
+                    event.preventDefault();
+                    setViewsMenu({ x: event.clientX, y: event.clientY, view });
+                  } : undefined
                 }
               >
                 <Icon name={icon} />
@@ -199,18 +208,20 @@ export function Sidebar({
                     ? counts[view].toLocaleString()
                     : ""}
                 </small>
-              </button>
+              </DropButton>
             ))}
         </nav>
         <div className="sidebar-scroll">
           <SmartFolderPanel
             active={location.collection?.id ?? null}
             onSelect={onOpenCollection}
+            onOpenInTab={openLocationInTab}
             onContextMenu={onCollectionContext}
           />
           <CollectionPanel
             active={location.collection?.id ?? null}
             onSelect={onOpenCollection}
+            onOpenInTab={openLocationInTab}
             onContextMenu={onCollectionContext}
             selection={selection}
             selectedCount={selectedCount}
@@ -236,6 +247,7 @@ export function Sidebar({
               roots={roots}
               active={location.source}
               onSelect={onOpenFolder}
+              onOpenInTab={openLocationInTab}
               onContextMenu={onFolderContext}
             />
           </section>
@@ -250,6 +262,9 @@ export function Sidebar({
           x={viewsMenu.x}
           y={viewsMenu.y}
           rows={views}
+          onOpenInTab={viewsMenu.view && openLocationInTab
+            ? () => openLocationInTab({ ...home, libraryView: viewsMenu.view! })
+            : undefined}
           onClose={() => setViewsMenu(null)}
         />
       )}

@@ -3,4 +3,4 @@
 /**
  * Stable IPC codes. Display text is kept separately and is never parsed by UI.
  */
-export type ErrorCode = "not_found" | "permission_denied" | "already_exists" | "busy" | "invalid_input" | "unsupported" | "resource_limit" | "corrupt_data" | "cancelled" | "conflict" | "operation_failed";
+export type ErrorCode = "not_found" | "permission_denied" | "already_exists" | "busy" | "invalid_input" | "unsupported" | "resource_limit" | "corrupt_data" | "cancelled" | "conflict" | "source_replaced" | "operation_failed";

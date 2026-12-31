@@ -5,7 +5,9 @@ import {
   type ExplorerPaneId,
 } from "../explorer/explorerStore";
 import type { ExplorerPaneModel } from "../explorer/useExplorerPane";
-import { notify } from "../app/useNotifications";
+import { isUnregistered } from "../externalAsset";
+import { retainReaderFile, releaseReaderFile } from "../tabApi";
+import { notifyError, notify } from "../app/useNotifications";
 import { useAudio } from "./audioStore";
 
 export type PlayingAudio = {
@@ -27,6 +29,22 @@ export function useAudioQueue(
   const [playing, setPlaying] = useState<PlayingAudio | null>(null);
   const queue = useRef<Asset[]>([]);
   const serial = useRef(0);
+  const request = useRef(0);
+  const retained = useRef<{ id: string; owner: string } | null>(null);
+  function releaseCurrent() {
+    const file = retained.current;
+    retained.current = null;
+    if (file) void releaseReaderFile(file.id, file.owner).catch((error) => notifyError(String(error)));
+  }
+  useEffect(() => () => {
+    request.current++;
+    releaseCurrent();
+  }, []);
+  function close() {
+    request.current++;
+    releaseCurrent();
+    setPlaying(null);
+  }
   useEffect(() => {
     if (!playing) return;
     const fresh = items.find((item) => item.id === playing.asset.id);
@@ -35,6 +53,7 @@ export function useAudioQueue(
   }, [items, playing]);
   /** Plays `asset` from `pane`; the same file again goes on where it is. */
   function play(asset: Asset, pane: ExplorerPaneModel) {
+    const sequence = ++request.current;
     const audio = useAudio.getState();
     // Started otherwise than with Space or Enter: Escape leaves it be.
     useAudio.setState({ keyed: false });
@@ -44,13 +63,22 @@ export function useAudioQueue(
       return;
     }
     const files = pane.items.filter((item) => item.kind === "audio");
-    queue.current = files.some((item) => item.id === asset.id)
-      ? files
-      : [asset];
-    setPlaying({
-      asset,
-      serial: ++serial.current,
-      paneId: pane.id,
+    function start(nextRetained: typeof retained.current) {
+      releaseCurrent();
+      retained.current = nextRetained;
+      queue.current = files.some((item) => item.id === asset.id) ? files : [asset];
+      setPlaying({ asset, serial: ++serial.current, paneId: pane.id });
+    }
+    if (!isUnregistered(asset.id)) {
+      start(null);
+      return;
+    }
+    const owner = `audio:${crypto.randomUUID()}`;
+    void retainReaderFile(asset.id, owner).then(() => {
+      if (request.current === sequence) start({ id: asset.id, owner });
+      else return releaseReaderFile(asset.id, owner);
+    }).catch((error) => {
+      if (request.current === sequence) notifyError(String(error), "音声を開けませんでした");
     });
   }
   function navigate(delta: number, wrap = false) {
@@ -59,7 +87,7 @@ export function useAudioQueue(
     const index = list.findIndex((item) => item.id === playing.asset.id);
     const next =
       list[wrap ? (index + delta + list.length) % list.length : index + delta];
-    if (next)
+    if (next && next.id !== playing.asset.id)
       setPlaying({
         ...playing,
         asset: next,
@@ -87,7 +115,7 @@ export function useAudioQueue(
     play,
     navigate,
     locate,
-    close: () => setPlaying(null),
+    close,
     canPrevious: index > 0,
     canNext: index >= 0 && index < queue.current.length - 1,
   };

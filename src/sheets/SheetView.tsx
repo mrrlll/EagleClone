@@ -1,3 +1,5 @@
+import { useReaderActivity } from "../viewer/readerActivity";
+import { useReaderLoad } from "../viewer/readerLoad";
 import { isUnregistered } from "../externalAsset";
 import { copyText } from "../clipboard";
 import {
@@ -56,10 +58,14 @@ export default function SheetView({
   onClose: () => void;
   ref?: React.Ref<ReaderHandle>;
 }) {
+  const { active: visibleReader, autoFocus, latest: activity } = useReaderActivity();
+  const trialEdited = useRef(false);
   const [book, setBook] = useState<SheetBook | null>(null);
   const [sheets, setSheets] = useState<SheetInfo[]>([]);
   const [sheet, setSheet] = useState(0);
   const [error, setError] = useState("");
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
+  useReaderLoad(loadState === "ready", loadState === "failed");
   const [loadKey, setLoadKey] = useState(0);
   const cells = useRef(new Map<string, SheetCell>());
   const loaded = useRef(new Set<string>());
@@ -93,6 +99,7 @@ export default function SheetView({
   const readerActions = useRef<ReaderHandle>({ flush });
   readerActions.current = {
     flush,
+    hasUnsavedTrial: () => !editable && !readOnly && (trialEdited.current || !!editing || formula !== null),
     escape: () => {
       if (!editing && formula === null) return false;
       cancel();
@@ -103,10 +110,14 @@ export default function SheetView({
   };
   useImperativeHandle(ref, () => ({
     flush: () => readerActions.current.flush(),
+    hasUnsavedTrial: () => !!readerActions.current.hasUnsavedTrial?.(),
     escape: () => readerActions.current.escape?.() ?? false,
   }), []);
   async function flush() {
-    if (editable && (editing || formula !== null || cellCommit.current)) {
+    const committing = cellCommit.current;
+    if (committing) {
+      if (!(await committing)) return false;
+    } else if (editable && (editing || formula !== null)) {
       const value = formula ?? input.current?.value ?? editing?.value ?? "";
       if (!(await commit(value))) return false;
     }
@@ -128,11 +139,13 @@ export default function SheetView({
     let disposed = false;
     let opened: string | null = null;
     setError("");
+    setLoadState("loading");
     setBook(null);
     generation.current++;
     cells.current.clear();
     loaded.current.clear();
     undo.current = [];
+    trialEdited.current = false;
     void invoke("sheet_open", { id: asset.id })
       .then((result) => {
         opened = result.session;
@@ -145,9 +158,14 @@ export default function SheetView({
         setSheets(result.sheets);
         const first = result.sheets.findIndex((s) => !s.hidden);
         setSheet(Math.max(0, first));
+        if (!result.sheets.length) setLoadState("ready");
         setVersion((v) => v + 1);
       })
-      .catch((e) => !disposed && setError(message(e)));
+      .catch((e) => {
+        if (disposed) return;
+        setError(message(e));
+        setLoadState("failed");
+      });
     return () => {
       disposed = true;
       const session = opened;
@@ -195,7 +213,7 @@ export default function SheetView({
 
   // Load the chunks of cells around the visible area.
   useEffect(() => {
-    if (!session || !visible || !info) return;
+    if (!visibleReader || !session || !visible || !info) return;
     const wanted: Area[] = [];
     const rowsFrom = frozenRows ? 1 : visible.top;
     const columnsFrom = frozenColumns ? 1 : visible.left;
@@ -216,7 +234,10 @@ export default function SheetView({
           right: (c + 1) * CHUNK_COLUMNS,
         });
       }
-    if (!wanted.length) return;
+    if (!wanted.length) {
+      if (!info.rows || !info.columns) setLoadState("ready");
+      return;
+    }
     // Results are kept even when the view moved on meanwhile: the chunks are
     // already marked as loaded. Only a reload (new generation) drops them.
     const requested = generation.current;
@@ -229,13 +250,16 @@ export default function SheetView({
         if (requested !== generation.current) return;
         for (const list of results)
           for (const cell of list) cells.current.set(key(sheet, cell.row, cell.column), cell);
+        setLoadState("ready");
         setVersion((v) => v + 1);
       })
       .catch((e) => {
-        if (requested === generation.current) loaded.current.clear();
+        if (requested !== generation.current) return;
+        loaded.current.clear();
+        setLoadState((state) => state === "ready" ? state : "failed");
         setError(message(e));
       });
-  }, [session, sheet, visible, info, frozenRows, frozenColumns, version]);
+  }, [visibleReader, session, sheet, visible, info, frozenRows, frozenColumns, version]);
 
   /** Recalculated values can change anywhere: drop the cache and reload. */
   const refresh = useCallback((next?: SheetInfo[]) => {
@@ -254,21 +278,24 @@ export default function SheetView({
     async (edits: { row: number; column: number; input: string }[], record = true) => {
       if (!session || !edits.length) return true;
       if (readOnly) return false;
-      if (record)
-        undo.current.push({
+      const previous = record ? {
           sheet,
           edits: edits.map((e) => ({
             row: e.row,
             column: e.column,
             input: cells.current.get(key(sheet, e.row, e.column))?.input ?? "",
           })),
-        });
-      if (undo.current.length > 100) undo.current.shift();
+        } : null;
       return trackEdit((async () => {
         try {
           const next = await invoke("sheet_set", { session, sheet, edits });
+          if (previous) {
+            undo.current.push(previous);
+            if (undo.current.length > 100) undo.current.shift();
+          }
           refresh(next);
           if (editable) autosave.changed();
+          else trialEdited.current = true;
           return true;
         } catch (e) {
           setError(message(e));
@@ -340,12 +367,15 @@ export default function SheetView({
     setFormula(null);
   }, [focus.row, focus.column, sheet]);
   useEffect(() => {
-    if (!editing) input.current?.focus({ preventScroll: true });
-  }, [focus, editing, book]);
+    if (visibleReader && autoFocus && !editing) input.current?.focus({ preventScroll: true });
+  }, [visibleReader, autoFocus, focus, editing, book]);
+  useEffect(() => {
+    if (!visibleReader) setMenu(null);
+  }, [visibleReader]);
 
   // Status bar: sum, average and count of the selection.
   useEffect(() => {
-    if (!session) return;
+    if (!visibleReader || !session) return;
     const size = (selection.bottom - selection.top + 1) * (selection.right - selection.left + 1);
     if (size < 2 || size > 20000) {
       setSummary(null);
@@ -358,15 +388,16 @@ export default function SheetView({
     }, 150);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, sheet, selection.top, selection.left, selection.bottom, selection.right, version]);
+  }, [visibleReader, session, sheet, selection.top, selection.left, selection.bottom, selection.right, version]);
 
   function startEditing(value: string, arrows: boolean) {
     if (readOnly) return;
+    const element = input.current;
+    if (!element) return;
+    element.value = value;
     setEditing({ value, arrows });
     requestAnimationFrame(() => {
-      const element = input.current;
-      if (!element) return;
-      element.value = value;
+      if (!activity.current.active || input.current !== element) return;
       element.focus();
       element.setSelectionRange(value.length, value.length);
     });
@@ -411,7 +442,7 @@ export default function SheetView({
   async function paste() {
     if (readOnly) return;
     const text = await navigator.clipboard.readText();
-    if (!text) return;
+    if (!text || !activity.current.active || input.current?.closest("[inert]")) return;
     const rows = fromTsv(text);
     const edits = rows.flatMap((row, r) =>
       row.map((value, c) => ({ row: focus.row + r, column: focus.column + c, input: value })),
@@ -432,9 +463,10 @@ export default function SheetView({
     await apply(edits);
   }
   async function undoLast() {
-    const last = undo.current.pop();
+    const last = undo.current.at(-1);
     if (!last || last.sheet !== sheet) return;
-    await apply(last.edits, false);
+    undo.current.pop();
+    if (!(await apply(last.edits, false))) undo.current.push(last);
   }
 
   function keydown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -447,6 +479,7 @@ export default function SheetView({
     }
     const value = event.currentTarget.value;
     const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.key === "Tab") return;
     if (editing) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -507,9 +540,7 @@ export default function SheetView({
       case "Escape":
         event.preventDefault();
         event.stopPropagation();
-        return void flush().then((ok) => {
-          if (ok) onClose();
-        });
+        return onClose();
     }
     if (mod) {
       const k = event.key.toLowerCase();
@@ -536,7 +567,7 @@ export default function SheetView({
   // Scroll and size.
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (!element) return;
+    if (!visibleReader || !element) return;
     const update = () =>
       setViewport({
         top: element.scrollTop,
@@ -552,7 +583,7 @@ export default function SheetView({
       observer.disconnect();
       element.removeEventListener("scroll", update);
     };
-  }, [book]);
+  }, [book, visibleReader]);
 
   // Mouse selection.
   const dragging = useRef(false);
@@ -577,6 +608,7 @@ export default function SheetView({
     const cell = cellFromPoint(event);
     if (!cell || !layout) return;
     event.preventDefault();
+    input.current?.focus({ preventScroll: true });
     if (editing) void commit(input.current?.value ?? "");
     if (y < HEADER_HEIGHT && x >= ROW_HEADER_WIDTH) {
       // Column header: the whole column.
@@ -620,6 +652,7 @@ export default function SheetView({
         <p role="alert" className="error">
           {error}
         </p>
+        <button onClick={() => setLoadKey((key) => key + 1)}>再試行</button>
       </section>
     );
   if (!book || !info || !layout || !visible)
@@ -1012,7 +1045,7 @@ export default function SheetView({
           scroller.current?.scrollTo(0, 0);
         }}
       />
-      {menu && (
+      {visibleReader && menu && (
         <ContextMenu
           x={menu.x}
           y={menu.y}

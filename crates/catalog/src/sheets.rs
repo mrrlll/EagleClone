@@ -642,13 +642,27 @@ pub enum Structure {
 pub(crate) struct Session {
     asset_id: String,
     path: PathBuf,
+    identity: Option<String>,
     book: Workbook,
     revision: String,
+    _slot: tokio::sync::OwnedSemaphorePermit,
 }
-#[derive(Default)]
 pub(crate) struct Sessions {
-    open: Mutex<HashMap<String, Arc<Mutex<Session>>>>,
-    order: Mutex<Vec<String>>,
+    open: Mutex<HashMap<String, OpenSession>>,
+    slots: Arc<tokio::sync::Semaphore>,
+}
+struct OpenSession {
+    session: Arc<Mutex<Session>>,
+    owner: Option<String>,
+}
+const MAX_OPEN_SHEETS: usize = 4;
+impl Default for Sessions {
+    fn default() -> Self {
+        Self {
+            open: Mutex::default(),
+            slots: Arc::new(tokio::sync::Semaphore::new(MAX_OPEN_SHEETS)),
+        }
+    }
 }
 impl Sessions {
     fn get(&self, id: &str) -> Result<Arc<Mutex<Session>>> {
@@ -656,30 +670,20 @@ impl Sessions {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(id)
-            .cloned()
+            .map(|entry| entry.session.clone())
             .context("シートを開き直してください")
     }
-    fn insert(&self, id: String, session: Session) {
-        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        let mut order = self.order.lock().unwrap_or_else(|e| e.into_inner());
-        // Workbooks can be large; keep only the most recent few in memory.
-        while order.len() >= 4 {
-            let old = order.remove(0);
-            open.remove(&old);
-        }
-        order.push(id.clone());
-        open.insert(id, Arc::new(Mutex::new(session)));
+    fn insert(&self, id: String, session: Session, owner: Option<String>) {
+        self.open.lock().unwrap_or_else(|e| e.into_inner()).insert(id, OpenSession {
+            session: Arc::new(Mutex::new(session)),
+            owner,
+        });
     }
-    pub(crate) fn clear(&self) {
-        self.open.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.order.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    pub(crate) fn in_use(&self) -> bool {
+        self.slots.available_permits() < MAX_OPEN_SHEETS
     }
     fn remove(&self, id: &str) {
         self.open.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
-        self.order
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|o| o != id);
     }
 }
 async fn blocking<T: Send + 'static>(
@@ -695,16 +699,34 @@ async fn blocking<T: Send + 'static>(
 
 impl Catalog {
     pub async fn sheet_open(&self, id: &str) -> Result<SheetBook> {
-        let path = {
-            let _guard = self.mutation_gate.read().await;
-            self.validated_view_source(id).await?
-        };
+        self.sheet_open_for_window(id, None).await
+    }
+
+    pub async fn sheet_open_for_window(&self, id: &str, owner: Option<String>) -> Result<SheetBook> {
+        let guard = self.mutation_gate.read().await;
+        let path = self.validated_view_source(id).await?;
         ensure!(documents::is_sheet(&path), "シートではありません");
         ensure!(self.sheets_enabled(), "CSV・Excel プラグインが無効です");
-        let file = std::fs::File::open(&path)?;
+        let slot = self.sheet_sessions.slots.clone().try_acquire_owned().map_err(|_| {
+            crate::error::AppError::new(
+                crate::error::ErrorCode::ResourceLimit,
+                "表は全ウィンドウで4冊まで開けます。別の表を閉じてから再試行してください",
+            )
+        })?;
+        let file = crate::video::open_source(&path)?;
+        let identity = crate::storage::identity_file(&file);
+        if !crate::external::is_external_id(id) {
+            let registered: Option<String> = sqlx::query_scalar("SELECT identity FROM assets WHERE id=?")
+                .bind(id).fetch_one(&self.db).await?;
+            ensure!(registered.is_none() || registered == identity, "登録した表とFile IDが異なります");
+        }
+        drop(guard);
         let reading = path.clone();
+        let catalog = self.clone();
+        let asset_id = id.to_owned();
         let (book, revision) = tokio::task::spawn_blocking(move || -> Result<_> {
             let bytes = Workbook::read_bytes(file)?;
+            catalog.verify_view_bytes(&asset_id, &bytes)?;
             let book = Workbook::from_bytes(&reading, &bytes)?;
             Ok((book, documents::edit_revision(&bytes)))
         })
@@ -721,9 +743,12 @@ impl Catalog {
             Session {
                 asset_id: id.to_string(),
                 path,
+                identity,
                 book,
                 revision,
+                _slot: slot,
             },
+            owner,
         );
         Ok(result)
     }
@@ -762,23 +787,31 @@ impl Catalog {
     /// Writes a CSV session back to its file. Returns the new revision.
     pub async fn sheet_save(&self, session: &str, force: bool) -> Result<String> {
         let entry = self.sheet_sessions.get(session)?;
-        let (id, path, bytes, revision) = blocking(entry.clone(), |s| {
+        let (id, path, identity, bytes, revision) = blocking(entry.clone(), |s| {
+            ensure!(!crate::external::is_external_id(&s.asset_id), "読み取り専用です");
             Ok((
                 s.asset_id.clone(),
                 s.path.clone(),
+                s.identity.clone(),
                 s.book.csv_bytes()?,
                 s.revision.clone(),
             ))
         })
         .await?;
         let saved = self
-            .write_original(&id, &path, (!force).then_some(revision.as_str()), |_| Ok(bytes))
+            .write_tracked_original(&id, &path, identity.as_deref(), (!force).then_some(revision.as_str()), |_| Ok(bytes))
             .await?;
         entry.lock().unwrap_or_else(|e| e.into_inner()).revision = saved.clone();
         Ok(saved)
     }
     pub fn sheet_close(&self, session: &str) {
         self.sheet_sessions.remove(session);
+    }
+
+    pub fn sheet_close_window(&self, owner: &str) {
+        self.sheet_sessions.open.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, entry| {
+            entry.owner.as_deref() != Some(owner)
+        });
     }
 }
 

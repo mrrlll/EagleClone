@@ -9,4 +9,4 @@ revision: string,
 /**
  * Some bytes could not be decoded, so the file is shown read-only.
  */
-read_only: boolean, };
+read_only: boolean, identity?: string | null, };

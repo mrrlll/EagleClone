@@ -24,6 +24,9 @@ import type { ContextMenuDeps } from "../contextItems/deps";
 import { fileMenu } from "../contextItems/file";
 import { folderMenu } from "../contextItems/folder";
 import { collectionMenu, smartFolderMenu } from "../contextItems/collection";
+import { home, type LibraryLocation } from "./useLibraryLocation";
+import { showsSubfolders } from "../explorer/folderSubfolders";
+import type { ReaderOrigin } from "./readerTabs";
 export type FolderControls = {
   toggle: () => void;
   collapseAll: () => void;
@@ -34,6 +37,7 @@ type FileTarget = {
   asset: Asset;
   selection: Selection;
   count: number;
+  readerOrigin?: ReaderOrigin;
 };
 export type ContextTarget = (
   | FileTarget
@@ -59,6 +63,8 @@ export function ContextActions({
   palette,
   onClose,
   onPreview,
+  onReaderTab,
+  onLocationTab,
   onFolder,
   onCollection,
   onError,
@@ -84,6 +90,8 @@ export function ContextActions({
   } | null;
   onClose: () => void;
   onPreview: (asset: Asset) => void;
+  onReaderTab?: (selection: Selection, origin?: ReaderOrigin) => Promise<void>;
+  onLocationTab?: (location: LibraryLocation) => void;
   onFolder: (path: string, recursive?: boolean) => void;
   onCollection: (collection: Collection | null) => void;
   onError: (message: string) => void;
@@ -198,6 +206,24 @@ export function ContextActions({
     ({ title, groups } = smartFolderMenu(target, deps));
   } else if (target?.kind === "collection") {
     ({ title, groups } = collectionMenu(target, deps));
+  }
+  if (target?.kind === "file" && onReaderTab && !inTrash) {
+    groups = [[{
+      id: "open-reader-tab",
+      label: "新しいタブで開く",
+      disabled: target.count === 1 && target.asset.missing,
+      run: () => onReaderTab(target.selection, target.readerOrigin),
+    }], ...groups];
+  }
+  if (onLocationTab && (target?.kind === "folder" || target?.kind === "collection")) {
+    const location = target.kind === "folder"
+      ? { ...home, source: target.path, includeSubfolders: showsSubfolders(target.path) }
+      : { ...home, collection: target.collection };
+    groups = [[{
+      id: "open-location-tab",
+      label: "新しい一覧タブで開く",
+      run: () => onLocationTab(location),
+    }], ...groups];
   }
   return (
     <>
@@ -330,7 +356,7 @@ export function ContextActions({
           onClose={() => setEditing(null)}
           onSaved={(c) => {
             setEditing(null);
-            onCollection(c);
+            if (activeCollection?.id !== c.id) onCollection(c);
           }}
           onDeleted={(id) => {
             setEditing(null);

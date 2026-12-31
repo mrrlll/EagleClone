@@ -79,6 +79,7 @@ use commands::pdf_readings::*;
 use commands::jobs::*;
 use commands::collections::*;
 use commands::sources::*;
+use commands::tabs::*;
 /// アプリメニューの「終了」。✕はトレイへ隠すだけなので、こちらで本当に終える。
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
@@ -171,6 +172,7 @@ fn main() {
         .manage(Arc::new(HtmlExports::default()))
         .manage(pending)
         .manage(ExternalWindows::default())
+        .manage(ViewerMoves::default())
         .manage(shutdown::Shutdown::default())
         .manage(tokio::sync::Mutex::new(()))
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -191,8 +193,14 @@ fn main() {
             // Plugin services run in hidden windows: the main window going away ends the app.
             tauri::WindowEvent::Destroyed => {
                 window.state::<Arc<HtmlExports>>().discard_window(window.label());
-                if let Some(id) = crate::sync::lock(&window.state::<ExternalWindows>().0).remove(window.label()) {
-                    window.state::<SharedCatalog>().release_external_view(&id, window.label());
+                window.state::<ViewerMoves>().cancel(window.label());
+                let external = crate::sync::lock(&window.state::<ExternalWindows>().0).remove(window.label());
+                if let Some(cat) = window.try_state::<SharedCatalog>() {
+                    cat.sheet_close_window(window.label());
+                    cat.release_reader_window(window.label());
+                    if let Some(id) = external {
+                        cat.release_external_view(&id, window.label());
+                    }
                 }
             }
             // ✕ hides the main window to the tray; the tray menu quits.
@@ -456,6 +464,28 @@ fn main() {
             get_viewer_asset,
             reopen_external,
             release_external_view,
+            load_tabs,
+            save_tabs,
+            freeze_tab_selection,
+            discard_tab_selection,
+            tab_selection_members,
+            tab_asset_index,
+            tab_file_location,
+            resolve_reader_selection,
+            count_new_reader_selection,
+            resolve_reader_selection_page,
+            count_new_dropped_reader_files,
+            reader_file_identity,
+            reader_identity_matches,
+            open_dropped_reader_file,
+            restore_reader_file,
+            remember_reader_file,
+            retain_reader_file,
+            release_reader_file,
+            open_reader_default,
+            reader_audio_artwork,
+            move_reader_to_window,
+            ack_reader_window_move,
             forget_external,
             import_external,
             external_file_action,

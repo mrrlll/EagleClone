@@ -15,10 +15,12 @@ type RangeLoader = (args: {
   targetId: string;
   addTo: Selection | null;
 }) => Promise<Selection>;
+type SelectionLoader = (selection: Selection) => Promise<Selection>;
 type SelectionStore = SelectionState & {
   scope: string;
   anchorId: string | null;
   pending: boolean;
+  pendingSnapshot?: Promise<Selection>;
   sequence: number;
   stable: Selection;
   setScope: (scope: string) => void;
@@ -29,6 +31,7 @@ type SelectionStore = SelectionState & {
     index: number,
     toggle: boolean,
     range: boolean,
+    frozenMember?: boolean,
   ) => void;
   range: (
     scope: string,
@@ -38,7 +41,8 @@ type SelectionStore = SelectionState & {
     toggle: boolean,
     load: RangeLoader,
   ) => Promise<void>;
-  all: (scope: string, request: SearchRequest) => void;
+  all: (scope: string, request: SearchRequest, freeze?: SelectionLoader) => Promise<void>;
+  freezeCurrentQuery: (freeze: SelectionLoader) => Promise<void>;
   narrow: (scope: string, sequence: number, ids: string[]) => boolean;
   clear: () => void;
 };
@@ -59,6 +63,7 @@ const selectionStore: StateCreator<SelectionStore> = (set, get) => ({
       stable: selection,
       anchorId: null,
       pending: false,
+      pendingSnapshot: undefined,
       sequence: sequence + 1,
     });
     return true;
@@ -70,11 +75,12 @@ const selectionStore: StateCreator<SelectionStore> = (set, get) => ({
         scope,
         anchorId: null,
         pending: false,
+        pendingSnapshot: undefined,
         sequence: get().sequence + 1,
         stable: { kind: "ids", ids: [] },
       });
   },
-  select: (scope, request, id, index, toggle, range) => {
+  select: (scope, request, id, index, toggle, range, frozenMember) => {
     const before = get();
     const base =
       before.scope === scope
@@ -83,12 +89,13 @@ const selectionStore: StateCreator<SelectionStore> = (set, get) => ({
             selection: before.pending ? before.stable : before.selection,
           }
         : emptySelection();
-    const result = selectAt(base, id, index, { toggle, range }, request);
+    const result = selectAt(base, id, index, { toggle, range }, request, frozenMember);
     set({
       ...result,
       scope,
       anchorId: range ? before.anchorId : id,
       pending: false,
+      pendingSnapshot: undefined,
       sequence: before.sequence + 1,
       stable: result.selection,
     });
@@ -101,27 +108,29 @@ const selectionStore: StateCreator<SelectionStore> = (set, get) => ({
     }
     const stable = before.pending ? before.stable : before.selection;
     const sequence = before.sequence + 1;
+    const pendingSnapshot = load({
+      request,
+      anchorId: before.anchorId,
+      targetId: id,
+      addTo: toggle ? stable : null,
+    });
     set({
       ...selectAt(before, id, index, { toggle, range: true }, request),
       pending: true,
+      pendingSnapshot,
       sequence,
     });
     try {
-      const selection = await load({
-        request,
-        anchorId: before.anchorId,
-        targetId: id,
-        addTo: toggle ? stable : null,
-      });
+      const selection = await pendingSnapshot;
       if (get().sequence === sequence && get().scope === scope)
-        set({ selection, stable: selection, pending: false });
+        set({ selection, stable: selection, pending: false, pendingSnapshot: undefined });
     } catch (error) {
       if (get().sequence !== sequence || get().scope !== scope) return;
-      set({ selection: stable, stable, pending: false });
+      set({ selection: stable, pending: false, pendingSnapshot: undefined });
       throw error;
     }
   },
-  all: (scope, request) => {
+  all: async (scope, request, freeze) => {
     const selection: Selection = {
       kind: "query",
       request: { ...request, offset: 0 },
@@ -129,22 +138,56 @@ const selectionStore: StateCreator<SelectionStore> = (set, get) => ({
       excluded: [],
       included: [],
     };
+    const previous = get();
+    const sequence = previous.sequence + 1;
+    const pendingSnapshot = freeze?.(selection);
+    const stable = pendingSnapshot
+      ? previous.scope === scope ? previous.stable : emptySelection().selection
+      : selection;
     set({
       scope,
       anchor: null,
       anchorId: null,
       excludedPositions: {},
       selection,
-      stable: selection,
-      pending: false,
-      sequence: get().sequence + 1,
+      stable,
+      pending: !!pendingSnapshot,
+      pendingSnapshot,
+      sequence,
     });
+    if (!pendingSnapshot) return;
+    try {
+      const frozen = await pendingSnapshot;
+      if (get().sequence === sequence && get().scope === scope)
+        set({ selection: frozen, stable: frozen, pending: false, pendingSnapshot: undefined });
+    } catch (error) {
+      if (get().sequence !== sequence || get().scope !== scope) return;
+      set({ selection: stable, pending: false, pendingSnapshot: undefined });
+      throw error;
+    }
+  },
+  freezeCurrentQuery: async (freeze) => {
+    const before = get();
+    if (before.pending || before.selection.kind !== "query") return;
+    const sequence = before.sequence + 1;
+    const pendingSnapshot = freeze(before.selection);
+    set({ pending: true, pendingSnapshot, sequence });
+    try {
+      const selection = await pendingSnapshot;
+      if (get().sequence === sequence)
+        set({ selection, stable: selection, pending: false, pendingSnapshot: undefined });
+    } catch (error) {
+      if (get().sequence !== sequence) return;
+      get().clear();
+      throw error;
+    }
   },
   clear: () =>
     set({
       ...emptySelection(),
       anchorId: null,
       pending: false,
+      pendingSnapshot: undefined,
       sequence: get().sequence + 1,
       stable: { kind: "ids", ids: [] },
     }),

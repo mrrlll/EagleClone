@@ -7,7 +7,7 @@ import { SerialRelink } from "./SerialRelink";
 import { emptyLibraryTitle } from "../app/LibraryEmpty";
 import { notifyError as setError } from "../app/useNotifications";
 import { useSmartFolderDialog } from "../smart/dialogStore";
-import { useExplorerStore } from "./explorerStore";
+import { noteExplorerInteraction, saveExplorerViewport, useExplorerStore } from "./explorerStore";
 import type { ExplorerPaneId } from "./explorerStore";
 import { useDroppable } from "@dnd-kit/react";
 import { Icon } from "../ui/Icon";
@@ -21,7 +21,10 @@ import type { Asset } from "../generated/Asset";
 import type { FolderControls } from "../app/ContextActions";
 import type { Collection } from "../generated/Collection";
 import { CollectionSubfolders } from "./CollectionSubfolders";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
+import { ExplorerTabs } from "./ExplorerTabs";
+import { home } from "../app/useLibraryLocation";
+import { showsSubfolders } from "./folderSubfolders";
 import { visibleListColumns } from "../grid/listColumns";
 
 interface Props {
@@ -54,6 +57,7 @@ interface Props {
   ) => void;
   onFileContext: (event: React.MouseEvent, asset: Asset, index: number) => void;
   onPreview: (asset: Asset) => void;
+  onOpenInReaderTab?: (asset: Asset) => void;
   jobs: React.ComponentProps<typeof AssetTile>["jobs"];
   thumbnailFailures: ReadonlySet<string>;
   onRetryThumbnail: (id: string) => Promise<string>;
@@ -82,6 +86,7 @@ export function ExplorerPane({
   onFolderContext,
   onFileContext,
   onPreview,
+  onOpenInReaderTab,
   jobs,
   thumbnailFailures,
   onRetryThumbnail,
@@ -115,6 +120,8 @@ export function ExplorerPane({
   const { source, includeSubfolders, collection, tag, libraryView } =
     library.location;
   const { sort, descending } = pane;
+  const canvasVisible = !hidden && !pane.tagManager;
+  useLayoutEffect(() => pane.setViewportVisible(canvasVisible), [canvasVisible, pane.setViewportVisible]);
   const title = locationTitle(library.location);
   const listSettings = preferences.listColumns;
   const listColumnKeys = visibleListColumns(listSettings, items)
@@ -136,23 +143,26 @@ export function ExplorerPane({
     selectionStore.getState().clear();
     setSelected(null);
   };
+  const dropOrigin = { paneId, tabId: pane.tabId };
   const target: DropTarget | undefined =
-    libraryView !== "all" || tag
+    libraryView !== "all"
       ? undefined
-      : source
-        ? { paneId, kind: "folder", value: source }
-        : collection && !collection.filter
-          ? { paneId, kind: "collection", value: collection.id }
-          : undefined;
+      : tag
+        ? pane.tabsEnabled ? { ...dropOrigin, kind: "tag", value: tag } : undefined
+        : source
+          ? { ...dropOrigin, kind: "folder", value: source }
+          : collection && !collection.filter
+            ? { ...dropOrigin, kind: "collection", value: collection.id }
+            : undefined;
   const drop = useDroppable({
     id: `asset-drop:${paneId}`,
     data: { target },
     collisionDetector: organizerCollision,
     // Use the pane's location only when no folder card is under the pointer.
     collisionPriority: 0,
-    disabled: !split || hidden || !target,
+    disabled: (!split && !pane.tabsEnabled) || !canvasVisible || !target,
     accept: (source) =>
-      source.type === "asset" && source.data.paneId !== paneId,
+      source.type === "asset" && (source.data.paneId !== paneId || source.data.tabId !== pane.tabId),
   });
   return (
     <section
@@ -163,7 +173,7 @@ export function ExplorerPane({
       tabIndex={-1}
       hidden={hidden}
       ref={root}
-      onPointerDownCapture={activate}
+      onPointerDownCapture={() => { noteExplorerInteraction(); activate(); }}
       onFocusCapture={activate}
       onContextMenu={(event) => {
         const target = event.target;
@@ -181,7 +191,14 @@ export function ExplorerPane({
         }
       }}
     >
-      {split && (
+      {pane.tabsEnabled && !hidden && <ExplorerTabs
+        paneId={paneId}
+        tabs={pane.tabs}
+        activeTabId={pane.tabId}
+        split={split}
+        focusList={pane.focusList}
+      />}
+      {split && !pane.tabsEnabled && (
         <header className="explorer-pane-header">
           <span title={title}>{title}</span>
           <button
@@ -196,13 +213,22 @@ export function ExplorerPane({
       )}
       {pane.tagManager && !hidden && (
         <TagManager
+          key={pane.tabId}
+          panelId={pane.tabsEnabled ? `explorer-panel-${paneId}` : undefined}
+          tabLabelledBy={pane.tabsEnabled ? `explorer-tab-${pane.tabId}` : undefined}
+          useView={pane.tagManagerView}
+          onViewChange={saveExplorerViewport}
           onOpenTag={library.setTag}
+          onOpenTagInTab={pane.tabsEnabled ? (tag) => pane.openTab({ ...home, tag }) : undefined}
           onConfirm={onConfirm}
           onError={setError}
         />
       )}
       <div
         className="folder-view"
+        id={pane.tagManager ? undefined : `explorer-panel-${paneId}`}
+        role={pane.tabsEnabled && !pane.tagManager ? "tabpanel" : undefined}
+        aria-labelledby={pane.tabsEnabled && !pane.tagManager ? `explorer-tab-${pane.tabId}` : undefined}
         style={
           {
             "--subfolder-size": `${preferences.view === "list" ? 150 : preferences.size}px`,
@@ -240,6 +266,7 @@ export function ExplorerPane({
           <SerialRelink missingView={libraryView === "missing"} onConfirm={onConfirm} />
         )}
         <AssetCanvas
+          key={pane.tabId}
           sort={sort}
           descending={descending}
           onSort={(next) => {
@@ -251,6 +278,9 @@ export function ExplorerPane({
           ref={canvas}
           items={items}
           resetKey={canvasResetKey}
+          onViewportScroll={pane.onViewportScroll}
+          onViewportInput={pane.onViewportInput}
+          onVisibleAssets={pane.onVisibleAssets}
           onEndReached={loadMore}
           canLoadMore={
             !!assets.hasNextPage &&
@@ -280,7 +310,12 @@ export function ExplorerPane({
                   recursive={includeSubfolders}
                   onRecursiveChange={(next) => onOpenFolder(source, next)}
                   onOpen={(path) => onOpenFolder(path)}
+                  onOpenInTab={pane.tabsEnabled ? (path) => pane.openTab({ ...home, source: path, includeSubfolders: showsSubfolders(path) }) : undefined}
                   onPick={clearAssetPick}
+                  onToggle={() => {
+                    const element = canvas.current?.element();
+                    if (element) pane.onViewportScroll(element);
+                  }}
                   onContextMenu={onFolderContext}
                   onRenamed={onFolderRenamed}
                 />
@@ -290,7 +325,12 @@ export function ExplorerPane({
                   parentId={collection.id}
                   useFolderPick={useFolderPick}
                   onPick={clearAssetPick}
+                  onToggle={() => {
+                    const element = canvas.current?.element();
+                    if (element) pane.onViewportScroll(element);
+                  }}
                   onOpen={onOpenCollection}
+                  onOpenInTab={pane.tabsEnabled ? (collection) => pane.openTab({ ...home, collection }) : undefined}
                   onContextMenu={onCollectionContext}
                 />
               )}
@@ -379,6 +419,7 @@ export function ExplorerPane({
               total={total || items.length}
               onSelect={selectAsset}
               onPreview={onPreview}
+              onOpenInReaderTab={onOpenInReaderTab}
               search={search}
               thumbnailFailed={thumbnailFailures.has(a.path.toLowerCase())}
               jobs={jobs}

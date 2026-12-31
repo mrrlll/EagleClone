@@ -20,12 +20,14 @@ const sortLabels: Partial<Record<Sort, string>> = {
 
 type ReaderActionsProps = {
   onPopoutReader?: () => void;
+  moveToWindow?: boolean;
   onTogglePaneLayout: () => void;
   savingPaneLayout: boolean;
 };
 
 function ReaderActions({
   onPopoutReader,
+  moveToWindow,
   onTogglePaneLayout,
   savingPaneLayout,
   split = false,
@@ -44,7 +46,7 @@ function ReaderActions({
         <IconButton
           icon="popout"
           className="header-icon"
-          label="別ウインドウで開く"
+          label={moveToWindow ? "別ウインドウに移す" : "別ウインドウで開く"}
           onClick={onPopoutReader}
         />
       )}
@@ -55,8 +57,9 @@ function ReaderActions({
 export function ReaderPaneHeader({
   name,
   onClose,
+  keepTab,
   ...actions
-}: ReaderActionsProps & { name: string; onClose: () => void }) {
+}: ReaderActionsProps & { name: string; onClose: () => void; keepTab?: boolean }) {
   return (
     <header className="library-header inline-reader-header">
       <div className="pdf-location-title" title={name}>
@@ -66,8 +69,8 @@ export function ReaderPaneHeader({
       <IconButton
         icon="close"
         className="header-icon"
-        label="ビューアーを閉じる"
-        title="ビューアーを閉じる（Esc）"
+        label={keepTab ? "一覧に戻る" : "ビューアーを閉じる"}
+        title={keepTab ? "一覧に戻る（Esc）" : "ビューアーを閉じる（Esc）"}
         onClick={onClose}
       />
     </header>

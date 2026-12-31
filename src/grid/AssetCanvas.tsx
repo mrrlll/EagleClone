@@ -11,6 +11,7 @@ import {
   type CSSProperties,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { explorerScrollTop } from "../explorer/explorerScroll";
 import { invoke } from "../ipc";
 import type { Asset } from "../generated/Asset";
 import { recordRender } from "../measurement";
@@ -31,6 +32,7 @@ export interface AssetCanvasHandle {
   columns(): number;
   verticalNeighbor(index: number, delta: -1 | 1): number;
   focusItem(index: number, id: string): void;
+  scrollToItem(index: number, offset?: number): void;
 }
 
 interface Props {
@@ -38,6 +40,9 @@ interface Props {
   view: ViewMode;
   size: number;
   onSizeChange: (size: number) => void;
+  onViewportScroll?: (element: HTMLDivElement) => void;
+  onViewportInput?: () => void;
+  onVisibleAssets?: (ids: string[]) => void;
   onKeyDown: KeyboardEventHandler<HTMLDivElement>;
   onError: (message: string) => void;
   renderItem: (
@@ -73,6 +78,9 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
       view,
       size,
       onSizeChange,
+      onViewportScroll,
+      onViewportInput,
+      onVisibleAssets,
       onKeyDown,
       onError,
       renderItem,
@@ -180,6 +188,18 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
           masonry
             ? masonryNeighbor(masonry, index, delta)
             : index + delta * columns,
+        scrollToItem(index, offset) {
+          const cell = masonry?.cells[index];
+          const row = rows.measurementsCache[Math.floor(index / columns)];
+          const start = cell ? cell.top + scrollMargin : row?.start;
+          if (start === undefined) return;
+          const measuredPrefix = prefix.current?.getBoundingClientRect().height ?? prefixHeight;
+          rows.scrollToOffset(explorerScrollTop(
+            start + measuredPrefix - prefixHeight,
+            rows.options.scrollPaddingStart,
+            offset,
+          ));
+        },
         focusItem(index, id) {
           const cell = masonry?.cells[index];
           if (cell && parent.current) {
@@ -208,7 +228,7 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
           );
         },
       }),
-      [rows, columns, masonry, scrollMargin],
+      [rows, columns, masonry, scrollMargin, prefixHeight],
     );
     const virtualRows = rows.getVirtualItems();
     const [columnMenu, setColumnMenu] = useState<{
@@ -300,6 +320,12 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
     const signature = visible
       .map((asset) => `${asset.id}:${asset.thumbnail}`)
       .join(",");
+    const reportsVisible = !!onVisibleAssets;
+    const reportVisible = useRef(onVisibleAssets);
+    reportVisible.current = onVisibleAssets;
+    useEffect(() => {
+      reportVisible.current?.(visible.map((asset) => asset.id));
+    }, [signature, resetKey, reportsVisible]);
     useEffect(() => {
       const timer = setTimeout(() => {
         invoke("prioritize_assets", {
@@ -318,6 +344,9 @@ export const AssetCanvas = forwardRef<AssetCanvasHandle, Props>(
         data-updating={updating || undefined}
         aria-multiselectable="true"
         tabIndex={0}
+        onScroll={(event) => onViewportScroll?.(event.currentTarget)}
+        onWheelCapture={onViewportInput}
+        onPointerDownCapture={onViewportInput}
         onKeyDown={(event) => {
           if (!prefix.current?.contains(event.target as Node)) onKeyDown(event);
         }}

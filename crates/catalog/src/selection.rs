@@ -1,6 +1,6 @@
 use crate::{
     normalized,
-    search::{order, predicate, sort_value, SearchRequest},
+    search::{order, predicate, sort_value, Filter, SearchRequest},
     Catalog,
 };
 use anyhow::{ensure, Result};
@@ -19,12 +19,23 @@ pub struct SelectionRange {
 pub enum Selection {
     Ids {
         ids: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        filter: Option<Filter>,
     },
     Query {
         request: SearchRequest,
         ranges: Option<Vec<SelectionRange>>,
         excluded: Vec<String>,
         included: Vec<String>,
+    },
+    Frozen {
+        key: String,
+        excluded: Vec<String>,
+        included: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        filter: Option<Filter>,
     },
 }
 #[derive(Clone, Serialize, TS)]
@@ -73,6 +84,7 @@ mod inspector_tests {
         .await?;
         let selection = Selection::Ids {
             ids: vec!["a".into(), "b".into()],
+            filter: None,
         };
         let info = cat.selection_info(&selection).await?;
         assert_eq!(info.count, 2);
@@ -86,7 +98,7 @@ mod inspector_tests {
         let changed = cat.set_selection_tag(&selection, "solo", true).await?;
         assert_eq!(changed, ["b"]);
         assert_eq!(cat.selection_info(&selection).await?.tags["solo"], 2);
-        cat.set_selection_tag(&Selection::Ids { ids: changed }, "solo", false)
+        cat.set_selection_tag(&Selection::Ids { ids: changed, filter: None }, "solo", false)
             .await?;
         assert_eq!(cat.selection_info(&selection).await?.tags["solo"], 1);
         assert_eq!(cat.asset("b").await?.tags, "both");
@@ -352,6 +364,7 @@ impl Catalog {
                 included,
             });
         }
+        let keep_frozen = matches!(&add_to, Some(Selection::Frozen { .. }));
         let mut result = if let Some(previous) = add_to {
             self.resolve_selection(&previous).await?
         } else {
@@ -363,7 +376,12 @@ impl Catalog {
                 result.push(id);
             }
         }
-        Ok(Selection::Ids { ids: result })
+        let selection = Selection::Ids { ids: result, filter: None };
+        if keep_frozen {
+            drop(_guard);
+            return self.freeze_tab_selection(selection).await;
+        }
+        Ok(selection)
     }
     /// The formats (extensions) among the selected files, for menus that
     /// depend on them, such as plugins for some formats only.
@@ -400,7 +418,7 @@ impl Catalog {
     /// whole selection (which may be every file of a large library).
     pub async fn selection_head(&self, selection: &Selection, limit: usize) -> Result<Vec<String>> {
         match selection {
-            Selection::Ids { ids } => {
+            Selection::Ids { ids, filter: None } => {
                 let mut seen = HashSet::new();
                 let ids: Vec<String> = ids
                     .iter()
@@ -408,7 +426,7 @@ impl Catalog {
                     .take(limit)
                     .cloned()
                     .collect();
-                self.resolve_selection(&Selection::Ids { ids }).await
+                self.resolve_selection(&Selection::Ids { ids, filter: None }).await
             }
             Selection::Query {
                 request,
@@ -459,8 +477,14 @@ impl Catalog {
     }
     pub async fn resolve_selection(&self, selection: &Selection) -> Result<Vec<String>> {
         match selection {
-            Selection::Ids { ids } => {
+            Selection::Frozen { key, excluded, included, filter } => {
+                self.resolve_frozen_tab_selection(key, excluded, included, filter.as_ref()).await
+            }
+            Selection::Ids { ids, filter } => {
                 ensure!(ids.len() <= 1_000_000, "選択件数が多すぎます");
+                if let Some(filter) = filter {
+                    return self.scoped_selection_ids(ids, filter).await;
+                }
                 let mut seen = HashSet::new();
                 let ids: Vec<_> = ids
                     .iter()
@@ -545,6 +569,24 @@ impl Catalog {
     }
     pub async fn selection_summary(&self, selection: &Selection) -> Result<SelectionSummary> {
         let _guard = self.mutation_gate.read().await;
+        if let Selection::Frozen { key, excluded, included, filter } = selection {
+            if excluded.is_empty() && included.is_empty() {
+                let mut query = QueryBuilder::new(
+                    "WITH chosen AS (
+                        SELECT s.asset_id,s.ordinal FROM tab_selection_asset s
+                        JOIN assets a ON a.id=s.asset_id WHERE s.selection_key=",
+                );
+                query.push_bind(key).push(" AND a.purged=0");
+                if let Some(filter) = filter {
+                    query.push(" AND (");
+                    predicate(&mut query, filter, 0)?;
+                    query.push(")");
+                }
+                query.push(") SELECT count(*),(SELECT asset_id FROM chosen ORDER BY ordinal LIMIT 1) FROM chosen");
+                let (count, first_id) = query.build_query_as().fetch_one(&self.db).await?;
+                return Ok(SelectionSummary { count, first_id });
+            }
+        }
         if let Selection::Query {
             request,
             ranges: None,

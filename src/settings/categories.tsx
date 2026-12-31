@@ -55,6 +55,8 @@ export const categories: Category[] = [
       "ズームレベル",
       "ペインの表示",
       "一覧の位置",
+      "一覧のタブを有効にする",
+      "ファイルビューアーのタブを有効にする",
       "サイドバーで数を表示",
       "起動",
       "ログイン時に自動的に起動する",
@@ -97,6 +99,17 @@ export const categories: Category[] = [
               { value: "bottom", label: "ビューアーの下" },
             ]}
             onChange={(explorerPosition) => editLayout({ explorerPosition })}
+          />
+          <Check
+            label="一覧のタブを有効にする"
+            checked={draft.general.explorerTabs}
+            onChange={(v) => edit("general", "explorerTabs", v)}
+          />
+          <Check
+            label="ファイルビューアーのタブを有効にする（4ペイン）"
+            checked={draft.general.readerTabs}
+            disabled={draft.paneLayout !== "four"}
+            onChange={(v) => edit("general", "readerTabs", v)}
           />
         </Group>
         <Group title="Windows から開く">

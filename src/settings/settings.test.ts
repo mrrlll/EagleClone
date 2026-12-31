@@ -8,11 +8,38 @@ vi.mock("./CacheSettings", () => ({ CacheSettings: () => null }));
 vi.mock("../ui/AppVersion", () => ({ AppVersion: () => null }));
 
 const { invoke } = await import("../ipc");
-const { defaultSettings, sameSettings, useSettings, withValue } =
+const { defaultSettings, registerReaderSettingsSave, sameSettings, useSettings, withValue } =
   await import("./settingsStore");
 const { categories, matchCategories } = await import("./categories");
 
 describe("settings store", () => {
+  it("starts with both tab settings off and edits them independently", () => {
+    expect(defaultSettings.general.explorerTabs).toBe(false);
+    expect(defaultSettings.general.readerTabs).toBe(false);
+    const next = withValue(defaultSettings, "general", "explorerTabs", true);
+    expect(next.general.explorerTabs).toBe(true);
+    expect(next.general.readerTabs).toBe(false);
+  });
+
+  it("keeps display settings when the reader cannot prepare to close", async () => {
+    const current = {
+      ...withValue(defaultSettings, "general", "readerTabs", true),
+      paneLayout: "four" as const,
+    };
+    useSettings.setState({ saved: current });
+    vi.mocked(invoke).mockClear();
+    const unregister = registerReaderSettingsSave(async () => {
+      throw Error("編集中のファイルを保存できません。");
+    });
+    try {
+      await expect(useSettings.getState().save(defaultSettings)).rejects.toThrow("保存できません");
+      expect(useSettings.getState().saved).toBe(current);
+      expect(invoke).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+      useSettings.setState({ saved: defaultSettings });
+    }
+  });
   it("changes one value without touching the rest", () => {
     const next = withValue(defaultSettings, "general", "zoom", 125);
     expect(next.general.zoom).toBe(125);

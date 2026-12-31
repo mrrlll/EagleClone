@@ -124,6 +124,8 @@ pub struct GeneralSettings {
     pub close_to_tray: bool,
     pub external_separate_window: bool,
     pub external_import_directory: String,
+    pub explorer_tabs: bool,
+    pub reader_tabs: bool,
 }
 impl Default for GeneralSettings {
     fn default() -> Self {
@@ -134,6 +136,8 @@ impl Default for GeneralSettings {
             close_to_tray: true,
             external_separate_window: false,
             external_import_directory: String::new(),
+            explorer_tabs: false,
+            reader_tabs: false,
         }
     }
 }
@@ -355,6 +359,7 @@ mod tests {
         let mut settings = cat.settings().await?;
         settings.general.zoom = 999;
         settings.general.close_to_tray = false;
+        settings.general.explorer_tabs = true;
         settings.controls.space = SpaceAction::Scroll;
         settings.pane_layout = PaneLayout::Four;
         settings.explorer_position = ExplorerPosition::Bottom;
@@ -365,6 +370,8 @@ mod tests {
         assert_eq!(saved.inspector.order, ["note", "plugin:svg"]);
         assert_eq!(saved.inspector.hidden, ["palette"]);
         assert_eq!(saved.general.zoom, 200);
+        assert!(saved.general.explorer_tabs);
+        assert!(!saved.general.reader_tabs);
         cat.db.close().await;
         let reopened = Catalog::open(temp.path()).await?;
         assert_eq!(reopened.settings().await?, saved);
@@ -378,6 +385,8 @@ mod tests {
         let read = reopened.settings().await?;
         assert_eq!(read.general.zoom, 80);
         assert!(read.general.show_counts);
+        assert!(!read.general.explorer_tabs);
+        assert!(!read.general.reader_tabs);
         assert_eq!(read.controls.space, SpaceAction::Preview);
         assert_eq!(read.pane_layout, PaneLayout::Three);
         assert_eq!(read.explorer_position, ExplorerPosition::Left);

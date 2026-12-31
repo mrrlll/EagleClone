@@ -1,21 +1,26 @@
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "../ipc";
 import { notifyError } from "./useNotifications";
-import type { ReaderHandle } from "../viewer/ReaderHandle";
+import { prepareReaderClose, type ReaderHandle } from "../viewer/ReaderHandle";
 
-const readers = new Set<React.RefObject<ReaderHandle | null>>();
+const readers = new Map<React.RefObject<ReaderHandle | null>, number>();
 
-export function registerExitReader(
-  reader: React.RefObject<ReaderHandle | null>,
-) {
-  readers.add(reader);
+let active: number | undefined;
+
+export function isExitSavePending() {
+  return active !== undefined;
+}
+
+export function registerExitReader(reader: React.RefObject<ReaderHandle | null>) {
+  readers.set(reader, (readers.get(reader) ?? 0) + 1);
   return () => {
-    readers.delete(reader);
+    const count = readers.get(reader) ?? 0;
+    if (count > 1) readers.set(reader, count - 1);
+    else readers.delete(reader);
   };
 }
 
 export async function listenForExitSave() {
-  let active: number | undefined;
   await listen<number>("exit-cancelled", ({ payload }) => {
     if (active === payload) {
       active = undefined;
@@ -28,18 +33,7 @@ export async function listenForExitSave() {
   await listen<number>("flush-before-exit", async ({ payload }) => {
     active = payload;
     document.body.inert = true;
-    const results = await Promise.allSettled(
-      [...readers].map(
-        async ({ current }) => !current || (await current.flush()),
-      ),
-    );
-    if (active === payload) {
-      await invoke("confirm_exit_save", {
-        token: payload,
-        saved: results.every(
-          (result) => result.status === "fulfilled" && result.value,
-        ),
-      });
-    }
+    const saved = await prepareReaderClose([...readers.keys()].map(({ current }) => current));
+    if (active === payload) await invoke("confirm_exit_save", { token: payload, saved });
   });
 }

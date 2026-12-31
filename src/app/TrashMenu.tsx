@@ -28,12 +28,14 @@ export function TrashMenu({
   onClose,
   onConfirm,
   clearSelection,
+  onOpenInTab,
 }: {
   x: number;
   y: number;
   onClose: () => void;
   onConfirm: (request: ConfirmRequest) => void;
   clearSelection: () => void;
+  onOpenInTab?: () => void;
 }) {
   const qc = useQueryClient();
   const hasTrashUndo = useLibraryUndo((state) =>
@@ -47,6 +49,11 @@ export function TrashMenu({
       onClose={onClose}
       onError={setError}
       groups={[
+        ...(onOpenInTab ? [[{
+          id: "open-trash-tab",
+          label: "新しい一覧タブで開く",
+          run: onOpenInTab,
+        }]] : []),
         [
           {
             id: "empty-trash",

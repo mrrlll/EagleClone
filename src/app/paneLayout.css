@@ -203,6 +203,14 @@
   left: 50%;
 }
 
+.legacy-reader-dock {
+  grid-area: reader;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .inline-reader-pane {
   grid-area: reader;
   display: flex;

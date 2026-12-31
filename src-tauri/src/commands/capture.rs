@@ -23,6 +23,7 @@ pub(crate) async fn tag_capture(
                 ..Default::default()
             };
             let selection = Selection::Ids {
+                filter: None,
                 ids: vec![saved.id.clone()],
             };
             if let Err(error) = cat.update_selection(selection, patch).await {

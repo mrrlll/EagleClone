@@ -94,6 +94,12 @@ const codeStyle = HighlightStyle.define([
   { tag: [tags.brace, tags.squareBracket, tags.separator], color: "var(--fg-muted)" },
 ]);
 
+export const readOnlyDocument: Extension = [
+  EditorState.readOnly.of(true),
+  EditorView.editable.of(false),
+  EditorView.contentAttributes.of({ tabindex: "0", "aria-readonly": "true" }),
+];
+
 export function editorExtensions({
   format,
   readOnly,
@@ -111,8 +117,7 @@ export function editorExtensions({
     search({ top: true }),
     highlightSelectionMatches(),
     EditorView.lineWrapping,
-    EditorState.readOnly.of(readOnly),
-    EditorView.editable.of(!readOnly),
+    readOnly ? readOnlyDocument : [],
     EditorState.transactionFilter.of((transaction) =>
       transaction.docChanged && transaction.startState.readOnly ? [] : transaction,
     ),
@@ -123,7 +128,6 @@ export function editorExtensions({
     EditorView.contentAttributes.of({
       "aria-label": "本文",
       spellcheck: "false",
-      ...(readOnly ? { tabindex: "0", "aria-readonly": "true" } : {}),
     }),
   ];
   if (format === "markdown")
